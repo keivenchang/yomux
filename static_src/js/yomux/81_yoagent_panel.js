@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Keiven Chang. All rights reserved.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// YO!agent panel rendering, conversation controls, and activity summary refresh.
+// YO!Agent panel rendering, conversation controls, and activity summary refresh.
 
 function sessionActivitySummary(session) {
   return activitySummaryState.payload?.sessions?.[session] || null;
@@ -1049,7 +1049,7 @@ function yoagentJobsResource() {
     onState(snapshot, event) {
       syncYoagentLatestResourceState(yoagentJobsState, snapshot);
       const options = event.context || {};
-      if (event.phase === 'failed' && !options.silent) console.warn('YO!agent jobs refresh failed', snapshot.error);
+      if (event.phase === 'failed' && !options.silent) console.warn('YO!Agent jobs refresh failed', snapshot.error);
       if (event.phase === 'applied' && options.render !== false && yoagentPanelIsActive()) {
         renderYoagentPanel({preserveDraft: true, scrollBottom: options.scrollBottom || false});
       }
@@ -1089,7 +1089,7 @@ async function refreshYoagentAgentAvailability(options = {}) {
       if (options.render !== false) renderYoagentPanel({preserveDraft: true, scrollBottom: false});
       return true;
     } catch (error) {
-      if (!options.silent) console.warn('YO!agent backend availability refresh failed', error);
+      if (!options.silent) console.warn('YO!Agent backend availability refresh failed', error);
       return false;
     } finally {
       yoagentAgentAvailabilityRefreshPromise = null;
@@ -1111,7 +1111,6 @@ function yoagentBackendKey() {
   return String(initialSetting('yoagent.backend', 'auto') || 'auto').trim().toLowerCase();
 }
 
-// TODO(OpenCode): add OpenCode after a managed chat transport and login lifecycle exist.
 const YOAGENT_CHAT_BACKENDS = agentClientKindsWithCapability('managedChat');
 
 function yoagentBackendInstalled(agent) {
@@ -1374,7 +1373,7 @@ function cancelActiveYoagentChatRequest() {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({request_id: active.id, stream_id: active.streamId}),
   }).catch(error => {
-    if (!yoagentChatAbortError(error)) console.warn('YO!agent cancel failed', error);
+    if (!yoagentChatAbortError(error)) console.warn('YO!Agent cancel failed', error);
   });
   return true;
 }

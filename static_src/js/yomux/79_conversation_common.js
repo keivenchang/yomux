@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Keiven Chang. All rights reserved.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Shared conversation markup and text-selection helpers for YO!agent and YO!chat.
+// Shared conversation markup and text-selection helpers for YO!Agent and YO!chat.
 
 function conversationMessageShellHtml(options = {}) {
   const roleClass = options.self === true ? 'user' : 'assistant';

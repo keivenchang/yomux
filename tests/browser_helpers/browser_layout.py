@@ -1,14 +1,16 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-import ast
 import atexit
 import contextlib
 import difflib
+import html
+import http.client
 from http import HTTPStatus
 import http.server
 from io import BytesIO
 from io import StringIO
+import html
 import json
 import os
 import re
@@ -33,19 +35,18 @@ from tools import static_build
 from tools.browser_runtime import resolve_browser_executables
 from tools.instance_isolation import apply_yomux_environment_assignments
 from tools.instance_isolation import normalize_yomux_environment
-from yomux_lib import common
-from yomux_lib import auto_approve_worker as auto_approve_worker_module
-from yomux_lib import control as control_module
-from yomux_lib import events as events_module
-from yomux_lib import settings as settings_module
-from yomux_lib import web
-from yomux_lib import yolo_rules as yolo_rules_module
-from yomux_lib.locales import locale_registry_payload
+from tools.infra import common
+from tools.approval import auto_approve_worker as auto_approve_worker_module
+from tools.workspace import settings as settings_module
+from tools.filesystem import BATCH_TRIGGER_COUNT_LIMIT
+from tools.filesystem import MAX_BATCH_REQUESTS
+from tools.approval import yolo_rules as yolo_rules_module
+from tools.workspace.locales import locale_registry_payload
 from tests.helpers.route_contract import route_for_request
 from http.server import ThreadingHTTPServer as FixtureHTTPServer
-from yomux_lib.server_logs import SERVER_LOGS
-from yomux_lib.stats_current import resolution as stats_resolution
-from yomux_lib.stats_current import storage as stats_storage
+from tools.server_logs import SERVER_LOGS
+from tools.stats_current import resolution as stats_resolution
+from tools.stats_current import storage as stats_storage
 from tests.browser_helpers.browser_console import assert_browser_console_error_free
 from tests.browser_helpers.browser_console import assert_browser_journey_error_free
 from tests.browser_helpers.browser_console import read_browser_console_log
@@ -63,6 +64,7 @@ from tests.helpers.fixture_content_root import FixtureContentRoot
 from tests import isolated_dev_server as native_dev_server
 from tests.helpers.browser_boot import BROWSER_BOOT_PRESETS
 from tests.helpers.browser_boot import BROWSER_BOOT_ROUTES
+from tests.helpers.browser_boot import BROWSER_BOOT_ALLOWED_OVERRIDE_PATHS
 from tests.helpers.browser_boot import BrowserBootRoute
 from tests.helpers.browser_boot import BrowserBootScenario
 from tests.helpers.browser_boot import PRODUCTION_BOOTSTRAP_OPTIONAL_IN_BROWSER_FIXTURE
@@ -118,6 +120,8 @@ GOLDEN_DIR_ENV = "YOLOMUX_GOLDEN_DIR"
 LIVE_RUNTIME_BUNDLE_SENTINEL = "__yomuxLiveRuntimeBundleLoaded"
 LIVE_RUNTIME_LATE_FUNCTION = "handleGlobalShortcutKeydown"
 LIVE_RUNTIME_BUNDLE_WAIT_SECONDS = 20.0
+_BOOTSTRAP_SCRIPT_RE = re.compile(r'<script id="yomux-bootstrap"[^>]*>(.*?)</script>', re.DOTALL)
+MOBILE_VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
 BROWSER_WAIT_HELPER_SOURCE = r"""
 (() => {
   const frame = (target = window) => new Promise(resolve => (target || window).requestAnimationFrame(resolve));
@@ -290,6 +294,21 @@ _FIXTURE_BLACK_WEBM = bytes.fromhex(
 )
 
 
+def _fixture_raw_media(requested_path: str) -> tuple[bytes, str]:
+    suffix = Path(requested_path).suffix.lower()
+    if suffix == ".svg":
+        return (b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16">'
+                b'<rect width="24" height="16" fill="#a8e312"/>'
+                b'<path d="M5 3h14v10H5z" fill="#234567"/></svg>'), "image/svg+xml"
+    if suffix in {".mp3", ".wav", ".ogg"}:
+        return _FIXTURE_SILENT_WAV, "audio/wav"
+    if suffix in {".mp4", ".webm", ".mov"}:
+        return _FIXTURE_BLACK_WEBM, "video/webm"
+    if suffix == ".pdf":
+        return preview_pdf(1), "application/pdf"
+    return _FIXTURE_PIXEL_GIF, "image/gif"
+
+
 def _fixture_http_base() -> str:
     global _FIXTURE_HTTP_BASE
     if _FIXTURE_HTTP_BASE:
@@ -355,22 +374,7 @@ class _QuietHttpFixtureHandler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/fs/raw":
             requested_path = parse_qs(parsed.query).get("path", [""])[-1]
-            suffix = Path(requested_path).suffix.lower()
-            if suffix == ".svg":
-                body = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
-                content_type = "image/svg+xml"
-            elif suffix in {".mp3", ".wav", ".ogg"}:
-                body = _FIXTURE_SILENT_WAV
-                content_type = "audio/wav"
-            elif suffix in {".mp4", ".webm", ".mov"}:
-                body = _FIXTURE_BLACK_WEBM
-                content_type = "video/webm"
-            elif suffix == ".pdf":
-                body = preview_pdf(1)
-                content_type = "application/pdf"
-            else:
-                body = _FIXTURE_PIXEL_GIF
-                content_type = "image/gif"
+            body, content_type = _fixture_raw_media(requested_path)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -705,7 +709,7 @@ def page_html(body: str, *, extra_css: str = "") -> str:
     <html>
       <head>
         <meta charset="utf-8">
-        {web.MOBILE_VIEWPORT_META}
+        {MOBILE_VIEWPORT_META}
         {_EMPTY_FAVICON_HTML}
         <style>{app_css()}</style>{extra}
       </head>
@@ -842,8 +846,6 @@ def isolate_browser_runtime_paths(monkeypatch, tmp_path):
         monkeypatch.setattr(module, "AUTO_APPROVE_LOCK_DIR", auto_approve_lock_dir)
         monkeypatch.setattr(module, "CONTROL_SOCKET_DIR", control_socket_dir)
     patch_imported_writable_constants(monkeypatch, old_roots)
-    monkeypatch.setattr(events_module, "STATE_PATH", state_path)
-    monkeypatch.setattr(control_module, "CONTROL_SOCKET_DIR", control_socket_dir)
     monkeypatch.setattr(auto_approve_worker_module, "AUTO_APPROVE_LOCK_DIR", auto_approve_lock_dir)
     monkeypatch.setattr(settings_module, "SETTINGS_PATH", config_dir / "settings.yaml")
     monkeypatch.setattr(yolo_rules_module, "YOLO_RULES_PATH", config_dir / "yolo-rules.yaml")
@@ -1228,6 +1230,7 @@ def browser(pytestconfig: pytest.Config, request: pytest.FixtureRequest):
         lease = _BrowserDriverLease(new_chrome_driver())
         pytestconfig.stash[_WORKER_BROWSER_LEASE_KEY] = lease
         request.session.addfinalizer(lease.quit)
+    lease._native_go_page_server_provider = lambda: request.getfixturevalue("native_go_page_server")
     return lease
 
 
@@ -1238,6 +1241,7 @@ def reset_reused_browser_after_test(request):
     if lease is None:
         return
     if getattr(request.node, "_yomux_skip_reused_browser_diagnostic", False):
+        stop_native_go_boot_proxy(lease)
         _reset_reused_browser_state(lease, retired_origin=lease.execute_script("return location.origin;"))
         return
     try:
@@ -1246,6 +1250,7 @@ def reset_reused_browser_after_test(request):
             ("primary diagnostics", lambda: retire_browser_after_strict_diagnostic_gate(
                 lease, require_js_debug_store=False,
             )),
+            ("native Go boot proxy", lambda: stop_native_go_boot_proxy(lease)),
             ("profile reset", lambda: _reset_reused_browser_state(lease, retired_origin=retired_origin)),
         ))
     except BaseExceptionGroup as error:
@@ -1502,10 +1507,9 @@ def codemirror_editor_controls_fixture_html():
         <article class="panel file-editor-panel active-pane editor-wrap">
           <div class="panel-head file-editor-panel-head">
             <div id="editor-actions" class="file-editor-panel-actions">
-              <div class="file-editor-mode-control file-editor-mode-control-panel" role="group">
-                <button type="button" data-editor-mode="edit"><span class="file-editor-icon file-editor-icon-edit"></span></button>
-                <button type="button" data-editor-mode="preview"><span class="file-editor-icon file-editor-icon-eye"></span></button>
-                <button type="button" data-editor-mode="split"><span class="file-editor-icon file-editor-icon-split"></span></button>
+              <div class="file-editor-mode-control file-editor-mode-control-panel file-editor-mode-surface-toggles" role="group">
+                <button type="button" data-editor-mode="edit"><span class="file-editor-icon file-editor-icon-edit"></span><span class="file-editor-mode-label">TextEdit</span></button>
+                <button type="button" data-editor-mode="preview"><span class="file-editor-icon file-editor-icon-eye"></span><span class="file-editor-mode-label">ViewEdit</span></button>
               </div>
               <button type="button" class="file-editor-gutter-panel active">#</button>
               <button type="button" class="file-editor-wrap-panel active"><span class="file-editor-icon file-editor-icon-wrap"></span></button>
@@ -1595,10 +1599,9 @@ def editor_diff_ref_toolbar_fixture_html():
               </span>
             </div>
             <div class="file-editor-toolbar-zone file-editor-toolbar-right">
-              <div id="mode-control" class="file-editor-mode-control file-editor-mode-control-panel" role="group">
-                <button type="button" data-editor-mode="edit"><span class="file-editor-icon file-editor-icon-edit"></span></button>
-                <button type="button" data-editor-mode="preview"><span class="file-editor-icon file-editor-icon-eye"></span></button>
-                <button type="button" data-editor-mode="split"><span class="file-editor-icon file-editor-icon-split"></span></button>
+              <div id="mode-control" class="file-editor-mode-control file-editor-mode-control-panel file-editor-mode-surface-toggles" role="group">
+                <button type="button" data-editor-mode="edit"><span class="file-editor-icon file-editor-icon-edit"></span><span class="file-editor-mode-label">TextEdit</span></button>
+                <button type="button" data-editor-mode="preview"><span class="file-editor-icon file-editor-icon-eye"></span><span class="file-editor-mode-label">ViewEdit</span></button>
               </div>
               <button type="button" class="file-editor-find-panel"><span class="file-editor-icon file-editor-icon-find"></span></button>
               <button type="button" class="file-editor-theme-panel"><span class="file-editor-icon file-editor-icon-theme"></span></button>
@@ -1609,7 +1612,7 @@ def editor_diff_ref_toolbar_fixture_html():
       """,
         extra_css=f"""
           body {{ margin: 0; padding: 8px; display: block; height: auto; min-height: 0; }}
-          .file-editor-panel {{ width: 520px; height: 120px; }}
+          .file-editor-panel {{ width: 720px; height: 120px; }}
         """,
     )
 
@@ -2291,7 +2294,7 @@ def finder_click_toolbar_fixture_html():
               </div>
               <div class="file-explorer-toolbar-row file-explorer-path-row">
                 <button type="button" class="file-explorer-root-mode-toggle file-explorer-root-mode-toggle-panel active" aria-pressed="true">Sync</button>
-                <input class="file-explorer-path-inline" value="/home/keivenc/yolomux.dev/static_src/js/yomux">
+                <input class="file-explorer-path-inline" value="/home/tester/yolomux.dev/static_src/js/yomux">
                 <button type="button" class="path-copy-button file-explorer-path-copy-panel"></button>
               </div>
               <div class="file-explorer-toolbar-row file-explorer-actions-row">
@@ -2500,10 +2503,10 @@ def build_browser_bootstrap(scenario: BrowserBootScenario) -> dict[str, object]:
         "homePath": "/home/test",
         "repoRoot": "/home/test/yolomux.dev",
         "maxSessionTabs": 9,
-        "filesystemBatchLimits": web.filesystem_batch_limits_payload(),
+        "filesystemBatchLimits": {"maxRequests": MAX_BATCH_REQUESTS, "triggerCountLimit": BATCH_TRIGGER_COUNT_LIMIT},
         "serverHostname": "localhost",
         "cpuTopology": {"logical_cpus": 8, "physical_cores": 4},
-        "backend": web.YOMUX_BACKEND,
+        "backend": "Go test",
         "version": "test",
         "versionStatus": "test",
         "backendLabel": "Go test",
@@ -2528,6 +2531,10 @@ def build_browser_bootstrap(scenario: BrowserBootScenario) -> dict[str, object]:
     }
     if scenario.agent_auth is not None:
         bootstrap["agentAuth"] = dict(scenario.agent_auth)
+    if scenario.cpu_topology is not None:
+        bootstrap["cpuTopology"] = dict(scenario.cpu_topology)
+    if scenario.terminal_commands is not None:
+        bootstrap["terminalCommands"] = list(scenario.terminal_commands)
     return bootstrap
 
 
@@ -2541,51 +2548,99 @@ def validate_browser_boot_routes(stub_script: str) -> None:
                 raise AssertionError(f"browser boot fake is more permissive than GateLiveServer: {method} {route.path}")
 
 
-def browser_boot_production_contract_errors(bootstrap: Mapping[str, object]) -> tuple[str, ...]:
-    # Rendering this page starts auth probes and reads operator settings/rules.
-    # Inventory its literal keys without evaluating any value or provider.
-    tree = ast.parse(Path(web.__file__).read_text(encoding="utf-8"))
-    owners = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "html_page"]
-    if len(owners) != 1:
-        raise AssertionError("production bootstrap inventory requires one html_page owner")
-    owner = owners[0]
-    assignments = [node for node in owner.body if isinstance(node, ast.Assign)
-                   and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "bootstrap"]
-    if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
-        raise AssertionError("production bootstrap inventory requires one unconditional literal dictionary")
-    assignment = assignments[0]
-    keys = assignment.value.keys
-    if any(not isinstance(key, ast.Constant) or not isinstance(key.value, str) for key in keys):
-        raise AssertionError("production bootstrap inventory rejects dynamic keys and dictionary spreads")
-    production = {key.value for key in keys}
-    if len(production) != len(keys):
-        raise AssertionError("production bootstrap inventory rejects duplicate keys")
-    parents = {child: node for node in ast.walk(owner) for child in ast.iter_child_nodes(node)}
-    for node in ast.walk(owner):
-        if not isinstance(node, ast.Name) or node.id != "bootstrap" or node is assignment.targets[0]:
-            continue
-        parent = parents[node]
-        serialized = (
-            isinstance(node.ctx, ast.Load) and isinstance(parent, ast.Call)
-            and isinstance(parent.func, ast.Attribute) and parent.func.attr == "dumps"
-            and isinstance(parent.func.value, ast.Name) and parent.func.value.id == "json"
-            and bool(parent.args) and parent.args[0] is node
-        )
-        field_read = (
-            isinstance(node.ctx, ast.Load) and isinstance(parent, ast.Subscript)
-            and isinstance(parent.ctx, ast.Load) and isinstance(parent.slice, ast.Constant)
-            and isinstance(parent.slice.value, str) and parent.slice.value in production
-        )
-        if not serialized and not field_read:
-            raise AssertionError("production bootstrap inventory rejects later mutation or aliasing")
+def browser_boot_production_contract_errors(
+    bootstrap: Mapping[str, object], production_bootstrap: Mapping[str, object],
+    allowed_override_paths: tuple[tuple[str, ...], ...] = BROWSER_BOOT_ALLOWED_OVERRIDE_PATHS,
+) -> tuple[str, ...]:
+    """Require native Go data to survive except at documented scenario paths."""
+    if any(not path for path in allowed_override_paths):
+        return ("invalid:empty-override-path",)
+    production = set(production_bootstrap)
     missing = (
         set(production)
         - set(bootstrap)
         - PRODUCTION_BOOTSTRAP_UNSUPPORTED_BY_BROWSER_FIXTURE
         - PRODUCTION_BOOTSTRAP_OPTIONAL_IN_BROWSER_FIXTURE
     )
-    extra_unsupported = PRODUCTION_BOOTSTRAP_UNSUPPORTED_BY_BROWSER_FIXTURE - set(production)
-    return tuple(sorted((*[f"missing:{key}" for key in missing], *[f"stale-unsupported:{key}" for key in extra_unsupported])))
+
+    def allowed(path: tuple[str, ...]) -> bool:
+        return any(path[:len(override)] == override for override in allowed_override_paths)
+
+    def differences(left, right, path=()):
+        if type(left) is not type(right) and not allowed(path):
+            return ["changed:" + ".".join(path)]
+        if isinstance(left, Mapping) and isinstance(right, Mapping):
+            errors = []
+            for key in sorted(set(left) | set(right)):
+                if key not in left or key not in right:
+                    child = (*path, str(key))
+                    if not allowed(child):
+                        errors.append("changed:" + ".".join(child))
+                else:
+                    errors.extend(differences(left[key], right[key], (*path, str(key))))
+            return errors
+        if left != right and not allowed(path):
+            return ["changed:" + ".".join(path)]
+        return []
+
+    changed = differences(bootstrap, production_bootstrap)
+    return tuple(sorted((*[f"missing:{key}" for key in missing], *changed)))
+
+
+def browser_boot_allowed_override_paths(scenario: BrowserBootScenario) -> tuple[tuple[str, ...], ...]:
+    paths = list(BROWSER_BOOT_ALLOWED_OVERRIDE_PATHS)
+    if scenario.available_agents is not None:
+        paths.append(("availableAgents",))
+    if scenario.agent_auth is not None:
+        paths.append(("agentAuth",))
+    if scenario.cpu_topology is not None:
+        paths.append(("cpuTopology",))
+    if scenario.terminal_commands is not None:
+        paths.append(("terminalCommands",))
+    return tuple(paths)
+
+
+def browser_bootstrap_with_scenario_overrides(
+    native_bootstrap: Mapping[str, object], scenario: BrowserBootScenario,
+) -> dict[str, object]:
+    """Copy the Go payload, then apply only explicitly supported browser scenarios."""
+    bootstrap = json.loads(json.dumps(native_bootstrap))
+    scenario_bootstrap = build_browser_bootstrap(scenario)
+    for key in ("sessions", "tmuxTopology", "accessRole", "authUsername", "sessionMutationsAllowed",
+                "terminalOnly", "statsOnly", "homePath", "repoRoot"):
+        bootstrap[key] = scenario_bootstrap[key]
+
+    native_settings = bootstrap["settingsPayload"]["settings"]
+    scenario_settings = dict(scenario.settings)
+    scenario_general_settings = {
+        "default_tabber_mode": "advanced",
+        "startup_tips": False,
+        **scenario_settings.get("general", {}),
+    }
+    scenario_settings["general"] = scenario_general_settings
+
+    def patch_mapping(target: dict[str, object], patch: Mapping[str, object]) -> None:
+        for key, value in patch.items():
+            if isinstance(value, Mapping) and isinstance(target.get(key), dict):
+                patch_mapping(target[key], value)
+            else:
+                target[key] = json.loads(json.dumps(value))
+
+    patch_mapping(native_settings, scenario_settings)
+    if scenario.available_agents is not None:
+        bootstrap["availableAgents"] = scenario_bootstrap["availableAgents"]
+    if scenario.agent_auth is not None:
+        bootstrap["agentAuth"] = scenario_bootstrap["agentAuth"]
+    if scenario.cpu_topology is not None:
+        bootstrap["cpuTopology"] = scenario_bootstrap["cpuTopology"]
+    if scenario.terminal_commands is not None:
+        bootstrap["terminalCommands"] = scenario_bootstrap["terminalCommands"]
+    errors = browser_boot_production_contract_errors(
+        bootstrap, native_bootstrap, browser_boot_allowed_override_paths(scenario),
+    )
+    if errors:
+        raise AssertionError(f"browser boot bootstrap override contract mismatch: {errors}")
+    return bootstrap
 
 
 def build_browser_boot_dom_shell(rendered_html: str) -> str:
@@ -2604,7 +2659,7 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
     transcript_sessions = dict(scenario.transcript_sessions)
     session_files_payloads = dict(scenario.session_files_payloads)
     terminal_css = scenario.terminal_css
-    grid_width = scenario.grid_width
+    grid_width = browser_boot_grid_width_css(scenario.grid_width)
     grid_height = scenario.grid_height
     file_explorer_open_intent = scenario.file_explorer_open_intent
     auto_approve_payload = dict(scenario.auto_approve_payload) if scenario.auto_approve_payload is not None else None
@@ -2638,9 +2693,9 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
       window.__bootTerminalInstances = [];
       window.__terminalOpened = 0;
       window.__terminalResizeCalls = [];
-      window.__settingsMtime = 0;
       window.__fixtureRouteMethods = __BROWSER_BOOT_ROUTE_METHODS__;
       window.__settingsPayload = JSON.parse(document.getElementById('yomux-bootstrap').textContent).settingsPayload;
+      window.__settingsMtime = Number(window.__settingsPayload.mtime_ns || 0);
       window.__fixtureServerLogsPayload = {
         ok: true,
         epoch: 'fixture-server-log-epoch',
@@ -2887,9 +2942,13 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
           cost_report: fixtureStatsCostReport(),
         };
       }
+      function nextFixtureSettingsMtime() {
+        window.__settingsMtime += 1000000;
+        return window.__settingsMtime;
+      }
       function applyFixtureSettingsPatch(patch, options = {}) {
         window.__settingsPayload.settings = mergeSettings(window.__settingsPayload.settings || {}, patch || {});
-        window.__settingsPayload.mtime_ns = ++window.__settingsMtime;
+        window.__settingsPayload.mtime_ns = nextFixtureSettingsMtime();
         if (options.immediate === true) applySettingsPayload(window.__settingsPayload, {force: true});
         else emitFixtureClientEvent('settings_changed', {data: window.__settingsPayload});
       }
@@ -3096,7 +3155,7 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
           const typingInstance = `yolomux-yoagent-${sourceId}`;
           const refreshYoagentTyping = () => {
             window.__fixtureChatTyping = window.__fixtureChatTyping.filter(item => item.browser_instance_id !== typingInstance);
-            window.__fixtureChatTyping.push({username: 'YO!agent', browser_instance_id: typingInstance, expires_at_utc: Date.now() / 1000 + 5});
+            window.__fixtureChatTyping.push({username: 'YO!Agent', browser_instance_id: typingInstance, expires_at_utc: Date.now() / 1000 + 5});
             emitFixtureClientEvent('chat_typing_changed', {});
           };
           refreshYoagentTyping();
@@ -3113,7 +3172,7 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
           window.__fixtureChatTyping = window.__fixtureChatTyping.filter(item => item.browser_instance_id !== typingInstance);
           emitFixtureClientEvent('chat_typing_changed', {});
           const source = window.__fixtureChatMessages.find(message => message.id === sourceId);
-          const message = window.__fixtureChatSendAs('YO!agent', 'yolomux-yoagent', `YO!agent answer for: ${String(source?.body || '').replace(/^\\/yo\\s+/, '')}`, false, '');
+          const message = window.__fixtureChatSendAs('YO!Agent', 'yolomux-yoagent', `YO!Agent answer for: ${String(source?.body || '').replace(/^\\/yo\\s+/, '')}`, false, '');
           return jsonResponse({message, revision: message.id, created: true, source_message_id: source?.id || 0});
         }
         if (url.pathname === '/api/chat/typing') {
@@ -3155,11 +3214,19 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
           if ((options.method || 'GET') === 'POST') {
             const body = JSON.parse(options.body || '{}');
             window.__settingsPayload.settings = mergeSettings(window.__settingsPayload.settings || {}, body.settings || body);
-            window.__settingsPayload.mtime_ns = ++window.__settingsMtime;
+            window.__settingsPayload.mtime_ns = nextFixtureSettingsMtime();
           }
           return jsonResponse(window.__settingsPayload);
         }
         if (url.pathname === '/api/notify') return jsonResponse({enabled: false});
+        if (url.pathname === '/api/share' && (options.method || 'GET') === 'GET') {
+          const payload = {
+            shares: [], documents: [], local_documents: [], resource_paths: {},
+            document_generations: {}, peers: {}, tex_pdfs: {},
+          };
+          if (url.searchParams.get('invites') === '1') payload.invite_urls = {};
+          return jsonResponse(payload);
+        }
         if (url.pathname === '/api/create-session-plan') {
           const explicitSession = String(window.__fixtureNextCreatedSession || '').trim();
           const numericSessions = window.__fixtureSessions.map(session => Number(session)).filter(Number.isFinite);
@@ -3449,22 +3516,19 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
         json.dumps({route.path: route.methods for route in BROWSER_BOOT_ROUTES}, separators=(",", ":")),
     )
     validate_browser_boot_routes(stub_script)
-    contract_errors = browser_boot_production_contract_errors(bootstrap)
-    if contract_errors:
-        raise AssertionError(f"browser boot bootstrap contract mismatch: {contract_errors}")
     return build_browser_boot_dom_shell(f"""
     <!doctype html>
     <html>
       <head>
         <meta charset="utf-8">
-        {web.MOBILE_VIEWPORT_META}
+        {MOBILE_VIEWPORT_META}
         {_EMPTY_FAVICON_HTML}
         <link rel="stylesheet" href="{dockview_css_uri}">
         <style>{css}</style>
         <style>{brand_css}</style>
         <style>
           body {{ margin: 0; }}
-          #grid {{ width: {grid_width}px; height: {grid_height}px; }}
+          #grid {{ width: {grid_width}; height: {grid_height}px; }}
           {terminal_css}
         </style>
       </head>
@@ -3542,7 +3606,77 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
     """)
 
 
-def _live_runtime_boot_fixture_html(settings=None, transcript_current_path="/home/test/yolomux.dev", transcript_git_root="/home/test/yolomux.dev", session_files_payload=None, fs_entries=None, sessions=None, transcript_sessions=None, session_files_payloads=None, terminal_css=".terminal { width: 720px; height: 360px; }", grid_width=1000, grid_height=620, file_explorer_open_intent=None, auto_approve_payload=None, access_role="admin", session_mutations_allowed=None, terminal_only=False, auth_username="alice", wrap_app_root=False, yoagent_chat_mode=None, available_agents=None, agent_auth=None, background_status_payload=None, runtime_script_uri=None, dangerously_yolo=False, hold_auto_approve=False, stats_only=False):
+def render_native_browser_boot_page(scenario: BrowserBootScenario, native_shell_html: str) -> str:
+    """Use the Go-rendered app shell, injecting only scenario data and fake API responses."""
+    shell_match = _BOOTSTRAP_SCRIPT_RE.search(native_shell_html)
+    if shell_match is None:
+        raise AssertionError("native Go home page is missing its bootstrap script")
+    try:
+        native_bootstrap = json.loads(shell_match.group(1))
+    except json.JSONDecodeError as error:
+        raise AssertionError("native Go home page bootstrap is not valid JSON") from error
+    if not isinstance(native_bootstrap, dict):
+        raise AssertionError("native Go home page bootstrap must be an object")
+
+    scenario_html = render_browser_boot_scenario(scenario)
+    scenario_match = _BOOTSTRAP_SCRIPT_RE.search(scenario_html)
+    if scenario_match is None:
+        raise AssertionError("browser scenario is missing its bootstrap script")
+    scenario_bootstrap = browser_bootstrap_with_scenario_overrides(native_bootstrap, scenario)
+    contract_errors = browser_boot_production_contract_errors(
+        scenario_bootstrap, native_bootstrap, browser_boot_allowed_override_paths(scenario),
+    )
+    if contract_errors:
+        raise AssertionError(f"browser boot bootstrap contract mismatch: {contract_errors}")
+
+    scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", scenario_html, re.DOTALL)
+    fixture_globals = next((script for script in scripts if "window.__fixtureSessions" in script), None)
+    stub_script = next((script for script in scripts if "window.__bootFetches" in script), None)
+    if fixture_globals is None or stub_script is None:
+        raise AssertionError("browser scenario is missing its fixture globals or route stubs")
+    intent_script = next((script for script in scripts if "sessionStorage.setItem" in script), "")
+    sentinel_script = next((script for script in scripts if LIVE_RUNTIME_BUNDLE_SENTINEL in script), None)
+    if sentinel_script is None:
+        raise AssertionError("browser scenario is missing its bundle readiness marker")
+
+    encoded_scenario = json.dumps(scenario_bootstrap, separators=(",", ":"))
+    shell = native_shell_html[:shell_match.start(1)] + encoded_scenario + native_shell_html[shell_match.end(1):]
+    native_payload_script = (
+        f"window.__nativeGoBootstrap = {json.dumps(native_bootstrap, separators=(',', ':'))};"
+        f"window.__browserBootAllowedOverridePaths = {json.dumps([list(path) for path in browser_boot_allowed_override_paths(scenario)], separators=(',', ':'))};"
+    )
+    fixture_scripts = "\n".join((native_payload_script, fixture_globals, intent_script, stub_script))
+    script_anchor = '<script src="/static/vendor/dockview-core.noStyle.js'
+    if script_anchor not in shell:
+        raise AssertionError("native Go home page is missing its Dockview runtime script")
+    shell = shell.replace(script_anchor, f"<script>{fixture_scripts}</script>\n{script_anchor}", 1)
+    runtime_script = re.search(r'<script src="/static/yomux\.js[^\"]*"></script>', shell)
+    if runtime_script is None:
+        raise AssertionError("native Go home page is missing the YOmux runtime script")
+    if scenario.runtime_script_uri is not None:
+        script_tag = f'<script src="{html.escape(scenario.runtime_script_uri, quote=True)}"></script>'
+        shell = shell[:runtime_script.start()] + script_tag + shell[runtime_script.end():]
+        runtime_script = re.search(r'<script src="[^"]+"></script>(?=\s*</body>)', shell)
+        if runtime_script is None:
+            raise AssertionError("native Go home page lost its YOmux runtime script")
+    shell = shell[:runtime_script.end()] + f"\n<script>{sentinel_script}</script>" + shell[runtime_script.end():]
+    grid_width = browser_boot_grid_width_css(scenario.grid_width)
+    fixture_style = f"<style>body {{ margin: 0; }} #grid {{ width: {grid_width}; height: {scenario.grid_height}px; }} {scenario.terminal_css}</style>"
+    if "</head>" not in shell:
+        raise AssertionError("native Go home page is missing its head close tag")
+    shell = shell.replace("</head>", f"{fixture_style}</head>", 1)
+    return shell
+
+
+def browser_boot_grid_width_css(grid_width: int | None) -> str:
+    if grid_width is None:
+        return "100vw"
+    if isinstance(grid_width, bool) or not isinstance(grid_width, int) or grid_width <= 0:
+        raise ValueError("browser fixture grid width must be a positive integer or None")
+    return f"{grid_width}px"
+
+
+def _live_runtime_boot_fixture_html(settings=None, transcript_current_path="/home/test/yolomux.dev", transcript_git_root="/home/test/yolomux.dev", session_files_payload=None, fs_entries=None, sessions=None, transcript_sessions=None, session_files_payloads=None, terminal_css=".terminal { width: 720px; height: 360px; }", grid_width=1000, grid_height=620, file_explorer_open_intent=None, auto_approve_payload=None, access_role="admin", session_mutations_allowed=None, terminal_only=False, auth_username="alice", wrap_app_root=False, yoagent_chat_mode=None, available_agents=None, agent_auth=None, background_status_payload=None, cpu_topology=None, terminal_commands=None, runtime_script_uri=None, dangerously_yolo=False, hold_auto_approve=False, stats_only=False):
     """Compatibility facade for existing callers; BrowserBootScenario owns the fixture."""
 
     return render_browser_boot_scenario(BrowserBootScenario(
@@ -3568,6 +3702,8 @@ def _live_runtime_boot_fixture_html(settings=None, transcript_current_path="/hom
         available_agents=tuple(available_agents) if available_agents is not None else None,
         agent_auth=agent_auth,
         background_status_payload=background_status_payload,
+        cpu_topology=cpu_topology,
+        terminal_commands=tuple(terminal_commands) if terminal_commands is not None else None,
         runtime_script_uri=runtime_script_uri,
         dangerously_yolo=dangerously_yolo,
         hold_auto_approve=hold_auto_approve,
@@ -3725,10 +3861,156 @@ def load_split_seam_fixture(browser, tmp_path):
     load_static_html_fixture(browser, tmp_path, "split-seam.html", split_seam_fixture_html())
 
 
+def stop_native_go_boot_proxy(browser) -> None:
+    driver = getattr(browser, "_driver", browser)
+    proxies = list(getattr(browser, "_yomux_retired_native_go_boot_proxies", ()))
+    current = getattr(browser, "_yomux_native_go_boot_proxy", None)
+    if current is not None:
+        proxies.append(current)
+    for proxy in proxies:
+        proxy.shutdown()
+        proxy.server_close()
+        proxy._yomux_thread.join(timeout=5)
+        if proxy._yomux_thread.is_alive():
+            raise AssertionError("native Go browser boot proxy did not stop")
+    if hasattr(driver, "_yomux_retired_native_go_boot_proxies"):
+        delattr(driver, "_yomux_retired_native_go_boot_proxies")
+    if current is not None:
+        delattr(driver, "_yomux_native_go_boot_proxy")
+
+
+def stop_retired_native_go_boot_proxies(browser) -> None:
+    driver = getattr(browser, "_driver", browser)
+    proxies = list(getattr(browser, "_yomux_retired_native_go_boot_proxies", ()))
+    for proxy in proxies:
+        proxy.shutdown()
+        proxy.server_close()
+        proxy._yomux_thread.join(timeout=5)
+        if proxy._yomux_thread.is_alive():
+            raise AssertionError("retired native Go browser boot proxy did not stop")
+    if hasattr(driver, "_yomux_retired_native_go_boot_proxies"):
+        delattr(driver, "_yomux_retired_native_go_boot_proxies")
+
+
+def start_native_go_boot_proxy(browser, native_server, scenario: BrowserBootScenario) -> str:
+    """Serve the Go root page through a same-origin proxy with scenario API replacements."""
+    previous = getattr(browser, "_yomux_native_go_boot_proxy", None)
+    if previous is not None:
+        retired = list(getattr(browser, "_yomux_retired_native_go_boot_proxies", ()))
+        retired.append(previous)
+        browser._yomux_retired_native_go_boot_proxies = retired
+    status, headers, body = native_server.request("/")
+    if status != HTTPStatus.OK:
+        raise AssertionError(f"native Go root page returned {status}: {body[:300]!r}")
+    content_type = headers.get("Content-Type", "")
+    if not content_type.startswith("text/html"):
+        raise AssertionError(f"native Go root page has unexpected content type {content_type!r}")
+    native_shell = body.decode("utf-8")
+    fixture_shell = render_native_browser_boot_page(scenario, native_shell)
+
+    class NativeGoBootProxyHandler(http.server.BaseHTTPRequestHandler):
+        def _forward(self):
+            parsed_path = urlsplit(self.path)
+            if self.command == "GET" and parsed_path.path == "/api/fs/raw":
+                requested_path = parse_qs(parsed_path.query).get("path", [""])[-1]
+                response_body, content_type = _fixture_raw_media(requested_path)
+                response_status = HTTPStatus.OK
+                response_headers = [("Content-Type", content_type)]
+            else:
+                response_body = None
+                response_headers = []
+                response_status = HTTPStatus.OK
+            request_body = self.rfile.read(int(self.headers.get("Content-Length", "0"))) if self.command in {"POST", "PUT", "PATCH", "DELETE"} else None
+            if response_body is None:
+                forwarded_headers = {
+                    key: value for key, value in self.headers.items()
+                    if key.lower() not in {"host", "connection", "content-length", "accept-encoding"}
+                }
+                connection = http.client.HTTPConnection("127.0.0.1", native_server.port, timeout=30)
+                try:
+                    connection.request(self.command, self.path, body=request_body, headers=forwarded_headers)
+                    response = connection.getresponse()
+                    response_body = response.read()
+                    response_headers = response.getheaders()
+                    response_status = response.status
+                finally:
+                    connection.close()
+            if self.command == "GET" and urlsplit(self.path).path == "/":
+                response_body = fixture_shell.encode("utf-8")
+                response_headers = [(key, value) for key, value in response_headers if key.lower() != "content-length"]
+                response_headers = [(key, value) for key, value in response_headers if key.lower() != "content-type"]
+                response_headers.append(("Content-Type", "text/html; charset=utf-8"))
+            self.send_response(response_status)
+            for key, value in response_headers:
+                if key.lower() in {"connection", "transfer-encoding", "content-length", "server", "date"}:
+                    continue
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(response_body)))
+            self.send_header("Cache-Control", "no-store, must-revalidate")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(response_body)
+
+        do_GET = _forward
+        do_HEAD = _forward
+        do_POST = _forward
+        do_PUT = _forward
+        do_PATCH = _forward
+        do_DELETE = _forward
+        do_OPTIONS = _forward
+
+        def log_message(self, *_args):
+            pass
+
+    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NativeGoBootProxyHandler)
+    proxy.daemon_threads = True
+    thread = threading.Thread(target=proxy.serve_forever, name="native-go-boot-proxy", daemon=True)
+    proxy._yomux_thread = thread
+    thread.start()
+    browser._yomux_native_go_boot_proxy = proxy
+    return f"http://127.0.0.1:{proxy.server_address[1]}/"
+
+
 def load_live_runtime_boot_fixture(browser, tmp_path, search="", expected_redirect_paths=(), **fixture_kwargs):
-    page = serve_repo_fixture_page("live-runtime-boot.html", _live_runtime_boot_fixture_html(**fixture_kwargs))
-    fixture_url = fixture_page_url(page, search)
+    native_server = browser._native_go_page_server_provider()
+    scenario = BrowserBootScenario(
+        settings=MappingProxyType(dict(fixture_kwargs.get("settings") or {})),
+        transcript_current_path=fixture_kwargs.get("transcript_current_path", "/home/test/yolomux.dev"),
+        transcript_git_root=fixture_kwargs.get("transcript_git_root", "/home/test/yolomux.dev"),
+        session_files_payload=fixture_kwargs.get("session_files_payload"),
+        fs_entries=MappingProxyType(dict(fixture_kwargs.get("fs_entries") or {})),
+        sessions=tuple(fixture_kwargs.get("sessions") or ("1",)),
+        transcript_sessions=MappingProxyType(dict(fixture_kwargs.get("transcript_sessions") or {})),
+        session_files_payloads=MappingProxyType(dict(fixture_kwargs.get("session_files_payloads") or {})),
+        terminal_css=fixture_kwargs.get("terminal_css", ".terminal { width: 720px; height: 360px; }"),
+        grid_width=fixture_kwargs.get("grid_width", 1000),
+        grid_height=fixture_kwargs.get("grid_height", 620),
+        file_explorer_open_intent=fixture_kwargs.get("file_explorer_open_intent"),
+        auto_approve_payload=fixture_kwargs.get("auto_approve_payload"),
+        access_role=fixture_kwargs.get("access_role", "admin"),
+        session_mutations_allowed=fixture_kwargs.get("session_mutations_allowed"),
+        terminal_only=fixture_kwargs.get("terminal_only", False),
+        auth_username=fixture_kwargs.get("auth_username", "alice"),
+        wrap_app_root=True,
+        yoagent_chat_mode=fixture_kwargs.get("yoagent_chat_mode"),
+        available_agents=fixture_kwargs.get("available_agents"),
+        agent_auth=fixture_kwargs.get("agent_auth"),
+        background_status_payload=fixture_kwargs.get("background_status_payload"),
+        cpu_topology=fixture_kwargs.get("cpu_topology"),
+        terminal_commands=tuple(fixture_kwargs["terminal_commands"]) if fixture_kwargs.get("terminal_commands") is not None else None,
+        runtime_script_uri=fixture_kwargs.get("runtime_script_uri"),
+        dangerously_yolo=fixture_kwargs.get("dangerously_yolo", False),
+        hold_auto_approve=fixture_kwargs.get("hold_auto_approve", False),
+        stats_only=fixture_kwargs.get("stats_only", False),
+    )
+    fixture_url = start_native_go_boot_proxy(browser, native_server, scenario)
+    if search:
+        fixture_url += search if search.startswith("?") else f"?{search}"
     browser.get(fixture_url)
+    # Navigate the previous page while its proxy still serves any in-flight lazy bundle loads.
+    # Stopping that proxy before browser.get() turns those intentional retirements into strict
+    # ERR_CONNECTION_RESET failures on the next fixture.
+    stop_retired_native_go_boot_proxies(browser)
     ready_state = wait_for_live_runtime_bundle(
         browser,
         timeout=LIVE_RUNTIME_BUNDLE_WAIT_SECONDS,

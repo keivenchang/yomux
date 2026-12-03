@@ -5,9 +5,8 @@ import io
 
 import pytest
 
-from yomux_lib import session_files
-from yomux_lib.observability import transcripts
-from yomux_lib.stats_current.transcripts import StatsCurrentTranscriptUsageScanner
+from tools.workspace import session_files
+from tools.observability import transcripts
 
 
 @pytest.mark.parametrize("block_type", [[], {}])
@@ -29,7 +28,7 @@ def test_unfinished_last_jsonl_record_waits_for_terminator(tmp_path, captured):
         assert list(session_files.transcript_json_records(path, **options)) == [{"id": 1}]
 
 
-@pytest.mark.parametrize("reader", ["records", "shared", "append", "stats"])
+@pytest.mark.parametrize("reader", ["records", "shared", "append"])
 def test_transcript_readers_reject_oversized_jsonl_record(tmp_path, reader):
     path = tmp_path / "history.jsonl"
     prefix, suffix = b'{"text":"', b'"}\n'
@@ -42,8 +41,6 @@ def test_transcript_readers_reject_oversized_jsonl_record(tmp_path, reader):
             session_files.SharedTranscriptReader._read_complete_records(path, 0)
         elif reader == "append":
             session_files.scan_transcript_append(path, 0, lambda line: None, {})
-        else:
-            StatsCurrentTranscriptUsageScanner().scan([{"kind": "claude", "transcript": str(path)}])
 
 
 @pytest.mark.parametrize("size", [8 * 1024 * 1024 - 1, 8 * 1024 * 1024])

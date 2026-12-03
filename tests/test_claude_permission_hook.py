@@ -1,12 +1,17 @@
 import io
 import json
+from pathlib import Path
+import subprocess
+import sys
 import os
 
 
 import pytest
 
-from yomux_lib import claude_permission_hook as hook
-from yomux_lib import yolo_rules
+from tools.approval import claude_permission_hook as hook
+from tools.approval import yolo_rules
+from tools.instance_isolation import synthetic_test_environment
+from yomux_lib import claude_permission_hook as persisted_hook
 
 
 def bash_request(command: str, **extra) -> dict:
@@ -139,7 +144,7 @@ def test_print_settings_emits_the_pretooluse_hook_snippet(monkeypatch, capsys):
     settings = json.loads(capsys.readouterr().out)
     pre = settings["hooks"]["PreToolUse"][0]
     assert pre["matcher"] == "Bash"
-    assert pre["hooks"][0]["command"] == "python3 -m yomux_lib.claude_permission_hook"
+    assert pre["hooks"][0]["command"] == "python3 -B -m tools.approval.claude_permission_hook"
 
 
 def test_decision_table_only_allows_approve():
@@ -147,3 +152,21 @@ def test_decision_table_only_allows_approve():
     assert [a for a, d in hook._DECISION_BY_ACTION.items() if d == "allow"] == ["approve"]
     # Every active/passive rule action the engine can emit has an explicit mapping.
     assert set(hook._DECISION_BY_ACTION) >= yolo_rules.RULE_ACTIONS
+
+
+def test_persisted_hook_import_keeps_the_canonical_module_identity():
+    assert persisted_hook is hook
+
+
+@pytest.mark.parametrize("python_options,module", [
+    (["-B"], "tools.approval.claude_permission_hook"),
+    ([], "yomux_lib.claude_permission_hook"),
+])
+def test_persisted_and_canonical_hook_entrypoints_print_the_current_snippet(python_options, module):
+    result = subprocess.run(
+        [sys.executable, *python_options, "-m", module, "--print-settings"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=synthetic_test_environment(), capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout) == hook._SETTINGS_SNIPPET

@@ -43,6 +43,22 @@ function setFileEditorViewMode(path, mode, item = null) {
   if (itemInLayout(item || fileEditorItemFor(path))) updateActiveSessionParam();
 }
 
+function editorSurfaceToggleMode(currentMode, surface) {
+  if (surface === 'edit') {
+    if (currentMode === 'edit') return null;
+    if (currentMode === 'split') return 'preview';
+    if (currentMode === 'preview') return 'split';
+    return 'edit';
+  }
+  if (surface === 'preview') {
+    if (currentMode === 'preview') return null;
+    if (currentMode === 'split') return 'edit';
+    if (currentMode === 'edit') return 'split';
+    return 'preview';
+  }
+  return null;
+}
+
 function updateEditorModeControl(control, path, state, item = null) {
   if (!control) return;
   const visible = Boolean(state?.kind) && editorPreviewModeAvailable(path, state);
@@ -52,13 +68,17 @@ function updateEditorModeControl(control, path, state, item = null) {
   const mode = editorViewModeFor(path, item);
   control.querySelectorAll('[data-editor-mode]').forEach(button => {
     const nextMode = button.dataset.editorMode;
-    button.hidden = (state?.kind !== 'text' && nextMode !== 'preview') || (state?.historical === true && nextMode === 'split');
+    button.hidden = state?.kind !== 'text' && nextMode !== 'preview';
     button.disabled = state?.historical === true && nextMode === 'edit';
     if (button.disabled) button.title = t('editor.historicalReadOnly');
     const label = nextMode === 'preview' && previewKindForPath(path, state) === 'tex' ? t('common.preview') : editorModeLabel(nextMode);
     const visibleLabel = button.disabled ? `${label} (${t('common.readOnly')})` : label;
-    const active = nextMode === mode || (state?.kind !== 'text' && nextMode === 'preview');
+    const active = nextMode === 'edit'
+      ? mode === 'edit' || mode === 'split' || mode === 'diff'
+      : mode === 'preview' || mode === 'split' || state?.kind !== 'text';
     syncPressedButton(button, active, {labelOn: visibleLabel, labelOff: visibleLabel});
+    const textLabel = button.querySelector('.file-editor-mode-label');
+    if (textLabel) textLabel.textContent = visibleLabel;
     setFileEditorIcon(button, editorModeIconClass(nextMode));
   });
 }
@@ -66,7 +86,7 @@ function updateEditorModeControl(control, path, state, item = null) {
 function editorModeLabel(mode) {
   if (mode === 'diff') return t('common.diff');
   if (mode === 'preview') return t('editor.mode.viewEdit');
-  if (mode === 'split') return t('editor.mode.split');
+  if (mode === 'split') return `${t('editor.mode.textEdit')} + ${t('editor.mode.viewEdit')}`;
   return t('editor.mode.textEdit');
 }
 

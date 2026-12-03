@@ -28,8 +28,8 @@ from tests.gate_harness import assert_fixture_client_event_demand_claimed
 from tests.gate_harness import claim_fixture_client_event_demand
 from tools.static_build import build_asset
 from tools.browser_runtime import admit_browser_environment
-from yomux_lib.local_services import client as local_service_client_module
-from yomux_lib.server_logs import ServerLogRing
+from tools.local_services import client as local_service_client_module
+from tools.server_logs import ServerLogRing
 
 
 def test_browser_wait_timeout_has_one_xdist_only_floor(): browser_harness_lifecycle.assert_browser_wait_timeout_has_one_xdist_only_floor()
@@ -437,7 +437,7 @@ def test_static_browser_fixtures_have_one_write_and_navigation_owner():
 
     assert source.count("_FIXTURE_CONTENT_ROOT.write_page(") == 1
     assert "REPO_ROOT / f\".browser-fixture-" not in source
-    assert source.count("serve_repo_fixture_page(") == 3  # one definition plus the two fixture loaders
+    assert source.count("serve_repo_fixture_page(") == 2  # definition plus the static fixture loader; live boot uses Go
     assert len(re.findall(r"^\s+load_static_html_fixture\(browser, tmp_path,", source, re.MULTILINE)) == 16
 
 
@@ -784,8 +784,8 @@ def subwindow_gray_cases(*window_indexes):
     """Return the acknowledgement cases for the requested sub-window indexes."""
 
     catalogue = {
-        2: {"tone": "attention", "pulsing": True, "expected_fill": "#ff6673", "window_index": 2},
-        3: {"tone": "attention", "pulsing": False, "expected_fill": "#ff6673", "window_index": 3},
+        2: {"tone": "attention", "pulsing": True, "expected_fill": "#fbbf24", "window_index": 2},
+        3: {"tone": "attention", "pulsing": False, "expected_fill": "#fbbf24", "window_index": 3},
         4: {"tone": "cooldown", "pulsing": True, "expected_fill": ui_pin("agentStatusCooldown"), "window_index": 4},
         5: {"tone": "cooldown", "pulsing": False, "expected_fill": ui_pin("agentStatusCooldown"), "window_index": 5},
     }
@@ -979,7 +979,9 @@ def expire_subwindow_gray_acknowledgements(browser, window_indexes):
 
 
 def assert_subwindow_gray_acknowledgement_sequence(case, samples):
-    """Assert one sub-window's red/yellow -> gray -> removed acknowledgement sequence."""
+    """Assert one sub-window's acknowledgement sequence: colored -> gray -> retired.
+
+    A retired done dot is removed; a retired ASK pause stays as a steady (seen) yellow pause."""
 
     evidence = {"case": case, "samples": samples}
     duration_seconds = SUBWINDOW_GRAY_ACKNOWLEDGEMENT_DURATION_MS / 1000
@@ -1000,7 +1002,8 @@ def assert_subwindow_gray_acknowledgement_sequence(case, samples):
     assert paint[0]["opacity"] >= 0.8 and paint[-1]["opacity"] <= 0.6, evidence
     assert paint[0]["opacity"] - paint[-1]["opacity"] >= 0.4, evidence
     removed = samples[-1]
-    assert removed["gray"] is False and removed["fill"] == "", f"acknowledgement must be removed once the retirement callback runs: {{'case': {case}, 'sample': {removed}}}"
+    final_fill = case["expected_fill"] if case["tone"] == "attention" else ""
+    assert removed["gray"] is False and removed["pulsing"] is False and removed["fill"] == final_fill, f"acknowledgement must be removed once the retirement callback runs: {{'case': {case}, 'sample': {removed}}}"
 
 
 def test_subwindow_attention_turns_gray_across_tmux_readback_before_removal(browser, tmp_path):
@@ -2268,7 +2271,10 @@ def test_current_stats_daemons_highlight_and_zoom_use_the_clicked_chart_surface(
 
 
 def test_current_stats_cpu_stacks_host_binaries_and_daemons_load_shows_yolomux_cpu(browser, tmp_path):
-    load_live_runtime_boot_fixture(browser, tmp_path, "?debug=1&sessions=debug")
+    load_live_runtime_boot_fixture(
+        browser, tmp_path, "?debug=1&sessions=debug",
+        cpu_topology={"logical_cpus": 8, "physical_cores": 4},
+    )
     WebDriverWait(browser, 8).until(lambda driver: driver.execute_script("return document.querySelector('.js-debug-panel [data-js-debug-graph]') !== null"))
     result = browser.execute_script(
         """
@@ -3129,7 +3135,7 @@ def _status_ball_tone_score(image, dpr, rest_rect, peak_rect, tone, *, stride=2)
     return {"count": count, "energy": round(energy, 2), "bounds": (left, top, right, bottom), "stride": step}
 
 
-def test_working_agent_glyphs_show_static_symbol_and_opacity_pulse_in_tabs_windows_and_tabber(browser, tmp_path):
+def test_working_agent_glyphs_show_static_symbol_and_rotating_spinner_in_tabs_windows_and_tabber(browser, tmp_path):
     page = tmp_path / "working-agent-visible-pulse.html"
     load_static_html_fixture(
         browser,
@@ -3220,28 +3226,38 @@ def test_working_agent_glyphs_show_static_symbol_and_opacity_pulse_in_tabs_windo
         # On every surface the agent symbol is STATIC (no pulse) ...
         assert info["symAnim"] == "none", results
         assert float(info["symOpacity"]) == 1, results
-        # ... and a separate status marker sits beside it. Session/Tab balls and sub-window play
-        # glyphs use the same opacity-only pulse, without a glow filter or shadow.
+        # ... and a separate status marker sits beside it. Session Tabs and sub-window buttons use
+        # the same spinner: the dot never pulses or glows, only its ::before ring rotates.
         assert info["dotPresent"] is True, results
         assert info["dotWorkingTone"] is True, results
+        assert info["dotAnim"] == "none", results
+        assert info["dotBoxShadow"] in ("", "none"), results
+        assert info["beforeFilter"] == "none", results
+        assert info["beforeAnim"] == ("none" if reduced else "agent-status-spinner-rotate"), results
         if not reduced:
-            if label == "dock-tab Claude":
-                assert info["dotAnim"] == "agent-status-opacity-pulse", results
-                assert info["dotBoxShadow"] in ("", "none"), results
-            else:
-                assert info["dotAnim"] == "agent-status-opacity-pulse", results
-                assert info["dotBoxShadow"] in ("", "none"), results
-                assert info["beforeAnim"] == "none", results
-                assert info["beforeFilter"] == "none", results
-            # A keyframe name alone is vacuous: prove the visible status dot actually changes
-            # opacity at the known rest and peak points of the shared pulse.
-            rest_opacity = float(animated_property_at_progress(browser, f"{selector}-dot", "opacity", 0))
-            peak_opacity = float(animated_property_at_progress(browser, f"{selector}-dot", "opacity", 0.5))
-            assert peak_opacity - rest_opacity >= 0.1, {"label": label, "rest": rest_opacity, "peak": peak_opacity}
+            # A keyframe name alone is vacuous: prove the visible ring actually turns between two
+            # known points of the rotation.
+            transforms = browser.execute_script(
+                """
+                const dot = document.querySelector(arguments[0]);
+                const animation = dot.getAnimations({subtree: true}).find(item => item.animationName === 'agent-status-spinner-rotate');
+                const period = Number(animation.effect.getTiming().duration);
+                animation.pause();
+                const read = fraction => {
+                  animation.currentTime = period * fraction;
+                  return getComputedStyle(dot, '::before').transform;
+                };
+                const result = [read(0.1), read(0.35)];
+                animation.play();
+                return result;
+                """,
+                f"{selector}-dot",
+            )
+            assert transforms[0] != transforms[1] and all(value != "none" for value in transforms), {"label": label, "transforms": transforms}
 
 
 def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_replacement(browser, tmp_path):
-    """The original adjacent Codex/Claude RUN rows must stay visually identical as the DOM refreshes."""
+    """Adjacent Codex/Claude working spinners stay identical and in wall-clock phase as the DOM refreshes."""
     load_live_runtime_boot_fixture(
         browser,
         tmp_path,
@@ -3255,10 +3271,6 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
     )
     browser.execute_script(
         """
-        agentStatusPulsePeriodMs = 1550;
-        document.documentElement.style.setProperty('--pulse-duration', '1.55s');
-        document.documentElement.style.setProperty('--status-pulse-step-count', '12');
-        setAttentionAnimationClockDelay();
         const fixture = document.createElement('section');
         fixture.id = 'fixture';
         fixture.className = 'adjacent-subwindow-run-glyphs';
@@ -3284,9 +3296,11 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
               const style = getComputedStyle(dot);
               const before = getComputedStyle(dot, '::before');
               const after = getComputedStyle(dot, '::after');
-              const animation = dot.getAnimations().find(item => item.animationName === 'agent-status-opacity-pulse');
+              const animation = dot.getAnimations({subtree: true}).find(item => item.animationName === 'agent-status-spinner-rotate');
               const timing = animation?.effect?.getComputedTiming?.() || {};
-              const expectedProgress = attentionAnimationPhaseMs(performance.timeOrigin + document.timeline.currentTime) / agentStatusPulsePeriodMs;
+              const period = Number(animation?.effect?.getTiming?.().duration) || 1;
+              const wallClock = performance.timeOrigin + document.timeline.currentTime;
+              const expectedProgress = (wallClock % period) / period;
               const phaseDifference = Math.abs(Number(timing.progress) - expectedProgress);
               return {
                 kind: row.dataset.runKind,
@@ -3294,9 +3308,9 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
                 before: {width: parseFloat(before.width) || 0, height: parseFloat(before.height) || 0},
                 after: {width: parseFloat(after.width) || 0, height: parseFloat(after.height) || 0},
                 animationName: style.animationName,
-                duration: style.animationDuration,
-                delay: style.animationDelay,
-                timingFunction: style.animationTimingFunction,
+                ringAnimationName: before.animationName,
+                duration: before.animationDuration,
+                timingFunction: before.animationTimingFunction,
                 playState: animation?.playState || '',
                 progress: Number(timing.progress),
                 phaseDistance: Math.min(phaseDifference, 1 - phaseDifference),
@@ -3324,8 +3338,8 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
             assert abs(codex["dot"][field] - claude["dot"][field]) <= 0.1, layouts
             assert abs(codex["before"][field] - claude["before"][field]) <= 0.1, layouts
             assert abs(codex["after"][field] - claude["after"][field]) <= 0.1, layouts
-        assert all(row["animationName"] == "agent-status-opacity-pulse" for row in rows), layouts
-        assert all(row["duration"] == "1.55s" and row["timingFunction"].startswith("steps(12") for row in rows), layouts
+        assert all(row["animationName"] == "none" and row["ringAnimationName"] == "agent-status-spinner-rotate" for row in rows), layouts
+        assert all(row["duration"] == "0.9s" and row["timingFunction"] == "linear" for row in rows), layouts
         assert all(row["playState"] in {"pending", "running"} for row in rows), layouts
         assert all(row["phaseDistance"] < 0.01 for row in rows), layouts
         assert abs(codex["progress"] - claude["progress"]) < 0.04, layouts
@@ -3350,11 +3364,12 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
         requestAnimationFrame(() => requestAnimationFrame(() => {
           const dots = [...fixture.querySelectorAll('.agent-window-status-dot')];
           const details = dots.map(dot => {
-            const animation = dot.getAnimations().find(item => item.animationName === 'agent-status-opacity-pulse');
+            const animation = dot.getAnimations({subtree: true}).find(item => item.animationName === 'agent-status-spinner-rotate');
             const timing = animation?.effect?.getComputedTiming?.() || {};
-            const expectedProgress = attentionAnimationPhaseMs(performance.timeOrigin + document.timeline.currentTime) / agentStatusPulsePeriodMs;
+            const period = Number(animation?.effect?.getTiming?.().duration) || 1;
+            const expectedProgress = ((performance.timeOrigin + document.timeline.currentTime) % period) / period;
             const phaseDifference = Math.abs(Number(timing.progress) - expectedProgress);
-            return {delay: getComputedStyle(dot).animationDelay, progress: Number(timing.progress), phaseDistance: Math.min(phaseDifference, 1 - phaseDifference), playState: animation?.playState || ''};
+            return {delay: getComputedStyle(dot, '::before').animationDelay, progress: Number(timing.progress), phaseDistance: Math.min(phaseDifference, 1 - phaseDifference), playState: animation?.playState || ''};
           });
           done({replaced: before !== row.querySelector('.agent-window-status-dot'), details});
         }));
@@ -3368,7 +3383,7 @@ def test_adjacent_subwindow_run_glyphs_share_geometry_and_global_phase_after_rep
     assert abs(replacement["details"][0]["progress"] - replacement["details"][1]["progress"]) < 0.04, replacement
 
 
-def test_working_status_ball_is_filled_green_with_a_border_and_no_glow(browser, tmp_path):
+def test_working_status_mark_is_a_blue_spinner_ring_without_glow(browser, tmp_path):
     page = tmp_path / "working-agent-glow-pixels.html"
     load_static_html_fixture(
         browser,
@@ -3396,13 +3411,18 @@ def test_working_status_ball_is_filled_green_with_a_border_and_no_glow(browser, 
       #tabber-glow-row .agent-window-activity { overflow: visible; }
     """),
     )
-    paused = pause_animations_at_progress(browser, "#tabber-glow-dot", 0.5)
     metrics = browser.execute_script(
         """
         const dot = document.getElementById('tabber-glow-dot');
         const rect = dot.getBoundingClientRect();
         const style = getComputedStyle(dot);
+        const ring = getComputedStyle(dot, '::before');
         return {
+          ringAnimation: ring.animationName,
+          arc: ring.borderInlineStartColor,
+          // The arc paints the top and inline-start sides; the bottom side shows the track.
+          track: ring.borderBottomColor,
+          ringRadius: ring.borderTopLeftRadius,
           rect: {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height},
           animationName: style.animationName,
           boxShadow: style.boxShadow,
@@ -3417,55 +3437,91 @@ def test_working_status_ball_is_filled_green_with_a_border_and_no_glow(browser, 
         };
         """
     )
-    assert paused >= 1 or metrics["reducedMotion"] is True, {"paused": paused, "metrics": metrics}
-    assert metrics["animationName"] == "agent-status-opacity-pulse" or metrics["reducedMotion"] is True, metrics
+    # The dot itself never pulses or glows; only its ::before ring rotates (static under reduced motion).
+    assert metrics["animationName"] == "none", metrics
+    assert metrics["ringAnimation"] == ("none" if metrics["reducedMotion"] else "agent-status-spinner-rotate"), metrics
     assert metrics["boxShadow"] in ("", "none"), metrics
     assert metrics["filter"] == "none", metrics
-    assert metrics["background"] == ui_pin_rgb("statusGood"), metrics
+    assert metrics["outline"] == "none", metrics
+    # The ring center is transparent so the row background shows through the spinner.
+    assert metrics["background"] in ("rgba(0, 0, 0, 0)", "transparent"), metrics
     assert metrics["color"] == "rgba(0, 0, 0, 0)", metrics
-    assert "drop-shadow" in metrics["outline"], metrics
+    red, green, blue = [int(value) for value in re.findall(r"\d+", metrics["arc"])[:3]]
+    assert blue > red and blue > green, metrics
+    assert metrics["track"] != metrics["arc"], metrics
+    assert metrics["ringRadius"] == "50%", metrics
     assert metrics["identityFilter"] == "none", metrics
     assert float(metrics["opacity"]) == 1, metrics
 
 
-def test_mixed_parent_status_ball_uses_two_crisp_child_colors(browser, tmp_path):
-    page = tmp_path / "mixed-parent-status-ball.html"
+def test_status_marks_draw_spinner_done_dot_ask_pause_and_error_dot(browser, tmp_path):
+    page = tmp_path / "status-marks.html"
     load_static_html_fixture(
         browser,
         page.parent,
         page.name,
         page_html("""
-      <section class="mixed-status-fixture">
-        <span class="session-agent-activity-marker"><span class="agent-window-activity agent-window-activity--attention"><span class="agent-window-status-glyph"><span id="red-green" class="status-indicator status-indicator--dot status-indicator--attention agent-window-status-dot agent-window-status-dot--segmented agent-window-status-dot--attention-working">●</span></span></span></span>
-        <span class="session-agent-activity-marker"><span class="agent-window-activity agent-window-activity--attention"><span class="agent-window-status-glyph"><span id="red-yellow" class="status-indicator status-indicator--dot status-indicator--attention agent-window-status-dot agent-window-status-dot--segmented agent-window-status-dot--attention-cooldown">●</span></span></span></span>
+      <section class="status-mark-fixture">
+        <span class="agent-window-status-glyph"><span id="spinner" class="status-indicator status-indicator--dot status-indicator--working agent-window-status-dot heartbeat-pulse agent-window-status-dot--spinner">●</span></span>
+        <span class="agent-window-status-glyph"><span id="done" class="status-indicator status-indicator--dot status-indicator--cooldown agent-window-status-dot agent-window-status-dot--done">●</span></span>
+        <span class="agent-window-status-glyph"><span id="ask" class="status-indicator status-indicator--dot status-indicator--attention agent-window-status-dot agent-window-status-dot--pause agent-window-status-dot--unseen">●</span></span>
+        <span class="agent-window-status-glyph"><span id="ask-seen" class="status-indicator status-indicator--dot status-indicator--attention agent-window-status-dot agent-window-status-dot--pause agent-window-status-dot--seen">●</span></span>
+        <span class="agent-window-status-glyph"><span id="error" class="status-indicator status-indicator--dot status-indicator--unavailable agent-window-status-dot agent-window-status-dot--error">?</span></span>
       </section>
     """, extra_css="""
       body { margin: 0; padding: 64px; background: #111820; }
-      .mixed-status-fixture { display: flex; gap: 24px; }
-      .session-agent-activity-marker { --agent-status-ball-size: 28px; }
+      .status-mark-fixture { display: flex; align-items: center; gap: 24px; --agent-status-ball-size: 18px; }
     """),
     )
-    metrics = browser.execute_script(
-        """
+    read_script = """
+        const rgb = value => (String(value).match(/\\d+(\\.\\d+)?/g) || []).slice(0, 3).map(Number);
         const read = id => {
           const node = document.getElementById(id);
           const style = getComputedStyle(node);
+          const before = getComputedStyle(node, '::before');
           const rect = node.getBoundingClientRect();
-          return {backgroundImage: style.backgroundImage, border: style.borderTopColor, width: rect.width, height: rect.height};
+          return {background: rgb(style.backgroundColor), backgroundAlpha: style.backgroundColor, color: rgb(style.color), text: node.textContent,
+            animation: style.animationName, beforeAnimation: before.animationName, beforeContent: before.content, clipPath: style.clipPath,
+            filter: style.filter, radius: style.borderTopLeftRadius, backgroundImage: style.backgroundImage,
+            arc: rgb(before.borderInlineStartColor), track: before.borderTopColor, width: rect.width, height: rect.height};
         };
-        return {redGreen: read('red-green'), redYellow: read('red-yellow')};
-        """
-    )
-    for name in ("redGreen", "redYellow"):
-        item = metrics[name]
-        assert "conic-gradient" in item["backgroundImage"], metrics
-        assert item["border"] not in ("rgba(0, 0, 0, 0)", "transparent"), metrics
-        assert abs(item["width"] - item["height"]) <= 0.5, metrics
-    assert metrics["redGreen"]["backgroundImage"] != metrics["redYellow"]["backgroundImage"], metrics
+        return {spinner: read('spinner'), done: read('done'), ask: read('ask'), askSeen: read('ask-seen'), error: read('error')};
+    """
+    metrics = browser.execute_script(read_script)
+    spinner = metrics["spinner"]
+    assert spinner["backgroundAlpha"] == "rgba(0, 0, 0, 0)", "the ring center shows the row background"
+    assert spinner["animation"] == "none", metrics
+    assert spinner["beforeAnimation"] == "agent-status-spinner-rotate", metrics
+    red, green, blue = spinner["arc"]
+    assert blue > red and blue > green, metrics
+    assert spinner["track"] != "rgba(0, 0, 0, 0)", metrics
+    red, green, blue = metrics["done"]["background"]
+    assert green > red and green > blue, metrics
+    for name in ("ask", "askSeen"):
+        pause = metrics[name]
+        # ASK is a round amber dot whose two pause bars are a background gradient, not a clipped glyph.
+        assert pause["clipPath"] == "none" and pause["filter"] == "none", metrics
+        assert pause["radius"] == "50%", metrics
+        assert pause["backgroundImage"].count("linear-gradient(") == 1, metrics
+        red, green, blue = pause["background"]
+        assert red > green > blue, metrics
+    assert metrics["ask"]["animation"] == "agent-status-opacity-pulse", metrics
+    assert metrics["askSeen"]["animation"] == "none", metrics
+    red, green, blue = metrics["error"]["background"]
+    assert red > green and red > blue, metrics
+    browser.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+    try:
+        reduced = browser.execute_script(read_script)
+    finally:
+        browser.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": []})
+    assert reduced["spinner"]["beforeAnimation"] == "none", reduced
+    assert reduced["spinner"]["beforeContent"] == '""', reduced
+    assert reduced["spinner"]["arc"] == spinner["arc"], reduced
+    assert reduced["ask"]["animation"] == "none", reduced
 
 
-def test_pane_tab_cooldown_ball_keeps_canonical_vibrant_yellow_at_rest(browser, tmp_path):
-    page = tmp_path / "pane-tab-cooldown-vibrant-yellow.html"
+def test_pane_tab_cooldown_ball_keeps_canonical_done_green_at_rest(browser, tmp_path):
+    page = tmp_path / "pane-tab-cooldown-done-green.html"
     load_static_html_fixture(
         browser,
         page.parent,
@@ -3602,7 +3658,8 @@ def test_status_glyph_paint_and_geometry_are_identical_across_surfaces_and_theme
             assert len(rows) == 4, metrics
             expected = {key: value for key, value in rows[0].items() if key != "id"}
             assert expected["identityFilter"] == "none", metrics
-            assert "drop-shadow" in expected["filter"], metrics
+            # Every mark, including the ASK pause dot, is unclipped and has no drop-shadow outline.
+            assert expected["filter"] == "none" and expected["clipPath"] == "none", metrics
             assert expected["width"] == 9 and expected["height"] == 9, metrics
             for row in rows[1:]:
                 assert {key: value for key, value in row.items() if key != "id"} == expected, metrics
@@ -3735,7 +3792,8 @@ def test_agent_status_glyphs_split_on_tabs_tabber_and_info_buttons(browser, tmp_
                 assert item["beforeAnimation"] == "none", (name, metrics)
                 assert item["dotBoxShadow"] in ("", "none"), (name, metrics)
             elif name == "tabberSessionWorking":
-                assert item["dotAnimation"] == "agent-status-opacity-pulse", (name, metrics)
+                assert item["dotAnimation"] == "none", (name, metrics)
+                assert item["beforeAnimation"] == "agent-status-spinner-rotate", (name, metrics)
                 assert item["dotBoxShadow"] in ("", "none"), (name, metrics)
             else:
                 assert item["dotAnimation"] == "agent-status-opacity-pulse", (name, metrics)
@@ -3747,26 +3805,13 @@ def test_agent_status_glyphs_split_on_tabs_tabber_and_info_buttons(browser, tmp_
     assert metrics["infoAttention"]["dotToneAttention"] is True, metrics
     assert metrics["tabberSessionWorking"]["dotToneWorking"] is True, metrics
     assert metrics["tabberWindowCooldown"]["dotToneCooldown"] is True, metrics
-    aggregate_names = ("dockAttention", "tabberSessionWorking")
-    subwindow_names = ("tabberWindowCooldown", "infoAttention")
-    aggregate_ball_sizes = {metrics[name]["agentStatusBallSize"] for name in aggregate_names}
-    aggregate_dot_font_sizes = {metrics[name]["dotFontSize"] for name in aggregate_names}
-    aggregate_peak_widths = [metrics[name]["dotWidth"] for name in aggregate_names]
-    aggregate_peak_heights = [metrics[name]["dotHeight"] for name in aggregate_names]
-    subwindow_peak_widths = [metrics[name]["dotWidth"] for name in subwindow_names]
-    subwindow_peak_heights = [metrics[name]["dotHeight"] for name in subwindow_names]
-    transforms = {metrics[name]["dotTransform"] for name in ("dockAttention", "tabberSessionWorking", "tabberWindowCooldown", "infoAttention")}
-    assert aggregate_ball_sizes == {"9px"}, metrics
-    assert aggregate_dot_font_sizes == {"9px"}, metrics
-    for name in subwindow_names:
+    # Spinner, dot, and pause share one 9px slot on every surface.
+    names = ("dockAttention", "tabberSessionWorking", "tabberWindowCooldown", "infoAttention")
+    transforms = {metrics[name]["dotTransform"] for name in names}
+    for name in names:
         assert metrics[name]["agentStatusBallSize"] == "9px", (name, metrics)
         assert metrics[name]["dotFontSize"] == "9px", (name, metrics)
-    assert max(aggregate_peak_widths) - min(aggregate_peak_widths) <= 0.5, metrics
-    assert max(aggregate_peak_heights) - min(aggregate_peak_heights) <= 0.5, metrics
-    assert max(subwindow_peak_widths) - min(subwindow_peak_widths) <= 0.5, metrics
-    assert max(subwindow_peak_heights) - min(subwindow_peak_heights) <= 0.5, metrics
-    assert all(abs(width - aggregate_peak_widths[0]) <= 0.5 for width in subwindow_peak_widths), metrics
-    assert all(abs(height - aggregate_peak_heights[0]) <= 0.5 for height in subwindow_peak_heights), metrics
+        assert abs(metrics[name]["dotWidth"] - 9) <= 0.5 and abs(metrics[name]["dotHeight"] - 9) <= 0.5, (name, metrics)
     assert len(transforms) == 1, metrics
 
 
@@ -3782,7 +3827,7 @@ def test_status_balls_share_attention_label_pulse_cadence_and_actually_pulsate(b
       <span id="working-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-activity-icon--working status-indicator--working heartbeat-pulse" style="--attention-animation-delay:-0.42s">●</span>
       <span id="window-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse" style="--attention-animation-delay:-0.42s">●</span>
       <span id="popover-dot" class="status-indicator session-agent-dot status-indicator--dot status-indicator--attention heartbeat-pulse attention-pulse" style="--attention-animation-delay:-0.42s">●</span>
-      <span id="tabber-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse agent-window-status-dot--pause" style="--attention-animation-delay:-0.42s">●</span>
+      <span id="tabber-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse" style="--attention-animation-delay:-0.42s">●</span>
       <span id="cooldown-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-activity-icon--cooldown status-indicator--cooldown heartbeat-pulse attention-pulse" style="--attention-animation-delay:-0.42s">●</span>
       <span id="attention-label" class="status-indicator tabber-agent-status status-indicator--label agent-status-attention status-indicator--attention heartbeat-pulse attention-pulse" style="--attention-animation-delay:-0.42s">&lt;15 sec ago</span>
     """, extra_css=f"""
@@ -3882,7 +3927,7 @@ def test_status_balls_share_attention_label_pulse_cadence_and_actually_pulsate(b
         assert abs(metrics["working-dot"]["peak"]["rect"]["width"] - metrics[dot_id]["peak"]["rect"]["width"]) <= 2.1, {dot_id: metrics[dot_id], "working": metrics["working-dot"]}
         assert abs(metrics["working-dot"]["peak"]["rect"]["height"] - metrics[dot_id]["peak"]["rect"]["height"]) <= 2.1, {dot_id: metrics[dot_id], "working": metrics["working-dot"]}
 
-    visual_ids = {"working-dot": "green", "window-dot": "red", "cooldown-dot": "yellow"}
+    visual_ids = {"working-dot": "green", "window-dot": "yellow", "cooldown-dot": "green"}  # ASK is yellow
     all_animation_ids = ["working-dot", "window-dot", "popover-dot", "tabber-dot", "cooldown-dot", "attention-label"]
     sample_rects = """
       const ids = arguments[0];
@@ -3948,13 +3993,15 @@ def test_status_balls_share_attention_label_pulse_cadence_and_actually_pulsate(b
         else:
             assert peak_score["count"] > rest_score["count"] + count_delta, visual_scores
     working_energy_delta = visual_scores["working-dot"]["peak"]["energy"] - visual_scores["working-dot"]["rest"]["energy"]
-    red_energy_delta = visual_scores["window-dot"]["peak"]["energy"] - visual_scores["window-dot"]["rest"]["energy"]
-    yellow_energy_delta = visual_scores["cooldown-dot"]["peak"]["energy"] - visual_scores["cooldown-dot"]["rest"]["energy"]
-    assert working_energy_delta < red_energy_delta, visual_scores
-    assert working_energy_delta < yellow_energy_delta, visual_scores
+    ask_energy_delta = visual_scores["window-dot"]["peak"]["energy"] - visual_scores["window-dot"]["rest"]["energy"]
+    done_energy_delta = visual_scores["cooldown-dot"]["peak"]["energy"] - visual_scores["cooldown-dot"]["rest"]["energy"]
+    assert working_energy_delta < ask_energy_delta, visual_scores
+    # Done (cooldown) now shares the working green and the same opacity pulse, so both dots swing
+    # by about the same energy; only antialiased edge pixels differ between the two fixtures.
+    assert abs(working_energy_delta - done_energy_delta) <= 0.15 * max(working_energy_delta, done_energy_delta), visual_scores
 
 
-def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp_path, record_property):
+def test_recreated_working_spinner_keeps_wall_clock_rotation_phase(browser, tmp_path, record_property):
     load_live_runtime_boot_fixture(browser, tmp_path)
     WebDriverWait(browser, 5).until(
         lambda driver: driver.execute_script(
@@ -3965,18 +4012,8 @@ def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp
         """
         const done = arguments[arguments.length - 1];
         (async () => {
-          const duration = 1550;
-          const previousPulse = {
-            enabled: globalThis.yomuxEnableBroadStatusPulse,
-            period: agentStatusPulsePeriodMs,
-            clockDuration: attentionAnimationClockDurationMs,
-            rootStyle: document.documentElement.getAttribute('style'),
-          };
-          globalThis.yomuxEnableBroadStatusPulse = false;
-          agentStatusPulsePeriodMs = duration;
-          document.documentElement.style.setProperty('--pulse-duration', `${duration / 1000}s`);
-          document.documentElement.style.setProperty('--status-pulse-step-count', '12');
-          setAttentionAnimationClockDelay();
+          // The ring's period is the shared motion token, read from the rendered animation itself.
+          let duration = 0;
           const host = document.createElement('div');
           document.body.appendChild(host);
           const item = {
@@ -3999,7 +4036,7 @@ def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp
             // Animation progress and its expected phase must describe the same rendered frame.
             const {timelineMs, sampledAt, expectedProgress} = wallClockFrame();
             const progress = animation.effect.getComputedTiming().progress;
-            if (!Number.isFinite(progress)) throw new Error(`Pulse animation has no active progress: ${progress}`);
+            if (!Number.isFinite(progress)) throw new Error(`Spinner animation has no active progress: ${progress}`);
             const difference = Math.abs(progress - expectedProgress);
             return {
               progress, expectedProgress,
@@ -4007,8 +4044,6 @@ def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp
               timelineMs, sampledAt, startTime: animation.startTime,
               currentTime: animation.currentTime, pending: animation.pending,
               playState: animation.playState,
-              opacity: Number(getComputedStyle(dot).opacity),
-              delay: getComputedStyle(dot).animationDelay,
             };
           };
           let negativeControl;
@@ -4027,16 +4062,17 @@ def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp
                 while (performance.now() < heldUntil) {}
               }
               const dot = host.querySelector('.agent-window-status-dot');
-              const animation = dot.getAnimations().find(value => value.animationName === 'agent-status-opacity-pulse');
-              if (!animation) throw new Error('Working status ball has no pulse animation');
+              const animation = dot.getAnimations({subtree: true}).find(value => value.animationName === 'agent-status-spinner-rotate');
+              if (!animation) throw new Error('Working status mark has no spinner animation');
+              duration = Number(animation.effect.getTiming().duration);
+              if (!(duration > 0)) throw new Error(`Spinner period is not readable: ${duration}`);
               await animation.ready;
-              // Minimum time spacing can alias the stepped opacity under load. Observe each
-              // recreated ball in a distinct native wall-clock phase without changing playback.
+              // Observe each recreated ring in a distinct native wall-clock phase without changing playback.
               const targetPhase = 0.05 + index / 5;
               await window.__yomuxTestWaitFor(() => {
                 const phase = wallClockFrame().expectedProgress;
                 return phase >= targetPhase - 0.04 && phase < targetPhase + 0.04;
-              }, {timeoutMs: duration * 4, description: `native pulse phase near ${targetPhase}`});
+              }, {timeoutMs: duration * 4, description: `native spinner phase near ${targetPhase}`});
               samples.push({replaced: previousDot !== null && previousDot !== dot, ...samplePhase(dot, animation)});
               previousDot = dot;
               if (index === 4) {
@@ -4048,23 +4084,17 @@ def test_recreated_working_status_ball_keeps_wall_clock_pulse_phase(browser, tmp
             done({samples, negativeControl});
           } finally {
             host.remove();
-            globalThis.yomuxEnableBroadStatusPulse = previousPulse.enabled;
-            agentStatusPulsePeriodMs = previousPulse.period;
-            attentionAnimationClockDurationMs = previousPulse.clockDuration;
-            if (previousPulse.rootStyle === null) document.documentElement.removeAttribute('style');
-            else document.documentElement.setAttribute('style', previousPulse.rootStyle);
           }
         })().catch(error => done({error: String(error), stack: String(error?.stack || '')}));
         """
     )
-    record_property("pulse_phase", json.dumps(metrics, sort_keys=True))
+    record_property("spinner_phase", json.dumps(metrics, sort_keys=True))
     assert "error" not in metrics, metrics
     assert all(not sample["pending"] and sample["playState"] == "running" and sample["startTime"] is not None for sample in metrics["samples"]), metrics
     assert metrics["negativeControl"]["phaseDistance"] >= 0.08, metrics
     assert all(sample["replaced"] for sample in metrics["samples"][1:]), metrics
     assert all(sample["phaseDistance"] < 0.08 for sample in metrics["samples"]), metrics
     assert len({round(sample["progress"], 2) for sample in metrics["samples"]}) >= 4, metrics
-    assert len({round(sample["opacity"], 2) for sample in metrics["samples"]}) >= 3, metrics
 
 
 def test_status_balls_keep_pulse_cadence_under_reduced_motion(browser, tmp_path):
@@ -4141,7 +4171,7 @@ def test_agent_attention_and_cooldown_status_balls_sit_beside_static_ai_icon(bro
         <span id="base-icon" class="agent-icon claude agent-window-activity-icon agent-window-agent-icon agent-window-activity-icon--attention agent-window-agent-icon--attention">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#cf7554"/></svg>
         </span>
-        <span class="agent-window-status-glyph"><span id="base-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse agent-window-status-dot--stop">●</span></span>
+        <span class="agent-window-status-glyph"><span id="base-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse agent-window-status-dot--pause agent-window-status-dot--unseen">●</span></span>
       </div>
       <button id="info-button" class="tab tmux-window-button">
         <span class="tmux-window-name-label">
@@ -4149,7 +4179,7 @@ def test_agent_attention_and_cooldown_status_balls_sit_beside_static_ai_icon(bro
             <span id="info-icon" class="agent-icon claude agent-window-activity-icon agent-window-agent-icon agent-window-activity-icon--attention agent-window-agent-icon--attention">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#cf7554"/></svg>
             </span>
-            <span class="agent-window-status-glyph"><span id="info-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse agent-window-status-dot--stop">●</span></span>
+            <span class="agent-window-status-glyph"><span id="info-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--attention status-indicator--attention heartbeat-pulse attention-pulse agent-window-status-dot--pause agent-window-status-dot--unseen">●</span></span>
           </span>
           <span class="tmux-window-name-text">0:claude</span>
         </span>
@@ -4162,7 +4192,7 @@ def test_agent_attention_and_cooldown_status_balls_sit_beside_static_ai_icon(bro
                 <span id="tabber-icon" class="agent-icon codex agent-window-activity-icon agent-window-agent-icon agent-window-activity-icon--cooldown agent-window-agent-icon--cooldown">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#667ef8" d="M3 12a9 9 0 1 0 18 0A9 9 0 0 0 3 12z"/></svg>
                 </span>
-                <span class="agent-window-status-glyph"><span id="tabber-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--cooldown status-indicator--cooldown heartbeat-pulse attention-pulse agent-window-status-dot--pause">●</span></span>
+                <span class="agent-window-status-glyph"><span id="tabber-dot" class="status-indicator agent-window-activity-icon status-indicator--dot agent-window-status-dot agent-window-activity-icon--cooldown status-indicator--cooldown heartbeat-pulse attention-pulse agent-window-status-dot--done">●</span></span>
               </span>
               <span class="tmux-window-name-text">1:codex</span>
             </span>
@@ -5775,8 +5805,8 @@ def test_terminal_wheel_routes_alt_screen_lines_to_xterm_and_normal_lines_to_tmu
     assert_terminal_wheel_observation(terminal_wheel_observation(browser, tmp_path))
 
 
-@pytest.mark.parametrize(("protocol", "window_view"), [("sgr", ""), ("legacy", ""), ("sgr", "alias"), ("sgr", "renumbered")])
-def test_real_xterm_native_wheel_and_page_keys(browser, tmp_path, protocol, window_view):
+@pytest.mark.parametrize("window_view", ["", "alias", "renumbered"])
+def test_real_xterm_native_wheel_and_page_keys(browser, tmp_path, window_view):
     load_live_runtime_boot_fixture(browser, tmp_path, sessions=["1"])
     browser.execute_async_script(
         """
@@ -5790,8 +5820,7 @@ def test_real_xterm_native_wheel_and_page_keys(browser, tmp_path, protocol, wind
     )
     metrics = browser.execute_async_script(
         """
-        const protocol = arguments[0];
-        const windowView = arguments[1];
+        const windowView = arguments[0];
         const done = arguments[arguments.length - 1];
         const session = windowView ? `${tabberViewSessionPrefix}scroll-probe` : 'scroll-probe';
         const container = document.createElement('div');
@@ -5823,7 +5852,7 @@ def test_real_xterm_native_wheel_and_page_keys(browser, tmp_path, protocol, wind
           {session: 'scroll-probe', window_id: '@2', window_index: '1', panes: [{target: '%12', active: true}]},
           {session: 'scroll-probe', window_id: '@1', window_index: '2', panes: [{target: '%11', active: true}]},
         ]};
-        term.write('\\x1b[?1049h\\x1b[?1003h' + (protocol === 'sgr' ? '\\x1b[?1006h' : '\\x1b[?1006l'), () => {
+        term.write('\\x1b[?1049h\\x1b[?1003h\\x1b[?1006h', () => {
           term.focus();
           window.__nativeScrollFrames.length = 0;
           const rect = container.querySelector('.xterm-screen').getBoundingClientRect();
@@ -5831,7 +5860,6 @@ def test_real_xterm_native_wheel_and_page_keys(browser, tmp_path, protocol, wind
             buffer: term.buffer.active.type, rows: container.querySelectorAll('.xterm-rows > div').length});
         });
         """,
-        protocol,
         window_view,
     )
     assert metrics["mouse"] == "any" and metrics["buffer"] == "alternate", metrics
@@ -7232,6 +7260,49 @@ def test_live_touch_terminal_keeps_two_fixed_pages_and_closes(browser, tmp_path)
     assert metrics["closed"] == {"barHidden": True, "launcherHidden": False, "open": False, "surfaces": {"launchers": [False, False], "bars": [True, True]}}, metrics
 
 
+def test_iphone_touch_taps_open_type_and_close_the_terminal_palette_without_clicks(browser, tmp_path):
+    # iOS Safari can drop the click after a tap, so launcher, non-repeating keys, and Close act on pointerup.
+    source_bundle = serve_repo_fixture_page("yolomux-keyboard-source.js", build_asset("yomux.js"))
+    original_user_agent = browser.execute_script("return navigator.userAgent")
+    browser.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1"})
+    browser.execute_cdp_cmd("Emulation.setTouchEmulationEnabled", {"enabled": True})
+    browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
+    try:
+        load_live_runtime_boot_fixture(browser, tmp_path, "?sessions=1&layout=slot1&tabs=slot1:1", sessions=["1"], terminal_css=f'{build_asset("yomux.css")}\n.terminal {{ width:100%; height:100%; }}', grid_width=390, grid_height=780, runtime_script_uri=fixture_page_url(source_bundle))
+        WebDriverWait(browser, 8).until(lambda driver: driver.execute_script("return typeof terminalMobileAccessoryState === 'function' && document.querySelector('[data-terminal-mobile-toggle=\"1\"]') !== null"))
+        result = browser.execute_async_script("""
+          const done = arguments[arguments.length - 1];
+          const launcher = document.querySelector('[data-terminal-mobile-toggle="1"]');
+          const bar = document.querySelector('[data-terminal-mobile-keybar="1"]');
+          for (const node of [launcher, bar, ...bar.querySelectorAll('button, [role="button"]')]) { node.setPointerCapture = () => {}; node.releasePointerCapture = () => {}; }
+          const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const touchTap = (node, id) => {
+            const r = node.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            const init = {bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', button: 0, isPrimary: true, clientX: x, clientY: y};
+            node.dispatchEvent(new PointerEvent('pointerdown', {...init, buttons: 1}));
+            node.dispatchEvent(new PointerEvent('pointerup', {...init, buttons: 0}));
+          };
+          (async () => {
+            const frames = [];
+            terminals.get('1').socket = {readyState: WebSocket.OPEN, send(frame) { frames.push(JSON.parse(frame)); }};
+            touchTap(launcher, 81);
+            await settle();
+            const opened = {open: terminalMobileAccessoryState('1').open, barHidden: bar.hidden};
+            touchTap(bar.querySelector('[data-terminal-mobile-key="tab"]'), 82);
+            await settle();
+            const typed = frames.filter(frame => frame.type === 'input').map(frame => frame.data);
+            touchTap(bar.querySelector('[data-terminal-mobile-close="1"]'), 83);
+            await settle();
+            done({opened, typed, closed: {open: terminalMobileAccessoryState('1').open, barHidden: bar.hidden}});
+          })().catch(error => done({error: String(error?.stack || error)}));
+        """)
+        assert result == {"opened": {"open": True, "barHidden": False}, "typed": ["\t"], "closed": {"open": False, "barHidden": True}}, result
+    finally:
+        browser.execute_cdp_cmd("Emulation.setTouchEmulationEnabled", {"enabled": False})
+        browser.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
+        browser.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": original_user_agent})
+
+
 def test_live_touch_terminal_palette_replaces_launcher_at_every_pane_corner(browser, tmp_path):
     original_user_agent = browser.execute_script("return navigator.userAgent")
     browser.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1"})
@@ -7638,7 +7709,7 @@ def test_touch_editor_preview_and_diff_controls_keep_desktop_button_geometry(bro
             </span>
             <span id="action-zone" class="file-editor-toolbar-zone file-editor-toolbar-right">
               <button id="theme" class="file-editor-theme-panel theme-with-label">Dark</button>
-              <span class="file-editor-mode-control"><button id="mode">E</button><button id="preview">P</button><button id="split">S</button></span>
+              <span class="file-editor-mode-control file-editor-mode-surface-toggles"><button id="mode">E</button><button id="preview">P</button></span>
               <button id="upload" class="file-editor-upload-panel">↑</button>
               <span class="file-editor-preview-find-panel"><input id="find"><button id="next">N</button></span>
               <span class="file-editor-diff-ref-panel"><span class="diff-ref-controls compact"><label class="diff-ref-control"><input id="ref" class="diff-ref-input"></label><button id="reset" class="diff-ref-reset">Reset</button></span></span>
@@ -7649,7 +7720,7 @@ def test_touch_editor_preview_and_diff_controls_keep_desktop_button_geometry(bro
         )
         metrics = browser.execute_script(
             """
-            const ids = ['mode', 'preview', 'split', 'theme', 'wrap', 'diff', 'font', 'upload', 'find', 'next', 'ref', 'reset', 'zoom'];
+            const ids = ['mode', 'preview', 'theme', 'wrap', 'diff', 'font', 'upload', 'find', 'next', 'ref', 'reset', 'zoom'];
             const box = node => {
               const rect = node.getBoundingClientRect();
               return {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height};
@@ -7885,7 +7956,7 @@ def test_yoagent_settings_operator_updates_live_gui_and_denies_readonly(browser,
     assert admin["terminalFontSize"] == "18px"
     assert admin["notifyLevel"] == "none"
     assert "Updated this Preference" in admin["text"]
-    assert "| `appearance.theme` | `dark` | `light` | Preferences -> Colors | `live` |" in admin["text"]
+    assert "appearance.theme\tdark\tlight\tPreferences -> Colors\tlive" in admin["text"]
     assert "Which setting do you mean" in admin["text"]
     assert admin["assistantCount"] >= 6
     assert admin["formEnabled"] is True
@@ -8364,7 +8435,7 @@ def test_yoagent_auxiliary_details_are_subdued_in_dark_and_light(browser, tmp_pa
                 <script>document.body.className = {json.dumps(theme_class)};</script>
                 <section class="yoagent-chat">
                   <div class="yoagent-message assistant">
-                    <div class="yoagent-message-role"><span>YO!agent</span></div>
+                    <div class="yoagent-message-role"><span>YO!Agent</span></div>
                     <div class="yoagent-message-body markdown-body">Normal assistant answer</div>
                     <details class="yoagent-message-details has-auxiliary" open>
                       <summary><span>Details</span><span class="yoagent-details-preview">thinking: preview</span></summary>
@@ -9056,7 +9127,7 @@ def test_yoinfo_path_activity_is_dim_right_aligned_trailing_metadata(browser, tm
                 <summary>
                   <span class="info-tree-group-dimension">PATH:</span>
                   <span id="group-line" class="info-tree-group-label-line">
-                    <span class="info-tree-group-label info-tree-group-label-path"><button id="group-path" class="info-tree-group-label-action">/home/keivenc/vortex/parser-toolkits</button></span>
+                    <span class="info-tree-group-label info-tree-group-label-path"><button id="group-path" class="info-tree-group-label-action">/home/tester/vortex/parser-toolkits</button></span>
                     <span id="group-count" class="info-tree-group-child-count">(6 branches)</span>
                     <span id="group-time" class="info-tree-meta-updated info-tree-meta-path-activity info-tree-trailing-meta">2 hours ago</span>
                   </span>
@@ -9065,7 +9136,7 @@ def test_yoinfo_path_activity_is_dim_right_aligned_trailing_metadata(browser, tm
             </div>
             <div class="info-tree-record" style="width: 900px"><div class="info-tree-record-main">
               <div class="info-tree-field info-tree-field-ai"><span class="info-tree-field-label">tmux sub-window:</span><span class="info-tree-field-value"><span class="info-tree-ai-value tmux-window-bar"><button class="tab tmux-window-button">0:claude</button><span id="window-time" class="info-tree-ai-recency info-tree-trailing-meta">40 min ago</span></span></span></div>
-              <div class="info-tree-field info-tree-field-path"><span class="info-tree-field-label">path:</span><span id="path-value" class="info-tree-field-value"><button id="leaf-path" class="info-tree-action-link info-tree-action-link-path">/home/keivenc/vortex/vortex-utils.dev</button><span id="path-time" class="info-tree-meta-updated info-tree-meta-path-activity info-tree-trailing-meta">5 hours ago</span></span></div>
+              <div class="info-tree-field info-tree-field-path"><span class="info-tree-field-label">path:</span><span id="path-value" class="info-tree-field-value"><button id="leaf-path" class="info-tree-action-link info-tree-action-link-path">/home/tester/vortex/vortex-utils.dev</button><span id="path-time" class="info-tree-meta-updated info-tree-meta-path-activity info-tree-trailing-meta">5 hours ago</span></span></div>
             </div></div>
             """,
             extra_css="body { margin: 0; padding: 20px; background: var(--bg); }",
@@ -10321,7 +10392,7 @@ def test_yochat_live_panel_unicode_status_search_and_emoji_geometry(browser, tmp
     )
     assert initial["panelConnected"] is True and initial["emojiCatalogRequested"] is False and initial["oldBodies"] == 0
     assert initial["searchHidden"] is True and initial["searchDisplay"] == "none" and initial["olderButton"] is False
-    assert "YO!agent" in initial["introduction"] and "ask me" in initial["introduction"] and "/yo <query>" in initial["introduction"]
+    assert "YO!Agent" in initial["introduction"] and "ask me" in initial["introduction"] and "/yo <query>" in initial["introduction"]
     assert initial["introductionCode"] == "/yo <query>"
     assert 0 <= initial["introductionBottomGap"] <= 8, initial
     assert 0 <= initial["introductionComposerGap"] <= 16, initial
@@ -10382,7 +10453,7 @@ def test_yochat_live_panel_unicode_status_search_and_emoji_geometry(browser, tmp
         const host = document.createElement('div');
         host.innerHTML = conversationMessageShellHtml({
           className: 'yoagent-message fixture-agent-message',
-          author: 'YO!agent',
+          author: 'YO!Agent',
           bodyHtml: '<div class="conversation-message-body yoagent-message-body">fixture</div>',
         });
         panel.querySelector('[data-chat-timeline]').appendChild(host.firstElementChild);
@@ -10871,7 +10942,7 @@ def test_yochat_live_panel_unicode_status_search_and_emoji_geometry(browser, tmp
         """
     )
     WebDriverWait(browser, 5).until(
-        lambda driver: "YO!agent is typing" in driver.execute_script(
+        lambda driver: "YO!Agent is typing" in driver.execute_script(
             "return document.querySelector('#panel-__chat__ [data-chat-typing]')?.textContent || ''"
         )
     )
@@ -10894,7 +10965,7 @@ def test_yochat_live_panel_unicode_status_search_and_emoji_geometry(browser, tmp
     assert optimistic["visible"] is True and optimistic["author"] == optimistic["expectedAuthor"] and optimistic["atTail"] is True, optimistic
     assert "myself" in optimistic["metadata"] and "10.1.123.12" in optimistic["metadata"], optimistic
     assert browser.execute_script(
-        "return [...document.querySelectorAll('#panel-__chat__ .conversation-message-body')].some(node => node.textContent.includes('YO!agent is thinking'))"
+        "return [...document.querySelectorAll('#panel-__chat__ .conversation-message-body')].some(node => node.textContent.includes('YO!Agent is thinking'))"
     ) is False, "/yo reuses human typing presence instead of adding a fake thinking message"
     browser.execute_script(
         "window.__fixtureHoldChatRead = true; window.__fixtureHoldChatYoagent = false; window.__fixtureReleaseChatYoagent?.()"
@@ -10906,10 +10977,10 @@ def test_yochat_live_panel_unicode_status_search_and_emoji_geometry(browser, tmp
     )
     assert browser.execute_script(
         "return window.__fixtureHoldChatRead === true && window.__fixtureReleaseChatRead !== null"
-    ), "the YO!agent reply paints before the read-cursor request is released"
+    ), "the YO!Agent reply paints before the read-cursor request is released"
     browser.execute_script("window.__fixtureHoldChatRead = false; window.__fixtureReleaseChatRead?.()")
     WebDriverWait(browser, 5).until(
-        lambda driver: "YO!agent" not in driver.execute_script(
+        lambda driver: "YO!Agent" not in driver.execute_script(
             "return document.querySelector('#panel-__chat__ [data-chat-typing]')?.textContent || ''"
         )
     )
@@ -11083,7 +11154,7 @@ def test_yochat_follows_new_messages_only_from_the_tail_and_resets_initial_chrom
         window.marked.parse = text => String(text).includes('| City |')
           ? '<table><thead><tr><th>City</th><th>Temp</th></tr></thead><tbody><tr><td>San Jose</td><td>65°F</td></tr></tbody></table>'
           : String(text || '');
-        window.__fixtureChatSendAs('YO!agent', 'yolomux-yoagent', '| City | Temp |\\n| --- | --- |\\n| San Jose | 65°F |', false, '');
+        window.__fixtureChatSendAs('YO!Agent', 'yolomux-yoagent', '| City | Temp |\\n| --- | --- |\\n| San Jose | 65°F |', false, '');
         window.__fixtureChatSendAs(window.__fixtureAuthUsername, 'browser-self', 'own color', false);
         """
     )
@@ -11316,6 +11387,9 @@ def test_terminal_visible_selection_cleanup_clears_browser_and_xterm_state(brows
         const container = document.getElementById('term-1');
         const xterm = container.querySelector('.xterm');
         xterm.textContent = 'browser selected terminal text';
+        // The production terminal disables native selection; make this synthetic browser range selectable.
+        xterm.style.userSelect = 'text';
+        xterm.style.webkitUserSelect = 'text';
         const range = document.createRange();
         range.selectNodeContents(xterm);
         const selection = window.getSelection();
@@ -11338,7 +11412,7 @@ def test_terminal_visible_selection_cleanup_clears_browser_and_xterm_state(brows
         };
         """
     )
-    assert metrics["before"]["browserChars"] == len("browser selected terminal text")
+    assert metrics["before"]["browserChars"] == len("browser selected terminal text"), metrics
     assert metrics["before"]["xtermChars"] == len("xterm selected terminal text")
     assert metrics["before"]["recentOsc52Chars"] == len("osc52 terminal text")
     assert metrics["result"]["browserCleared"] is True
@@ -11893,7 +11967,7 @@ def test_tabs_menu_keeps_cached_rows_visible_while_live_metadata_refreshes(brows
 
 
 def test_measured_topbar_packing_reduces_and_restores_controls(browser, tmp_path):
-    load_live_runtime_boot_fixture(browser, tmp_path, sessions=["1", "2"])
+    load_live_runtime_boot_fixture(browser, tmp_path, sessions=["1", "2"], grid_width=None)
     WebDriverWait(browser, 5).until(
         lambda driver: driver.execute_script(
             "return typeof syncTopbarPacking === 'function' && document.querySelector('.topbar') !== null;"
@@ -11915,6 +11989,10 @@ def test_measured_topbar_packing_reduces_and_restores_controls(browser, tmp_path
               const style = node => getComputedStyle(document.querySelector(node)).display;
               done({
                 viewport: window.innerWidth,
+                barClientWidth: bar.clientWidth,
+                barScrollWidth: bar.scrollWidth,
+                actionsClientWidth: document.querySelector('.actions')?.clientWidth || 0,
+                actionsScrollWidth: document.querySelector('.actions')?.scrollWidth || 0,
                 overflow: bar.scrollWidth > bar.clientWidth + 1,
                 steps: steps.filter(step => document.body.classList.contains(`topbar-pack-${step}`)),
                 notify: style('#notifyToggle'),
@@ -11928,7 +12006,7 @@ def test_measured_topbar_packing_reduces_and_restores_controls(browser, tmp_path
     metrics = {"narrow": snapshot(700), "roomy": snapshot(1365), "wide": snapshot(2400)}
     assert all("error" not in value for value in metrics.values()), metrics
     assert metrics["narrow"]["overflow"] is False, metrics
-    assert metrics["narrow"]["steps"], metrics
+    assert metrics["narrow"]["steps"], metrics["narrow"]
     expected_order = ["hide-version", "compact-brand", "compact-search", "compact-activity", "hide-latency", "hide-logout", "hide-notify", "hide-language", "hide-nav", "icon-search", "compact-menu"]
     assert metrics["narrow"]["steps"] == expected_order[:len(metrics["narrow"]["steps"])], metrics
     assert metrics["narrow"]["refresh"] != "none", metrics
@@ -11957,7 +12035,8 @@ def test_live_compact_menus_root_opens_on_touch_sized_topbar(browser, tmp_path):
             element,
         )
 
-    load_live_runtime_boot_fixture(browser, tmp_path, sessions=["1", "2"], dangerously_yolo=True, available_agents=["claude", "codex", "term"])
+    load_live_runtime_boot_fixture(browser, tmp_path, sessions=["1", "2"], dangerously_yolo=True,
+                                   available_agents=["claude", "codex", "term"], terminal_commands=[])
     WebDriverWait(browser, 5).until(
         lambda driver: driver.execute_script("return window.__terminalOpened >= 1 && typeof renderSessionButtons === 'function'")
     )
@@ -12440,7 +12519,6 @@ def test_auto_approve_refresh_rebuilds_pane_tab_to_show_restored_yolo(browser, t
         const marker = tab()?.querySelector('.session-yolo-marker');
         const statusDotNode = tab()?.querySelector('.session-agent-activity-marker .agent-window-status-dot.status-indicator--working');
         const statusDotStyle = statusDotNode ? getComputedStyle(statusDotNode) : null;
-        const statusDotAnimation = statusDotNode?.getAnimations?.().find(animation => animation.animationName === 'agent-status-opacity-pulse');
         return {
           before,
           after: !!marker,
@@ -12448,7 +12526,9 @@ def test_auto_approve_refresh_rebuilds_pane_tab_to_show_restored_yolo(browser, t
           session: marker?.dataset.yoloSession || '',
           statusDot: !!tab()?.querySelector('.session-agent-activity-marker .agent-window-status-dot.status-indicator--working'),
           statusDotPulseMin: statusDotStyle?.getPropertyValue('--agent-status-pulse-min-opacity').trim() || '',
-          statusDotKeyframeOpacities: statusDotAnimation ? statusDotAnimation.effect.getKeyframes().map(frame => frame.opacity) : [],
+          statusDotSpinner: statusDotNode?.classList.contains('agent-window-status-dot--spinner') || false,
+          statusDotRingAnimation: statusDotNode ? getComputedStyle(statusDotNode, '::before').animationName : '',
+          reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
           errors: jsDebugFailureEvents('error'),
           rejections: jsDebugFailureEvents('rejection'),
         };
@@ -12460,7 +12540,9 @@ def test_auto_approve_refresh_rebuilds_pane_tab_to_show_restored_yolo(browser, t
     assert result["session"] == "1", result
     assert result["statusDot"] is True, result
     assert result["statusDotPulseMin"] == "0.16", result
-    assert result["statusDotKeyframeOpacities"] == ["0.16", "1", "0.16"], result
+    # The restored working agent draws the blue spinner: its ::before ring rotates.
+    assert result["statusDotSpinner"] is True, result
+    assert result["statusDotRingAnimation"] == ("none" if result["reducedMotion"] else "agent-status-spinner-rotate"), result
     assert result["errors"] == [], result
     assert result["rejections"] == [], result
 
@@ -12812,13 +12894,237 @@ def test_yocost_preferences_and_retained_totals_show_marginal_and_api_list_price
         assert metrics["wideLegendMetrics"]["display"] == "flex" and metrics["wideLegendMetrics"]["itemsFit"] and metrics["wideLegendMetrics"]["rows"] <= 2, (width, metrics)
 
 
+_COST_SORT_MODELS = [
+    # Token counts and costs deliberately disagree so a sort by the last (cost) number is distinguishable.
+    {"model": "model-10", "input": (5000, 1_000_000), "cache_read": (10, 900_000)},
+    {"model": "Model-2", "input": (100, 300_000), "cache_read": (900, 50_000)},
+    {"model": "model-1", "input": (50, 2_000_000), "cache_read": (500, 10_000)},
+]
+
+
+def _open_yocost_with_report(browser, tmp_path, *, models, filler_rows=0):
+    load_live_runtime_boot_fixture(browser, tmp_path)
+    WebDriverWait(browser, 5).until(
+        lambda driver: driver.execute_script("return typeof selectSession === 'function' && window.__terminalOpened >= 1")
+    )
+    result = browser.execute_async_script(
+        """
+        const [models, fillerRows, done] = [arguments[0], arguments[1], arguments[arguments.length - 1]];
+        (async () => {
+          const dimensionKeys = ['input', 'cache_read', 'cache_write_5m', 'cache_write_1h', 'output', 'other'];
+          const rowFor = (index, model) => {
+            const dimensions = fixtureStatsDimensions();
+            let tokens = 0; let cost = 0;
+            for (const key of dimensionKeys) {
+              const [t, c] = model[key] || [0, 0];
+              dimensions[key] = {tokens: t, micro_usd: c, api_list_micro_usd: c};
+              tokens += t; cost += c;
+            }
+            return {
+              key: String(index).padStart(24, 'a'), provider: 'google', model: model.model,
+              total_tokens: tokens, total_micro_usd: cost, total_api_list_micro_usd: cost,
+              dimensions, priced: {atoms: 1, tokens}, unpriced: {atoms: 0, tokens: 0},
+            };
+          };
+          const all = [...models, ...Array.from({length: fillerRows}, (_, i) => ({model: `filler-${i}`, input: [10 + i, 1000 + i]}))];
+          // The report contract orders rows by total tokens, then cost, then key; sorting from the table must start from that order.
+          const rows = all.map((model, index) => rowFor(index + 1, model))
+            .sort((a, b) => (b.total_tokens - a.total_tokens) || (b.total_api_list_micro_usd - a.total_api_list_micro_usd) || a.key.localeCompare(b.key));
+          const total = rows.reduce((sum, row) => sum + row.total_tokens, 0);
+          const totalCost = rows.reduce((sum, row) => sum + row.total_micro_usd, 0);
+          const dimensions = fixtureStatsDimensions();
+          for (const row of rows) for (const key of dimensionKeys) {
+            dimensions[key].tokens += row.dimensions[key].tokens;
+            dimensions[key].micro_usd += row.dimensions[key].micro_usd;
+            dimensions[key].api_list_micro_usd += row.dimensions[key].api_list_micro_usd;
+          }
+          const agents = rows.map((row, index) => ({
+            key: String(index + 100).padStart(24, 'b'), source: 'codex', label: `agent-${String.fromCharCode(97 + (index % 26))}${index}`,
+            total_tokens: row.total_tokens, total_micro_usd: row.total_micro_usd, total_api_list_micro_usd: row.total_api_list_micro_usd,
+            dimensions: row.dimensions, priced: row.priced, unpriced: row.unpriced,
+            sources: [{
+              source: 'codex', total_tokens: row.total_tokens, total_micro_usd: row.total_micro_usd, total_api_list_micro_usd: row.total_api_list_micro_usd,
+              dimensions: row.dimensions, priced: row.priced, unpriced: row.unpriced,
+            }],
+          }));
+          window.__fixtureStatsCostReport = {
+            schema_version: 4, total_micro_usd: totalCost, total_api_list_micro_usd: totalCost, total_tokens: total,
+            dimensions, priced: {atoms: rows.length, tokens: total}, unpriced: {atoms: 0, tokens: 0}, evidence: [],
+            models: rows, agents, omissions: {models: 0, agents: 0, evidence: 0}, reasoning_available: false, catalog_revision: 3,
+          };
+          await selectSession('__debug__');
+          document.querySelector('[data-js-debug-subtab="cost"]')?.click();
+          for (const model of window.__fixtureStatsModels.values()) {
+            model.sourceGeneration += 1;
+            model.cacheGeneration += 1;
+          }
+          jsDebugCurrentStatsClientState.client.controller().handleReconnect({requiresFullSnapshot: true});
+          await window.__yomuxTestWaitFor(() => jsDebugCurrentCostReport?.total_tokens === total,
+            {description: 'canonical current-stats cost report ingestion'});
+          renderYoCostPanels({force: true});
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          return {tables: document.querySelectorAll('[data-js-debug-cost-table]').length};
+        })().then(done, error => done({error: String(error), stack: String(error?.stack || '')}));
+        """,
+        models,
+        filler_rows,
+    )
+    assert "error" not in result, result
+    assert result["tables"] >= 2, result
+
+
+_COST_PANEL_SCROLLER_JS = """
+const costPanelScroller = () => {
+  const wrap = document.querySelector('[data-js-debug-cost-table="model"]').closest('.js-debug-cost-table-wrap');
+  for (let node = wrap.parentElement; node; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node;
+  }
+  return null;
+};
+"""
+
+
+def _cost_table_rows(browser, kind):
+    return browser.execute_script(
+        "return [...document.querySelectorAll(`[data-js-debug-cost-table=\"${arguments[0]}\"] tbody tr`)]"
+        ".map(row => row.querySelector('th strong, th .js-debug-cost-agent-name, th')?.textContent.trim() || '');",
+        kind,
+    )
+
+
+def _cost_header_sort(browser, kind):
+    return browser.execute_script(
+        "return Object.fromEntries([...document.querySelectorAll(`[data-js-debug-cost-table=\"${arguments[0]}\"] thead th`)]"
+        ".map(th => [th.querySelector('[data-js-debug-cost-sort]')?.dataset.jsDebugCostSort || '', th.getAttribute('aria-sort')]));",
+        kind,
+    )
+
+
+def _click_cost_header(browser, kind, key):
+    browser.execute_script(
+        "document.querySelector(`[data-js-debug-cost-table=\"${arguments[0]}\"] [data-js-debug-cost-sort=\"${arguments[1]}\"]`).click();",
+        kind,
+        key,
+    )
+
+
+def test_yocost_tables_sort_by_header_with_last_number_semantics_and_survive_refresh(browser, tmp_path):
+    browser.set_window_size(900, 420)
+    _open_yocost_with_report(browser, tmp_path, models=_COST_SORT_MODELS, filler_rows=12)
+    source_order = _cost_table_rows(browser, "model")
+    assert len(source_order) == 15, source_order
+    footer = browser.execute_script("return document.querySelector('[data-js-debug-cost-table=\"model\"] tfoot tr').textContent;")
+
+    def model_names():
+        # Filler rows only exist to make the panel scrollable; compare the relative order of the real models.
+        return [name for name in (row.split()[-1] for row in _cost_table_rows(browser, "model")) if not name.startswith("filler")]
+
+    # Text column: natural, case-insensitive, ascending first.
+    _click_cost_header(browser, "model", "label")
+    assert model_names() == ["model-1", "Model-2", "model-10"]
+    assert _cost_header_sort(browser, "model")["label"] == "ascending"
+    _click_cost_header(browser, "model", "label")
+    assert model_names() == ["model-10", "Model-2", "model-1"]
+    assert _cost_header_sort(browser, "model")["label"] == "descending"
+    # Usage column: sorts by the LAST number of the cell (its cost), not the token count shown first.
+    _click_cost_header(browser, "model", "input")
+    assert model_names() == ["model-1", "model-10", "Model-2"]
+    assert _cost_header_sort(browser, "model") == {**{key: None for key in _cost_header_sort(browser, "model")}, "input": "descending"}
+    _click_cost_header(browser, "model", "input")
+    assert model_names() == ["Model-2", "model-10", "model-1"]
+    _click_cost_header(browser, "model", "cache_read")
+    assert model_names() == ["model-10", "Model-2", "model-1"]
+    assert browser.execute_script("return document.querySelector('[data-js-debug-cost-table=\"model\"] tfoot tr').textContent;") == footer
+    # The other table keeps its own sort state.
+    assert all(value is None for value in _cost_header_sort(browser, "agent").values())
+
+    # A live refresh keeps the chosen order, the indicator and the panel scroll position.
+    browser.execute_script(_COST_PANEL_SCROLLER_JS + "costPanelScroller().scrollTop = 7;")
+    browser.execute_script("renderYoCostPanels({force: true});")
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script("return !!document.querySelector('[data-js-debug-cost-table=\"model\"] th[aria-sort]')"))
+    assert model_names() == ["model-10", "Model-2", "model-1"]
+    assert _cost_header_sort(browser, "model")["cache_read"] == "descending"
+    assert browser.execute_script(_COST_PANEL_SCROLLER_JS + "return costPanelScroller().scrollTop;") == 7
+    triangle = browser.execute_script(
+        """
+        const indicator = document.querySelector('[data-js-debug-cost-table="model"] th[aria-sort] .js-debug-cost-sort-indicator');
+        const after = getComputedStyle(indicator, '::after');
+        return {down: parseFloat(after.borderTopWidth), up: parseFloat(after.borderBottomWidth)};
+        """
+    )
+    assert triangle["down"] > 0 and triangle["up"] == 0, triangle
+
+
+def test_yocost_wheel_over_tables_scrolls_the_panel_and_wide_tables_still_scroll_sideways(browser, tmp_path):
+    browser.set_window_size(700, 520)
+    _open_yocost_with_report(browser, tmp_path, models=_COST_SORT_MODELS, filler_rows=12)
+    geometry = browser.execute_script(
+        _COST_PANEL_SCROLLER_JS + """
+        const scroller = costPanelScroller();
+        const wrap = document.querySelector('[data-js-debug-cost-table="model"]').closest('.js-debug-cost-table-wrap');
+        // Narrow the wrap so the wide table needs a horizontal scroller of its own.
+        wrap.style.inlineSize = '320px';
+        scroller.scrollTop = 0;
+        wrap.scrollIntoView({block: 'start'});
+        const rect = wrap.querySelector('tbody tr').getBoundingClientRect();
+        return {
+          x: Math.round(rect.left + 60), y: Math.round(rect.top + rect.height / 2),
+          scrollTop: scroller.scrollTop, maxScroll: scroller.scrollHeight - scroller.clientHeight, scroller: scroller.className,
+          wrapOverflowY: getComputedStyle(wrap).overflowY, wrapVertical: wrap.scrollHeight - wrap.clientHeight,
+          wrapHorizontal: wrap.scrollWidth - wrap.clientWidth,
+        };
+        """
+    )
+    assert geometry["maxScroll"] > 200 and 0 < geometry["scrollTop"] < geometry["maxScroll"] - 120, geometry
+
+    def wheel(delta_x, delta_y):
+        browser.execute_cdp_cmd("Input.dispatchMouseEvent", {
+            "type": "mouseWheel", "x": geometry["x"], "y": geometry["y"], "deltaX": delta_x, "deltaY": delta_y,
+        })
+
+    def panel_scroll_top():
+        return browser.execute_script(_COST_PANEL_SCROLLER_JS + "return costPanelScroller().scrollTop;")
+
+    def scroll_chain():
+        # Names every scroll container between the pointer and the document, so a failure says who kept the wheel.
+        return browser.execute_script(
+            """
+            const chain = [];
+            for (let node = document.elementFromPoint(arguments[0], arguments[1]); node; node = node.parentElement) {
+              const style = getComputedStyle(node);
+              if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;
+              chain.push({node: `${node.tagName}.${node.className}`, overflow: `${style.overflowX}/${style.overflowY}`,
+                overscroll: style.overscrollBehavior, vertical: node.scrollHeight - node.clientHeight, top: node.scrollTop});
+            }
+            return chain;
+            """,
+            geometry["x"], geometry["y"],
+        )
+
+    before = panel_scroll_top()
+    wheel(0, 100)
+    WebDriverWait(browser, 5).until(lambda driver: panel_scroll_top() > before, f"wheel over a table did not scroll the panel: {scroll_chain()}")
+    mid = panel_scroll_top()
+    wheel(0, -60)
+    WebDriverWait(browser, 5).until(lambda driver: panel_scroll_top() < mid)
+    # Horizontal wheel still belongs to the wide table.
+    assert geometry["wrapHorizontal"] > 0, geometry
+    wheel(80, 0)
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(
+        "return document.querySelector('[data-js-debug-cost-table=\"model\"]').closest('.js-debug-cost-table-wrap').scrollLeft;") > 0)
+
+
 def test_preferences_cursor_swatches_follow_current_theme(browser, tmp_path):
     load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=__prefs__', sessions=['1'])
     browser.execute_async_script("selectSession('__prefs__', {userInitiated: true}).then(arguments[arguments.length-1])")
     WebDriverWait(browser, 10).until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-setting-path="appearance.editor_cursor_color"]'))
     # A search matching the Colors section exposes its controls regardless of saved collapse state.
     browser.find_element(By.CSS_SELECTOR, '[data-preferences-search]').send_keys('c')
-    browser.find_element(By.CSS_SELECTOR, '.preferences-setting-row:has([data-setting-path="appearance.editor_cursor_style"]) > .preferences-setting-label').click()
+    click_visible_selector(
+        browser,
+        '.preferences-setting-row:has([data-setting-path="appearance.editor_cursor_style"]) > .preferences-setting-label',
+    )
     for mode, expected in [('dark', 'rgb(255, 234, 0)'), ('light', 'rgb(154, 103, 0)'), ('dark', 'rgb(255, 234, 0)')]:
         browser.execute_async_script('setGlobalThemeMode(arguments[0]).then(arguments[arguments.length-1])', mode)
         WebDriverWait(browser, 5).until(lambda driver: driver.execute_script("""
@@ -13134,7 +13440,7 @@ def test_preferences_status_examples_share_pulse_period_phase_and_live_renderers
     )
     WebDriverWait(browser, 5).until(
         lambda driver: driver.execute_script(
-            "return document.querySelectorAll('.preferences-status-pulse-browser-fixture .agent-window-status-dot').length === 15"
+            "return document.querySelectorAll('.preferences-status-pulse-browser-fixture .agent-window-status-dot').length === 4"
         )
     )
     browser.execute_async_script(
@@ -13178,11 +13484,12 @@ def test_preferences_status_examples_share_pulse_period_phase_and_live_renderers
             expectedAcknowledgementBackground: probePaint('background:var(--muted)', dot).background,
             borderRadius: style.borderRadius,
             clipPath: style.clipPath,
+            beforeAnimation: getComputedStyle(dot, '::before').animationName,
             before: pseudo(dot, '::before'),
             after: pseudo(dot, '::after'),
           };
         };
-        const groups = Object.fromEntries(['tab', 'subwindow', 'acknowledgement'].map(group => {
+        const groups = Object.fromEntries(['tab'].map(group => {
           const groupNode = example.querySelector(`[data-status-pulse-example="${group}"]`);
           return [group, {
             left: groupNode.getBoundingClientRect().left,
@@ -13194,33 +13501,21 @@ def test_preferences_status_examples_share_pulse_period_phase_and_live_renderers
         """
     )
     groups = metrics["groups"]
-    assert groups["tab"]["right"] < groups["subwindow"]["left"], metrics
-    assert groups["subwindow"]["right"] < groups["acknowledgement"]["left"], metrics
-    expected_names = {"tab": "agent-status-opacity-pulse", "subwindow": "agent-status-opacity-pulse", "acknowledgement": "agent-status-acknowledgement-fade"}
-    for group, expected_name in expected_names.items():
-        markers = groups[group]["markers"]
-        assert [marker["state"] for marker in markers] == ["working", "attention", "blocked", "unavailable", "cooldown"], metrics
-        assert all(marker["animationName"] == expected_name for marker in markers), metrics
-        # Each rendered marker stamps its own current phase; the shared live phase is measured
-        # from Web Animations progress below, not compared with the older root snapshot.
-        assert all(marker["duration"] == "2s" for marker in markers), metrics
-        assert all(marker["timingFunction"].startswith("steps(16") and marker["iterations"] == "infinite" for marker in markers), metrics
-        assert all(marker["playState"] in {"pending", "running"} for marker in markers), metrics
-        assert max(marker["progress"] for marker in markers) - min(marker["progress"] for marker in markers) < 0.04, metrics
-        assert max(marker["opacity"] for marker in markers) - min(marker["opacity"] for marker in markers) < 0.04, metrics
-    all_progress = [marker["progress"] for group in groups.values() for marker in group["markers"]]
-    assert max(all_progress) - min(all_progress) < 0.04, metrics
-    for marker in groups["tab"]["markers"]:
+    # One strip shows each distinct mark exactly once, in reading order.
+    assert list(groups) == ["tab"], metrics
+    markers = groups["tab"]["markers"]
+    assert [marker["state"] for marker in markers] == ["working", "cooldown", "attention", "unavailable"], metrics
+    spinner, done, ask, error = markers
+    assert spinner["animationName"] == "none" and spinner["beforeAnimation"] == "agent-status-spinner-rotate", metrics
+    # ASK is a round amber dot with gradient pause bars, the same round family as done and unavailable.
+    for marker in (done, ask, error):
+        assert marker["clipPath"] == "none" and marker["borderRadius"] == "50%", metrics
         assert marker["background"] == marker["expectedBackground"], metrics
-        assert marker["borderRadius"] == "0px", metrics
-        expected_shape = "polygon" if marker["state"] in {"working", "cooldown"} else "inset"
-        assert expected_shape in marker["clipPath"], metrics
-    for marker in groups["subwindow"]["markers"]:
-        assert marker["background"] == marker["expectedGlyphBackground"], metrics
-        assert marker["clipPath"] != "none", metrics
-    for marker in groups["acknowledgement"]["markers"]:
-        assert marker["background"] == marker["expectedAcknowledgementBackground"], metrics
-        assert marker["clipPath"] != "none", metrics
+    pulsing = [marker for marker in markers if marker["animationName"] != "none"]
+    assert pulsing and all(marker["animationName"] == "agent-status-opacity-pulse" for marker in pulsing), metrics
+    assert all(marker["duration"] == "2s" and marker["iterations"] == "infinite" for marker in pulsing), metrics
+    assert all(marker["playState"] in {"pending", "running"} for marker in pulsing), metrics
+    assert max(marker["progress"] for marker in pulsing) - min(marker["progress"] for marker in pulsing) < 0.04, metrics
 
 
 def test_active_pane_ring_opacity_follows_preference(browser, tmp_path):
@@ -16274,6 +16569,14 @@ def test_platform_controls_use_pc_glyphs(browser, tmp_path):
           actionsColor: actionsStyle.color,
           actionsBg: actionsStyle.backgroundColor,
           closeColor: getComputedStyle(close).color,
+          expectedCloseColor: (() => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--light-readable-text)';
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          })(),
           closeBg: getComputedStyle(close.closest('.pane-tab')).backgroundColor,
           infoLabelColor: getComputedStyle(document.querySelector('#info-tab .pane-tab-info-label')).color,
           infoTabBg: getComputedStyle(document.getElementById('info-tab')).backgroundColor,
@@ -16282,6 +16585,7 @@ def test_platform_controls_use_pc_glyphs(browser, tmp_path):
     )
     assert light_control["actionsColor"] == ui_pin_rgb("paneTabTextLight")
     assert light_control["actionsColor"] != light_control["actionsBg"]
+    assert light_control["closeColor"] == light_control["expectedCloseColor"], light_control
     assert light_control["closeColor"] != light_control["closeBg"]
     # the YO!info tab label is legible in light mode (color contrasts with the tab bg,
     # not white-on-white) now that it uses the themed .session-button-dir treatment.
@@ -16850,6 +17154,8 @@ def test_editor_diff_ref_reset_is_visible_and_hittable(browser, tmp_path):
           leftZoneLeft: leftZone.left,
           leftZoneRight: leftZone.right,
           centerZoneCenter: centerZone.left + centerZone.width / 2,
+          centerZoneLeft: centerZone.left,
+          centerZoneRight: centerZone.right,
           rightZoneLeft: rightZone.left,
           rightZoneRight: rightZone.right,
           gutterLeft: gutter.left,
@@ -16888,11 +17194,13 @@ def test_editor_diff_ref_reset_is_visible_and_hittable(browser, tmp_path):
         """
     )
     assert metrics["leftZoneLeft"] <= metrics["toolbarLeft"] + 8, metrics
-    assert abs(metrics["centerZoneCenter"] - metrics["toolbarCenter"]) <= 2, metrics
-    assert abs(metrics["fontCenter"] - metrics["toolbarCenter"]) <= 2, metrics
+    assert metrics["leftZoneRight"] <= metrics["centerZoneLeft"] + 1, metrics
+    assert metrics["fontCenter"] == metrics["centerZoneCenter"], metrics
+    assert metrics["centerZoneRight"] <= metrics["rightZoneLeft"] + 1, metrics
     assert metrics["rightZoneRight"] >= metrics["toolbarRight"] - 8, metrics
     assert metrics["modeLeft"] >= metrics["centerZoneCenter"] + 20, metrics
     assert metrics["modeLeft"] >= metrics["leftZoneRight"], metrics
+    assert metrics["resetRight"] <= metrics["leftZoneRight"] + 1, metrics
     assert metrics["gutterLeft"] <= metrics["toolbarLeft"] + 8, metrics
     assert 0 <= metrics["wrapLeft"] - metrics["gutterRight"] <= 6, metrics
     assert metrics["wrapHasIcon"], metrics

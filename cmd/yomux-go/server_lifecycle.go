@@ -951,6 +951,7 @@ func (s *server) stopBackgroundWork() {
 	s.backgroundWorkMu.Lock()
 	s.backgroundWorkClosed = true
 	s.backgroundWorkMu.Unlock()
+	s.stopShareReleaseWorker()
 	s.backgroundWork.Wait()
 }
 
@@ -1014,6 +1015,10 @@ func (s *server) shutdown() {
 			s.agentActions.close()
 		}
 
+		if s.tmuxControlCancel != nil {
+			s.tmuxControlCancel()
+			<-s.tmuxControlDone
+		}
 		if s.tmuxRosterWatchCancel != nil {
 			s.tmuxRosterWatchCancel()
 			<-s.tmuxRosterWatchDone
@@ -1059,7 +1064,7 @@ func (s *server) shutdown() {
 		if s.yoagentState != nil {
 			if err := s.yoagentState.Close(); err != nil {
 				shutdownClean = false
-				slog.Error("YO!agent store close failed", "error", err)
+				slog.Error("YO!Agent store close failed", "error", err)
 			}
 		}
 		if s.statsRuntimeRecorder != nil {

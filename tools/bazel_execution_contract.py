@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from yomux_lib.local_services.runtime import redact_local_service_text
+from tools.local_services.runtime import redact_local_service_text
 from tools.product_environment import product_env_names, product_env, product_env_name
 from tools.instance_isolation import INHERITED_CREDENTIAL_ENV_KEYS, PRODUCT_ROOT_KEYS
 from tools import bazel_native
@@ -499,7 +499,9 @@ def native_identity(bundle, flags, source_root=None):
                      "tools/native_linux_envelope.py", "tools/native_darwin_launcher.py",
                      "tools/bazel_native_probe.py", "tools/bazel_native_entrypoint.py", "tools/fixture_storage.py",
                      "tools/native_process_scope.py", "tests/browser_helpers/webdriver_lease.py",
-                     "yomux_lib/infra/host_identity.py", "yomux_lib/infra/filesystem_preflight.py", "yomux_lib/infra/transient_paths.py",
+                     "tools/infra/__init__.py", "tools/infra/atomic_file.py", "tools/infra/worktree_writer.py",
+                     "tools/infra/host_identity.py", "tools/infra/filesystem_preflight.py", "tools/infra/transient_paths.py",
+                     "tools/infra/numeric.py", "tools/infra/root_paths.py", "tools/product_namespace.json",
                      "tools/instance_isolation.py", "tools/tmux_paths.py", "tools/product_environment.py", APPARMOR_TEMPLATE,
                      "tools/bazel_test_entrypoint.sh", "tools/bazel_test_common.sh", "tools/browser_runtime.py",
                      "tools/bazel_rules.bzl", "tools/bazel_runtime_toolchain.bzl", "tools/bazel_generate.py", "tests/helpers/fixture_tools.py"]

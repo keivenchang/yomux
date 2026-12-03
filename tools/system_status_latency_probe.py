@@ -27,18 +27,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from yomux_lib.infra.host_identity import process_identity_snapshot
-from yomux_lib.infra.host_identity import process_start_identity
-from yomux_lib.infra.listener_census import ListenerCensus
-from yomux_lib.infra.listener_census import ListenerCensusDegraded
-from yomux_lib.infra.listener_census import ListenerCensusError
-from yomux_lib.infra.listener_census import ListenerCensusTimeout
-from yomux_lib.infra.listener_census import canonical_listener_pids
-from yomux_lib.infra.listener_census import listener_census
-from yomux_lib.infra.listener_census import require_unique_listener_pid
-from yomux_lib.infra.root_paths import resolved_product_path
-from yomux_lib.local_services.registry import darwin_process_environment
-from yomux_lib.tmux.sessions import process_cwd
+from tools.infra.host_identity import process_identity_snapshot
+from tools.infra.host_identity import process_start_identity
+from tools.infra.listener_census import ListenerCensus
+from tools.infra.listener_census import ListenerCensusDegraded
+from tools.infra.listener_census import ListenerCensusError
+from tools.infra.listener_census import ListenerCensusTimeout
+from tools.infra.listener_census import canonical_listener_pids
+from tools.infra.listener_census import listener_census
+from tools.infra.listener_census import require_unique_listener_pid
+from tools.infra.root_paths import resolved_product_path
+from tools.local_services.registry import darwin_process_environment
+from tools.tmux.sessions import process_cwd
 from tools.product_environment import product_env, product_env_name
 from tools.bazel_execution_contract import repository_head_sha
 from tools.instance_isolation import normalize_yomux_environment

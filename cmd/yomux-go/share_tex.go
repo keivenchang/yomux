@@ -136,26 +136,37 @@ func (s *server) compileBackgroundTeX(ctx context.Context, compiler, kind, sourc
 // The document may have closed after the save that started the compile (a read-only share
 // keeps no editors); then the file itself must still hold that source.
 func (s *server) publishSharedTeX(ctx context.Context, doc *shareDocument, source string, pdf []byte) {
-	data, _, failure := doc.file.ReadCurrent(ctx, shareTextLimit)
-	onDisk := failure == nil && normalizeShareText(string(data)) == source
 	s.shares.mu.Lock()
-	defer s.shares.mu.Unlock()
-	if ctx.Err() != nil || !s.shareGrantIncludes(doc.Path, false) {
+	current := s.shares.documents[doc.Path]
+	targets := make(map[*shareGrant]int)
+	for _, grant := range s.shares.grants {
+		if shareLive(grant) {
+			for _, resource := range grant.Resources {
+				if resource.Path == doc.Path {
+					targets[grant] = grant.Revision
+				}
+			}
+		}
+	}
+	s.shares.mu.Unlock()
+	if current != nil && current != doc || len(targets) == 0 {
 		return
 	}
-	current := s.shares.documents[doc.Path]
-	if current == nil {
-		if !onDisk {
-			return
-		}
-	} else {
+	data, _, failure := doc.file.ReadCurrent(ctx, shareTextLimit)
+	onDisk := failure == nil && shareTextSupported(data) && normalizeShareText(string(data)) == source
+	s.shares.mu.Lock()
+	defer s.shares.mu.Unlock()
+	if ctx.Err() != nil || !onDisk || s.shares.documents[doc.Path] != current {
+		return
+	}
+	if current != nil {
 		current.mu.Lock()
 		defer current.mu.Unlock()
 		if current.Saved != source {
 			return
 		}
 	}
-	if err := s.sharePublishPDFLocked(doc.Path, source, pdf, current); err != nil {
+	if err := s.sharePublishPDFLocked(doc.Path, source, pdf, current, targets); err != nil {
 		slog.Warn("Shared TeX PDF publication failed", "error", err)
 	}
 }

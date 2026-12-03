@@ -33,7 +33,10 @@ import {
   indentLess,
   indentMore,
   indentWithTab,
+  isolateHistory,
   toggleComment,
+  undo,
+  undoDepth,
 } from "@codemirror/commands";
 import {
   closeSearchPanel,
@@ -144,6 +147,9 @@ window.YOmuxCodeMirror = {
   syntaxHighlighting,
   tags,
   toggleComment,
+  isolateHistory,
+  undo,
+  undoDepth,
   toml,
   unifiedMergeView,
   xml,

@@ -5,7 +5,7 @@
 
 // W2: the JavaScript half of the ONE neutral diagnostic-redaction contract. The authoritative
 // fixture (tests/fixtures/diagnostic_redaction.json) is generated from the Python owner
-// (yomux_lib/diagnostic_redaction.py). This suite proves the browser redactor
+// (tools/diagnostic_redaction.py). This suite proves the browser redactor
 // (10_core_utils.js::redactDiagnosticValue) reproduces every expected value byte-for-byte,
 // is idempotent, and leaves zero fixture secret fragments behind. Redaction is a security boundary.
 

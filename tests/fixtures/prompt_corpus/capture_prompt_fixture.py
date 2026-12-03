@@ -19,8 +19,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT))
 
-from yomux_lib.agent_tui import agent_client_version_slug
-from yomux_lib.diagnostic_redaction import redact_diagnostic_text, redact_diagnostic_value
+from tools.tmux.agent_tui import agent_client_version_slug
+from tools.diagnostic_redaction import redact_diagnostic_text, redact_diagnostic_value
 
 
 DEFAULT_CAPTURE_COLS = 200

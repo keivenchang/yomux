@@ -12,6 +12,7 @@ bazel_dep(name = "rules_shell", version = "0.6.1")
 bazel_dep(name = "platforms", version = "1.1.0")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.nogo(nogo = "//:go_vet")
 
 # Keep the compiler independent of the host package manager and runtime network access. The explicit
 # archive map avoids rules_go's versions.json lookup when tests run with repository downloads disabled;

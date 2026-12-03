@@ -60,8 +60,9 @@ func TestSessionFilesRequestNormalizesLegacyRefAliasesWithCanonicalPrecedence(t 
 
 func TestSessionFilesCachedChunksOmitUnusedProgressMetadata(t *testing.T) {
 	payload := map[string]any{
-		"session": "finder",
-		"hours":   float64(24),
+		"session":     "finder",
+		"preparation": map[string]any{"state": "ready", "partial": false},
+		"hours":       float64(24),
 		"files": []map[string]any{
 			{"repo": "/repos/alpha", "path": "a.go"},
 			{"repo": "/repos/beta", "path": "b.go"},
@@ -77,6 +78,10 @@ func TestSessionFilesCachedChunksOmitUnusedProgressMetadata(t *testing.T) {
 		t.Fatalf("cached chunks = %#v, want one per repository", chunks)
 	}
 	for index, chunk := range chunks {
+		preparation, _ := chunk["preparation"].(map[string]any)
+		if preparation["state"] != "ready" || preparation["partial"] != false {
+			t.Fatalf("cached chunk %d lost request readiness: %#v", index, preparation)
+		}
 		if _, present := chunk["repo_index"]; present {
 			t.Fatalf("cached chunk %d exposes unused repo_index metadata: %#v", index, chunk)
 		}

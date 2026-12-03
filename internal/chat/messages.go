@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	AgentUsername        = "YO!agent"
+	AgentUsername        = "YO!Agent"
 	AgentInstance        = "yolomux-yoagent"
 	TypingLeaseSeconds   = 5
 	DefaultRoom          = "global"

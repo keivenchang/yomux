@@ -1,7 +1,7 @@
 """Shared pytest configuration + isolation for the yolomux test suite.
 
 Point YOMUX_CONFIG_DIR / YOMUX_STATE_DIR at FRESH per-run temp dirs *before* any test module
-imports `yomux_lib.common` (which binds CONFIG_DIR / STATE_DIR / SETTINGS_PATH at import time). pytest
+imports `tools.infra.common` (which binds CONFIG_DIR / STATE_DIR / SETTINGS_PATH at import time). pytest
 imports conftest.py ahead of the test modules, so this is the one place that owns the config/state
 location — replacing the `os.environ.setdefault(..., "/tmp/yomux-test-config")` lines that were
 copy-pasted across ~11 test files, and ensuring no test (e.g. the login-locale picker, which writes
@@ -27,6 +27,8 @@ from tools.product_environment import product_env
 from tools.tmux_paths import short_temp_base
 from tools.product_environment import product_env_name
 from tools.product_environment import product_env_names
+
+pytest_plugins = ("tests.helpers.native_go_page_fixture",)
 
 _attribution_json_dumps = json.dumps
 _attribution_path_key = pytest.StashKey[Path | None]()
@@ -69,8 +71,8 @@ def clear_ambient_canonical_product_roots(monkeypatch):
     ):
         monkeypatch.delenv(product_env_names(_name)[0], raising=False)
 
-from yomux_lib.infra.transient_paths import create_run_root
-from yomux_lib.infra.transient_paths import remove_run_root
+from tools.infra.transient_paths import create_run_root
+from tools.infra.transient_paths import remove_run_root
 
 # Each process needs its OWN config/state dir. Under pytest-xdist, worker subprocesses INHERIT the
 # parent's environment, so a plain setdefault makes every parallel worker share ONE YOMUX_CONFIG_DIR

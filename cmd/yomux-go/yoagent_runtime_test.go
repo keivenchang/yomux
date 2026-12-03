@@ -42,7 +42,7 @@ func newYOAgentTestStore(t *testing.T, directory string) *yoagent.Store {
 func TestNativeYOAgentAnswerPersistsAndPublishesConversation(t *testing.T) {
 	store := newYOAgentTestStore(t, t.TempDir())
 	root, configDir := t.TempDir(), t.TempDir()
-	builtinDir := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
+	builtinDir := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
 	if err := os.MkdirAll(builtinDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestNativeYOAgentAnswerPersistsAndPublishesConversation(t *testing.T) {
 func TestNativeYOAgentModelIntentStoresValidatedJobWithoutStreamingPlan(t *testing.T) {
 	store := newYOAgentTestStore(t, t.TempDir())
 	root, configDir := t.TempDir(), t.TempDir()
-	builtinDir := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
+	builtinDir := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
 	if err := os.MkdirAll(builtinDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ model_intent:
 	if err := os.WriteFile(filepath.Join(builtinDir, "loop-send.yaml"), []byte(skill), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "yomux_lib", "yoagent", "builtin_context"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "yoagent", "builtin", "context"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	var streamed []map[string]any
@@ -183,7 +183,7 @@ model_intent:
 func TestNativeYOAgentRejectsInvalidModelIntentPlanWithoutCreatingJob(t *testing.T) {
 	store := newYOAgentTestStore(t, t.TempDir())
 	root, configDir := t.TempDir(), t.TempDir()
-	builtinDir := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
+	builtinDir := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
 	if err := os.MkdirAll(builtinDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ model_intent:
 	if err := os.WriteFile(filepath.Join(builtinDir, "loop-send.yaml"), []byte(skill), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "yomux_lib", "yoagent", "builtin_context"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "yoagent", "builtin", "context"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	agent, err := newNativeYOAgent(store, root, configDir, func(context.Context) (map[string]any, error) {
@@ -491,7 +491,7 @@ func TestNativeYOAgentJobsEndpointReturnsRedactedDatabaseRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "private") || len(payload.Jobs) != 1 || payload.Jobs[0]["prompt"] != "send token=<redacted>" {
-		t.Fatalf("YO!agent jobs response=%d %s", response.Code, response.Body.String())
+		t.Fatalf("YO!Agent jobs response=%d %s", response.Code, response.Body.String())
 	}
 }
 
@@ -829,10 +829,10 @@ func TestNativeChatHTTPYOAgentBridge(t *testing.T) {
 		if backend != "codex" {
 			t.Fatalf("backend=%q", backend)
 		}
-		if err := emit("Answer from native YO!agent."); err != nil {
+		if err := emit("Answer from native YO!Agent."); err != nil {
 			return nil, "", err
 		}
-		return map[string]any{"backend": backend}, "Answer from native YO!agent.", nil
+		return map[string]any{"backend": backend}, "Answer from native YO!Agent.", nil
 	}
 	s.yoagentState, s.yoagent = store, agent
 	s.chat.replies, err = chat.NewAgentReplies(s.chat.service, s.chat.events, func(ctx context.Context, request chat.AgentRequest) (string, error) {
@@ -846,11 +846,11 @@ func TestNativeChatHTTPYOAgentBridge(t *testing.T) {
 	sent := chatHTTPCall(t, mux, "POST", "send", `{"browser_instance_id":"browser","client_message_uuid":"ask-1","body":"Where is the project root?"}`, 201)
 	message := sent["message"].(map[string]any)
 	reply := chatHTTPCall(t, mux, "POST", "yoagent", `{"browser_instance_id":"browser","message_id":`+strconv.FormatInt(int64(message["id"].(float64)), 10)+`}`, 201)
-	if reply["message"].(map[string]any)["body"] != "Answer from native YO!agent." {
+	if reply["message"].(map[string]any)["body"] != "Answer from native YO!Agent." {
 		t.Fatalf("YO!chat reply=%v", reply)
 	}
 	conversation, _, err := store.LoadMessages(context.Background(), yoagent.ConversationLimit)
-	if err != nil || len(conversation) != 2 || conversation[0]["content"] != "Where is the project root?" || conversation[1]["content"] != "Answer from native YO!agent." {
-		t.Fatalf("YO!agent conversation=%v err=%v", conversation, err)
+	if err != nil || len(conversation) != 2 || conversation[0]["content"] != "Where is the project root?" || conversation[1]["content"] != "Answer from native YO!Agent." {
+		t.Fatalf("YO!Agent conversation=%v err=%v", conversation, err)
 	}
 }

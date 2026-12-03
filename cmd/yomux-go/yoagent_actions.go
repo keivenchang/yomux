@@ -469,29 +469,29 @@ func (actions *nativeYOAgentActions) execute(ctx context.Context, previewID stri
 	actions.mu.Unlock()
 	locale, localeErr := actions.server.pageLocales(preview.Locale, "")
 	if localeErr != nil {
-		slog.Warn("YO!agent send acknowledgement locale unavailable; using English", "locale", preview.Locale, "error", localeErr)
+		slog.Warn("YO!Agent send acknowledgement locale unavailable; using English", "locale", preview.Locale, "error", localeErr)
 		locale, localeErr = actions.server.pageLocales("en", "")
 	}
 	answer := fmt.Sprintf("Sent to tmux session `%s` through `tmux prompt`.", preview.Session)
 	if localeErr != nil {
-		slog.Error("YO!agent English acknowledgement locale unavailable", "error", localeErr)
+		slog.Error("YO!Agent English acknowledgement locale unavailable", "error", localeErr)
 	} else {
 		answer = locale.text("yoagent.action.sent", "session", preview.Session, "transport", "tmux prompt")
 	}
 	if _, err := actions.server.yoagentState.AppendMessage(ctx, map[string]any{
 		"role": "assistant", "content": answer,
 	}); err != nil {
-		return map[string]any{"ok": false, "session": preview.Session, "sent": preview.Submit, "error": "prompt was sent but the YO!agent conversation could not be saved"}, http.StatusServiceUnavailable
+		return map[string]any{"ok": false, "session": preview.Session, "sent": preview.Submit, "error": "prompt was sent but the YO!Agent conversation could not be saved"}, http.StatusServiceUnavailable
 	}
 	if err := actions.server.publishNativeYOAgentConversationChanged("action_sent"); err != nil {
-		return map[string]any{"ok": false, "session": preview.Session, "sent": preview.Submit, "error": "prompt was sent but the YO!agent conversation update could not be published"}, http.StatusServiceUnavailable
+		return map[string]any{"ok": false, "session": preview.Session, "sent": preview.Submit, "error": "prompt was sent but the YO!Agent conversation update could not be published"}, http.StatusServiceUnavailable
 	}
 	resultWatch := map[string]any{"started": false}
 	if preview.ReturnResult && preview.Submit {
 		var watchErr error
 		resultWatch, watchErr = actions.startResultWatch(preview, current, transcriptPosition)
 		if watchErr != nil {
-			slog.Error("YO!agent result watch could not start", "session", preview.Session, "error", watchErr)
+			slog.Error("YO!Agent result watch could not start", "session", preview.Session, "error", watchErr)
 			resultWatch = map[string]any{"started": false, "error": watchErr.Error()}
 		}
 	}
@@ -516,7 +516,7 @@ func (actions *nativeYOAgentActions) startResultWatch(preview nativeYOAgentActio
 	if actions.closed {
 		actions.mu.Unlock()
 		cancel()
-		return nil, errors.New("YO!agent result watcher is shutting down")
+		return nil, errors.New("YO!Agent result watcher is shutting down")
 	}
 	actions.waits[wait.ID] = wait
 	actions.watchWG.Add(1)
@@ -538,7 +538,7 @@ func (actions *nativeYOAgentActions) watchResult(ctx context.Context, wait nativ
 		}
 		actions.mu.Unlock()
 		if err := actions.server.publishNativeYOAgentConversationChanged("wait_finished"); err != nil && !errors.Is(err, context.Canceled) {
-			slog.Error("YO!agent result wait completion publication failed", "wait_id", wait.ID, "error", err)
+			slog.Error("YO!Agent result wait completion publication failed", "wait_id", wait.ID, "error", err)
 		}
 	}()
 	deadline := time.NewTimer(nativeYOAgentResultWaitTimeout)
@@ -557,7 +557,7 @@ func (actions *nativeYOAgentActions) watchResult(ctx context.Context, wait nativ
 		}
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
-				slog.Warn("YO!agent result transcript read failed", "wait_id", wait.ID, "error", err)
+				slog.Warn("YO!Agent result transcript read failed", "wait_id", wait.ID, "error", err)
 			}
 		} else {
 			position = batch.After
@@ -580,7 +580,7 @@ func (actions *nativeYOAgentActions) watchResult(ctx context.Context, wait nativ
 		}
 		state, identityOK, statusErr := actions.resultTargetState(ctx, wait.Target)
 		if statusErr != nil {
-			slog.Warn("YO!agent result target observation failed", "wait_id", wait.ID, "error", statusErr)
+			slog.Warn("YO!Agent result target observation failed", "wait_id", wait.ID, "error", statusErr)
 		}
 		if !identityOK {
 			actions.completeWait(ctx, wait, lastText, true)
@@ -628,11 +628,11 @@ func (actions *nativeYOAgentActions) resultTargetState(ctx context.Context, targ
 func (actions *nativeYOAgentActions) recordResult(ctx context.Context, wait nativeYOAgentActionWait, text string, timedOut bool) {
 	locale, err := actions.server.pageLocales(wait.Locale, "")
 	if err != nil {
-		slog.Warn("YO!agent result locale unavailable; using English", "locale", wait.Locale, "error", err)
+		slog.Warn("YO!Agent result locale unavailable; using English", "locale", wait.Locale, "error", err)
 		locale, err = actions.server.pageLocales("en", "")
 	}
 	if err != nil {
-		slog.Error("YO!agent result English locale unavailable", "error", err)
+		slog.Error("YO!Agent result English locale unavailable", "error", err)
 	}
 	source, result, partial, timeout := "tmux session `"+wait.Session+"`", "Result", "Partial result", "I sent the request to {source}, but I did not see a result before the wait timed out."
 	if err == nil {
@@ -650,11 +650,11 @@ func (actions *nativeYOAgentActions) recordResult(ctx context.Context, wait nati
 	if _, err := actions.server.yoagentState.AppendMessage(ctx, map[string]any{
 		"role": "assistant", "content": content, "kind": "agent_result", "session": wait.Session,
 	}); err != nil {
-		slog.Error("YO!agent result could not be persisted", "wait_id", wait.ID, "error", err)
+		slog.Error("YO!Agent result could not be persisted", "wait_id", wait.ID, "error", err)
 		return
 	}
 	if err := actions.server.publishNativeYOAgentConversationChanged("yoagent_result"); err != nil {
-		slog.Error("YO!agent result publication failed", "wait_id", wait.ID, "error", err)
+		slog.Error("YO!Agent result publication failed", "wait_id", wait.ID, "error", err)
 	}
 }
 
@@ -802,7 +802,7 @@ func (s *server) yoagentWaitClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.publishNativeYOAgentConversationChanged("wait_cleared"); err != nil {
-		slog.Error("YO!agent wait clear event publication failed", "wait_id", id, "error", err)
+		slog.Error("YO!Agent wait clear event publication failed", "wait_id", id, "error", err)
 	}
 	conversation, err := s.yoagentConversationPayload(r)
 	if err != nil {
@@ -850,13 +850,13 @@ func (s *server) yoagentPrewarm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requestID, streamID := nativeAgentRequestID("startup-"+fmt.Sprint(time.Now().UnixNano())), nativeAgentRequestID("startup-stream-"+fmt.Sprint(time.Now().UnixNano()))
-	answer, status, err := s.yoagent.AnswerWithSessions(r.Context(), "The user opened YO!agent. Give a concise first response with active work, anything needing attention, and one concrete next step.", localeState.resolve(body.Locale, r.Header.Get("Accept-Language")), requestID, streamID, "admin", nil)
+	answer, status, err := s.yoagent.AnswerWithSessions(r.Context(), "The user opened YO!Agent. Give a concise first response with active work, anything needing attention, and one concrete next step.", localeState.resolve(body.Locale, r.Header.Get("Accept-Language")), requestID, streamID, "admin", nil)
 	if err != nil {
 		var protocol *chat.Error
 		if errors.As(err, &protocol) {
 			writeChatError(w, err)
 		} else {
-			slog.Error("YO!agent startup response failed", "error", err)
+			slog.Error("YO!Agent startup response failed", "error", err)
 			jsonResponse(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "startup_response_failed", "conversation": conversation})
 		}
 		return

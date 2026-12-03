@@ -687,6 +687,9 @@ func runGitBoundedWithWorktree(ctx context.Context, directory, working *os.File,
 		}
 	}
 	command := execCommandContext(ctx, commandArgs, extraFiles)
+	if metrics, ok := ctx.Value(sessionFilesMetricsContextKey{}).(*sessionFilesPhaseMetrics); ok {
+		metrics.addGitCommand()
+	}
 	if namespace != nil {
 		gitDir, commonDir, objects, workTree := platformGitPath(namespace.gitDir, namespaceFDs["git"]), platformGitPath(namespace.commonDir, namespaceFDs["common"]), platformGitPath(namespace.objects, namespaceFDs["objects"]), platformGitPath(directoryCopy, 3)
 		if runtime.GOOS == "darwin" {

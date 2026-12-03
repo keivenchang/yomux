@@ -11,15 +11,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from yomux_lib.local_services import registry as registry_module
-from yomux_lib.local_services import rpc
-from yomux_lib.local_services import runtime
-from yomux_lib.local_services.registry import ChildOwnershipState
-from yomux_lib.local_services.registry import HealthProbeCache
-from yomux_lib.local_services.registry import LOCAL_SERVICE_HEALTH_CACHE_SECONDS
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
-from yomux_lib.local_services.registry import StartupFailureState
+from tools.local_services import registry as registry_module
+from tools.local_services import rpc
+from tools.local_services import runtime
+from tools.local_services.registry import ChildOwnershipState
+from tools.local_services.registry import HealthProbeCache
+from tools.local_services.registry import LOCAL_SERVICE_HEALTH_CACHE_SECONDS
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
+from tools.local_services.registry import StartupFailureState
 
 
 def test_startup_failure_state_resets_one_complete_episode():

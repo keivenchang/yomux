@@ -448,7 +448,7 @@ chmod 700 "$2/bin/yomux"
 				}
 				retryServer := &server{root: runtimeRoot, config: retryConfig, updateJobPath: filepath.Join(retryConfig, "job.json")}
 				for attempt := range 3 {
-					_, err := retryServer.prepareSelfUpdate(context.Background(), selfUpdateJob{ID: fmt.Sprintf("preflight-%d", attempt), Target: job.Target, TargetSHA: targetSHA})
+					_, err := retryServer.prepareSelfUpdateWithStageReferences(context.Background(), selfUpdateJob{ID: fmt.Sprintf("preflight-%d", attempt), Target: job.Target, TargetSHA: targetSHA}, func() ([]string, error) { return nil, nil })
 					if err == nil || !strings.Contains(err.Error(), "fixture build failure") {
 						t.Fatalf("retry build error: %v", err)
 					}

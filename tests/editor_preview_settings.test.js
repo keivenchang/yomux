@@ -175,13 +175,23 @@ test('pulse mutation scheduling retains its subtree and discovers all frame scop
   };
   vm.createContext(context);
   vm.runInContext(code, context);
+  // Replacement marks are phased inside the observer callback (a microtask before paint), so a
+  // re-rendered spinner never paints a frame at its start angle; no animation frame is queued.
+  context.ensureAgentWindowActivityMutationObserver();
+  observeMutation([{target: graph, addedNodes: [pulse]}, {target: graph, addedNodes: [pulse]}]);
+  assert.equal(frames.length, 0, 'the observer phases replacement marks without waiting for a frame');
+  assert.equal(graphQueries, 1, 'repeated mutation targets are queried once');
+  assert.equal(writes, 1);
+  dirty = false;
+  graphQueries = 0;
+  discoveries = 0;
+  writes = 0;
   context.scheduleAgentWindowActivityAnimationSync(graph);
-  observeMutation([{target: graph, addedNodes: [pulse]}]);
   context.scheduleAgentWindowActivityAnimationSync(pulse);
   context.scheduleAgentWindowActivityAnimationSync(sibling);
   assert.equal(frames.length, 1);
   frames.shift()();
-  assert.equal(documentQueries, 0, 'a graph mutation cannot supersede its scoped work');
+  assert.equal(documentQueries, 0, 'scoped scheduling never widens to the whole document');
   assert.equal(graphQueries, 1, 'overlapping scopes must be queried once');
   assert.equal(discoveries, 2, 'matching roots participate even without matching descendants');
   assert.equal(writes, 2);

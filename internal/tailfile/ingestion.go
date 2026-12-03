@@ -11,10 +11,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -55,7 +57,10 @@ type Ingestion struct {
 	decoded        boundedCache[[sha256.Size]byte, *decodedRecord]
 	tickOnce       sync.Once
 	subscribers    map[chan time.Time]bool
-	frameMu        sync.Mutex
+	validating     map[string]chan struct{}
+	readingPages   map[pageKey]chan struct{}
+	readingFrames  map[frameReadKey]*frameRead
+	readAt         func(*os.File, []byte, int64) (int, error)
 	mu             sync.Mutex
 	partial        boundedCache[string, partialFrame]
 	pages          boundedCache[pageKey, []byte]
@@ -70,20 +75,28 @@ type Ingestion struct {
 // object and projected values are shared. Treat both as read-only and keep
 // source-specific state in the consumer checkpoint. RegisterProjection only
 // allocates the handle; the handle's identity keys its memoized value on each
-// cached record, so create one at package scope for each record product.
+// cached record, so create one at package scope for each record product. Only
+// its numeric ID enters the cache; projector closures can retain unrelated data.
 type Projection[T any] struct {
+	id      uint64
 	project func([]byte, map[string]any) T
 }
 
+var nextProjectionID atomic.Uint64
+
 func RegisterProjection[T any](project func([]byte, map[string]any) T) *Projection[T] {
-	return &Projection[T]{project: project}
+	id := nextProjectionID.Add(1)
+	if id == 0 {
+		panic("projection identity exhausted")
+	}
+	return &Projection[T]{id: id, project: project}
 }
 
 type decodedRecord struct {
 	once        sync.Once
 	object      map[string]any
 	mu          sync.Mutex
-	projections map[any]any
+	projections map[uint64]any
 	size        int64
 }
 
@@ -110,13 +123,13 @@ func (p *Projection[T]) Read(ingestion *Ingestion, line []byte) T {
 	record := ingestion.decodedRecord(line)
 	record.mu.Lock()
 	defer record.mu.Unlock()
-	if value, ok := record.projections[p]; ok {
+	if value, ok := record.projections[p.id]; ok {
 		return value.(projectionValue[T]).value
 	}
 	value := p.project(line, record.object)
 	// Unknown retained costs (for example a closure's captures) are never memoized.
 	// An evicted record remains usable by its reader but must not be resurrected.
-	size, known := retainedProjectionBytes(reflect.ValueOf(value), 0)
+	owned, size, known := ownedProjection(reflect.ValueOf(value), 0)
 	if !known || size > maxCachedTranscriptBytes-record.size-64 {
 		return value
 	}
@@ -127,9 +140,12 @@ func (p *Projection[T]) Read(ingestion *Ingestion, line []byte) T {
 		return value
 	}
 	if record.projections == nil {
-		record.projections = make(map[any]any)
+		record.projections = make(map[uint64]any)
 	}
-	record.projections[p] = projectionValue[T]{value}
+	if owned.IsValid() {
+		value = owned.Interface().(T)
+	}
+	record.projections[p.id] = projectionValue[T]{value}
 	record.size += size + 64
 	ingestion.decoded.put(key, record, record.size, maxCachedTranscriptRecords, maxCachedTranscriptBytes)
 	return value
@@ -195,70 +211,110 @@ func decodedStringBytes(value string) int64 {
 	return 24 + int64(len(value)+len(value)/16)
 }
 
-// retainedProjectionBytes conservatively counts container storage and reachable
-// values. Aliases may be counted twice; unknown kinds and cyclic/deep values
-// skip memoization rather than admitting an uncharged allocation.
-func retainedProjectionBytes(value reflect.Value, depth int) (int64, bool) {
+// ownedProjection copies variable storage before charging it. Slice capacity and
+// substring headers cannot bound the allocations they keep alive. Inaccessible
+// fields and cyclic/deep values decline memoization instead of guessing.
+func ownedProjection(value reflect.Value, depth int) (reflect.Value, int64, bool) {
 	if !value.IsValid() {
-		return 0, true
+		return value, 0, true
 	}
-	if depth > 64 {
-		return 0, false
+	if depth > 64 || !value.CanInterface() || int64(value.Type().Size()) > maxCachedTranscriptBytes {
+		return reflect.Value{}, 0, false
 	}
 	size := int64(value.Type().Size())
-	add := func(child reflect.Value) bool {
-		amount, known := retainedProjectionBytes(child, depth+1)
-		size += amount
-		return known
+	result := reflect.New(value.Type()).Elem()
+	result.Set(value)
+	copyChild := func(target, child reflect.Value) bool {
+		copied, amount, known := ownedProjection(child, depth+1)
+		if !known {
+			return false
+		}
+		size += amount - int64(child.Type().Size())
+		if size > maxCachedTranscriptBytes {
+			return false
+		}
+		target.Set(copied)
+		return true
 	}
 	switch value.Kind() {
 	case reflect.String:
 		size += int64(value.Len())
-	case reflect.Interface, reflect.Pointer:
-		if !value.IsNil() && !add(value.Elem()) {
-			return 0, false
+		if size > maxCachedTranscriptBytes {
+			return reflect.Value{}, size, false
+		}
+		result.SetString(strings.Clone(value.String()))
+	case reflect.Pointer:
+		return reflect.Value{}, 0, false
+	case reflect.Interface:
+		if !value.IsNil() {
+			child, amount, known := ownedProjection(value.Elem(), depth+1)
+			if !known {
+				return reflect.Value{}, 0, false
+			}
+			size += amount
+			result.Set(child)
 		}
 	case reflect.Slice, reflect.Array:
 		if value.Kind() == reflect.Slice {
-			size += int64(value.Cap()) * int64(value.Type().Elem().Size())
-		}
-		for index := 0; index < value.Len(); index++ {
-			child := value.Index(index)
-			if !add(child) {
-				return 0, false
-			}
-			size -= int64(child.Type().Size())
+			size += int64(value.Len()) * int64(value.Type().Elem().Size())
 			if size > maxCachedTranscriptBytes {
-				return size, true
+				return reflect.Value{}, size, false
+			}
+			if value.IsNil() {
+				return result, size, true
+			}
+			result = reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+		}
+		if scalarProjectionType(value.Type().Elem()) {
+			reflect.Copy(result, value)
+		} else {
+			for index := 0; index < value.Len(); index++ {
+				if !copyChild(result.Index(index), value.Index(index)) {
+					return reflect.Value{}, 0, false
+				}
 			}
 		}
 	case reflect.Map:
-		size += 64
+		if value.IsNil() {
+			return result, size, true
+		}
+		size += 64 + 32*int64(value.Len())
+		if size > maxCachedTranscriptBytes {
+			return reflect.Value{}, size, false
+		}
+		result = reflect.MakeMapWithSize(value.Type(), value.Len())
 		entries := value.MapRange()
 		for entries.Next() {
-			size += 32
-			if !add(entries.Key()) || !add(entries.Value()) {
-				return 0, false
+			key, keySize, knownKey := ownedProjection(entries.Key(), depth+1)
+			child, childSize, knownChild := ownedProjection(entries.Value(), depth+1)
+			size += keySize + childSize
+			if !knownKey || !knownChild || size > maxCachedTranscriptBytes {
+				return reflect.Value{}, 0, false
 			}
-			if size > maxCachedTranscriptBytes {
-				return size, true
-			}
+			result.SetMapIndex(key, child)
 		}
 	case reflect.Struct:
 		for index := 0; index < value.NumField(); index++ {
-			child := value.Field(index)
-			if !add(child) {
-				return 0, false
+			if !result.Field(index).CanSet() || !copyChild(result.Field(index), value.Field(index)) {
+				return reflect.Value{}, 0, false
 			}
-			size -= int64(child.Type().Size())
 		}
+	default:
+		if !scalarProjectionType(value.Type()) {
+			return reflect.Value{}, 0, false
+		}
+	}
+	return result, size, true
+}
+
+func scalarProjectionType(kind reflect.Type) bool {
+	switch kind.Kind() {
 	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
-	default:
-		return 0, false
+		return true
 	}
-	return size, true
+	return false
 }
 
 func decodeTranscriptObject(line []byte) map[string]any {
@@ -291,6 +347,7 @@ type fileGeneration struct {
 }
 
 type Snapshot struct {
+	mu             sync.Mutex
 	batchPages     map[int64][]byte
 	physicalBytes  atomic.Int64
 	owner          *Ingestion
@@ -312,9 +369,26 @@ func (o *Ingestion) Snapshot(file *os.File) (*Snapshot, error) {
 	// Sys includes ctime on supported platforms; size/mtime alone do not detect
 	// same-size rewrites whose mtime was restored by the writer.
 	snapshot := &Snapshot{owner: o, file: file, info: info, path: file.Name(), identity: snapshotIdentity(info), fileID: stableFileIdentity(info)}
+	for {
+		o.mu.Lock()
+		wait := o.validating[snapshot.fileID]
+		if wait == nil {
+			if o.validating == nil {
+				o.validating = make(map[string]chan struct{})
+			}
+			o.validating[snapshot.fileID] = make(chan struct{})
+			o.mu.Unlock()
+			break
+		}
+		o.mu.Unlock()
+		<-wait
+	}
+	snapshot.generation, err = snapshot.validateGeneration()
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	if snapshot.generation, err = snapshot.validateGeneration(); err != nil {
+	close(o.validating[snapshot.fileID])
+	delete(o.validating, snapshot.fileID)
+	o.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	return snapshot, nil
@@ -327,10 +401,16 @@ func (o *Ingestion) Snapshot(file *os.File) (*Snapshot, error) {
 // a rewrite confined to the middle of earlier complete records is detected by
 // neither. Unfinished bytes after the boundary are dropped, so a rewritten
 // partial record is reread. Same-size changes, truncation, replacement, and
-// sample mismatches start a new generation. Caller holds owner.mu.
+// sample mismatches start a new generation. Validation is serialized per file.
 func (s *Snapshot) validateGeneration() (uint64, error) {
 	o := s.owner
-	known, ok := o.files.get(s.fileID)
+	o.mu.Lock()
+	cached, ok := o.files.get(s.fileID)
+	var known fileGeneration
+	if ok {
+		known = *cached
+	}
+	o.mu.Unlock()
 	if ok && known.snapshot == s.identity {
 		return known.id, nil
 	}
@@ -348,6 +428,7 @@ func (s *Snapshot) validateGeneration() (uint64, error) {
 			}
 		}
 		if tail {
+			o.mu.Lock()
 			next.id, next.boundary = known.id, known.boundary
 			for page := known.boundary / ingestionPageBytes; page*ingestionPageBytes < known.size; page++ {
 				key := pageKey{s.fileID, known.id, page}
@@ -360,8 +441,11 @@ func (s *Snapshot) validateGeneration() (uint64, error) {
 					}
 				}
 			}
+			o.mu.Unlock()
 		}
 	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if next.id == 0 {
 		o.nextGeneration++
 		next.id = o.nextGeneration
@@ -372,19 +456,18 @@ func (s *Snapshot) validateGeneration() (uint64, error) {
 
 // matchesCachedPages compares the file's current bytes in [start, end) with
 // the generation's cached pages, reading the file directly and charging that
-// read. A page that is no longer cached counts as a mismatch. Caller holds
-// owner.mu.
+// read. A page that is no longer cached counts as a mismatch.
 func (s *Snapshot) matchesCachedPages(generation uint64, start, end int64) (bool, error) {
 	current := make([]byte, end-start)
-	n, err := s.file.ReadAt(current, start)
-	s.owner.BytesRead += int64(n)
-	s.physicalBytes.Add(int64(n))
+	n, err := s.physicalRead(current, start)
 	if err != nil && err != io.EOF {
 		return false, err
 	}
 	if n < len(current) {
 		return false, nil
 	}
+	s.owner.mu.Lock()
+	defer s.owner.mu.Unlock()
 	for offset := start; offset < end; {
 		page := offset / ingestionPageBytes
 		within := offset - page*ingestionPageBytes
@@ -462,20 +545,15 @@ func (s *Snapshot) ReadAt(p []byte, offset int64) (int, error) {
 		if offset >= s.info.Size() {
 			return total, io.EOF
 		}
-		page := offset / ingestionPageBytes
-		s.owner.mu.Lock()
-		data, err := s.page(page)
+		data, err := s.page(offset / ingestionPageBytes)
 		if err != nil {
-			s.owner.mu.Unlock()
 			return total, err
 		}
 		within := offset % ingestionPageBytes
 		if within >= int64(len(data)) {
-			s.owner.mu.Unlock()
 			return total, io.ErrUnexpectedEOF
 		}
 		n := copy(p, data[within:])
-		s.owner.mu.Unlock()
 		total += n
 		offset += int64(n)
 		p = p[n:]
@@ -483,54 +561,115 @@ func (s *Snapshot) ReadAt(p []byte, offset int64) (int, error) {
 	return total, nil
 }
 
-// page returns this snapshot's bytes of one page. Cached pages of a generation
-// hold its latest snapshot's bytes, and validateGeneration drops unfinished
-// bytes before a grown snapshot continues the generation. A cached page cut
-// short by an earlier, smaller snapshot is therefore extended by reading only
-// its missing suffix, and a longer page cached by a later snapshot is
-// truncated to this snapshot. Caller holds owner.mu.
+// page coalesces generation/page misses. No filesystem operation holds the
+// ingestion mutex; a waiter retries admission because snapshots can need
+// different lengths of the same append-only page.
 func (s *Snapshot) page(page int64) ([]byte, error) {
-	if data, ok := s.batchPages[page]; ok {
-		return data, nil
+	s.mu.Lock()
+	batchData, inBatch := s.batchPages[page]
+	s.mu.Unlock()
+	if inBatch {
+		return batchData, nil
 	}
+	o := s.owner
 	start := page * ingestionPageBytes
 	need := min(int64(ingestionPageBytes), s.info.Size()-start)
 	key := pageKey{s.fileID, s.generation, page}
-	data, _ := s.owner.pages.get(key)
-	if int64(len(data)) >= need {
-		s.owner.CacheHits++
-		data = data[:need]
-	} else {
-		if err := s.unchanged(); err != nil {
+	for {
+		o.mu.Lock()
+		data, _ := o.pages.get(key)
+		if int64(len(data)) >= need {
+			o.CacheHits++
+			o.mu.Unlock()
+			data = data[:need]
+			s.retainBatchPage(page, data)
+			return data, nil
+		}
+		if wait := o.readingPages[key]; wait != nil {
+			o.mu.Unlock()
+			<-wait
+			continue
+		}
+		if o.readingPages == nil {
+			o.readingPages = make(map[pageKey]chan struct{})
+		}
+		o.readingPages[key] = make(chan struct{})
+		o.mu.Unlock()
+		grown, err := s.readPage(start, need, data)
+		o.mu.Lock()
+		if err == nil {
+			s.cachePageLocked(key, start, len(data), grown)
+		}
+		close(o.readingPages[key])
+		delete(o.readingPages, key)
+		o.mu.Unlock()
+		if err != nil {
 			return nil, err
 		}
-		grown := make([]byte, need)
-		cached := copy(grown, data)
-		n, err := s.file.ReadAt(grown[cached:], start+int64(cached))
-		s.owner.BytesRead += int64(n)
-		s.physicalBytes.Add(int64(n))
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		// A change during the read could tear the page; never cache it.
-		if err := s.unchanged(); err != nil {
-			return nil, err
-		}
-		data = grown[:cached+n]
-		s.owner.pages.put(key, data, int64(len(data)), ingestionCachePages, ingestionCachePages*ingestionPageBytes)
-		// Track the latest snapshot's complete-record boundary. Each byte is
-		// scanned once, when it is read; a missed boundary only means a later
-		// append rereads more.
-		if known, ok := s.owner.files.get(s.fileID); ok && known.id == s.generation && known.snapshot == s.identity {
-			if newline := bytes.LastIndexByte(data[cached:], '\n'); newline >= 0 {
-				known.boundary = max(known.boundary, start+int64(cached+newline)+1)
-			}
-		}
+		s.retainBatchPage(page, grown)
+		return grown, nil
 	}
+}
+
+// A read may finish just before another snapshot validates an append. Do not
+// resurrect that older snapshot's unfinished bytes after validation trimmed them.
+func (s *Snapshot) cachePageLocked(key pageKey, start int64, cached int, data []byte) {
+	o := s.owner
+	known := s.currentGenerationLocked()
+	if known == nil {
+		return
+	}
+	o.pages.put(key, data, int64(len(data)), ingestionCachePages, ingestionCachePages*ingestionPageBytes)
+	if newline := bytes.LastIndexByte(data[cached:], '\n'); newline >= 0 {
+		known.boundary = max(known.boundary, start+int64(cached+newline)+1)
+	}
+}
+
+func (s *Snapshot) currentGenerationLocked() *fileGeneration {
+	known, ok := s.owner.files.get(s.fileID)
+	if !ok || known.id != s.generation || known.snapshot != s.identity {
+		return nil
+	}
+	return known
+}
+
+func (s *Snapshot) retainBatchPage(page int64, data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.batchPages != nil {
 		s.batchPages[page] = data
 	}
-	return data, nil
+}
+
+func (s *Snapshot) readPage(start, need int64, cached []byte) ([]byte, error) {
+	if err := s.unchanged(); err != nil {
+		return nil, err
+	}
+	grown := make([]byte, need)
+	copied := copy(grown, cached)
+	n, err := s.physicalRead(grown[copied:], start+int64(copied))
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if err := s.unchanged(); err != nil {
+		return nil, err
+	}
+	return grown[:copied+n], nil
+}
+
+func (s *Snapshot) physicalRead(data []byte, offset int64) (int, error) {
+	var n int
+	var err error
+	if s.owner.readAt != nil {
+		n, err = s.owner.readAt(s.file, data, offset)
+	} else {
+		n, err = s.file.ReadAt(data, offset)
+	}
+	s.owner.mu.Lock()
+	s.owner.BytesRead += int64(n)
+	s.owner.mu.Unlock()
+	s.physicalBytes.Add(int64(n))
+	return n, err
 }
 
 func (s *Snapshot) unchanged() error {
@@ -681,9 +820,9 @@ func (o *Ingestion) ReadBatch(ctx context.Context, path string, before Position,
 	snapshot.batchPages = make(map[int64][]byte)
 	defer func() {
 		b.BytesRead = snapshot.physicalBytes.Load()
-		snapshot.owner.mu.Lock()
+		snapshot.mu.Lock()
 		snapshot.batchPages = nil
-		snapshot.owner.mu.Unlock()
+		snapshot.mu.Unlock()
 	}()
 	b.Snapshot = snapshot.identity
 	size := snapshot.info.Size()
@@ -783,23 +922,61 @@ func (o *Ingestion) ReadFrame(ctx context.Context, snapshot *Snapshot, offset, l
 	if limit <= 0 {
 		return nil, 0, false, true, nil
 	}
-	o.frameMu.Lock()
-	defer o.frameMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, 0, false, false, err
-	}
 	key := frameKey{snapshot.fileID, snapshot.generation, offset}
 	o.mu.Lock()
 	cached, _ := o.frames.get(key)
-	o.mu.Unlock()
 	// A frame cached by a later snapshot of this generation may extend past
 	// this snapshot's end; such a frame does not exist in this snapshot.
 	if cached != nil && offset+int64(len(cached)) <= snapshot.info.Size() {
+		o.mu.Unlock()
 		if int64(len(cached)) > limit {
 			return append([]byte(nil), cached[:limit]...), limit, false, true, nil
 		}
 		return append([]byte(nil), cached...), int64(len(cached)), true, false, nil
 	}
+	readKey := frameReadKey{key, snapshot.identity, limit}
+	if pending := o.readingFrames[readKey]; pending != nil {
+		o.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, 0, false, false, ctx.Err()
+		case <-pending.done:
+		}
+		if (errors.Is(pending.err, context.Canceled) || errors.Is(pending.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+			return o.ReadFrame(ctx, snapshot, offset, limit)
+		}
+		return append([]byte(nil), pending.line...), pending.n, pending.complete, pending.cut, pending.err
+	}
+
+	if o.readingFrames == nil {
+		o.readingFrames = make(map[frameReadKey]*frameRead)
+	}
+	pending := &frameRead{done: make(chan struct{})}
+	o.readingFrames[readKey] = pending
+	o.mu.Unlock()
+	pending.line, pending.n, pending.complete, pending.cut, pending.err = o.readFrame(ctx, snapshot, offset, limit, key)
+	o.mu.Lock()
+	delete(o.readingFrames, readKey)
+	close(pending.done)
+	o.mu.Unlock()
+	return append([]byte(nil), pending.line...), pending.n, pending.complete, pending.cut, pending.err
+}
+
+type frameReadKey struct {
+	frameKey
+	snapshot string
+	limit    int64
+}
+
+type frameRead struct {
+	done          chan struct{}
+	line          []byte
+	n             int64
+	complete, cut bool
+	err           error
+}
+
+func (o *Ingestion) readFrame(ctx context.Context, snapshot *Snapshot, offset, limit int64, key frameKey) ([]byte, int64, bool, bool, error) {
 	reader := bufio.NewReader(io.NewSectionReader(snapshot, offset, limit))
 	line, n, complete, cut, err := ReadRecord(ctx, reader, limit)
 	if err != nil {
@@ -813,10 +990,16 @@ func (o *Ingestion) ReadFrame(ctx context.Context, snapshot *Snapshot, offset, l
 	// across the snapshots of a generation.
 	if complete && line[len(line)-1] == '\n' && len(line) <= MaxRecordBytes {
 		o.mu.Lock()
-		o.frames.put(key, append([]byte(nil), line...), int64(len(line)), maxCachedTranscriptRecords, maxCachedTranscriptBytes)
+		o.cacheFrameLocked(snapshot, key, line)
 		o.mu.Unlock()
 	}
 	return line, n, complete, cut, nil
+}
+
+func (o *Ingestion) cacheFrameLocked(snapshot *Snapshot, key frameKey, line []byte) {
+	if snapshot.currentGenerationLocked() != nil {
+		o.frames.put(key, append([]byte(nil), line...), int64(len(line)), maxCachedTranscriptRecords, maxCachedTranscriptBytes)
+	}
 }
 
 // Partial framing remains bounded and volatile. Durable consumers record only

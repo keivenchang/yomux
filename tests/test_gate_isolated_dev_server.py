@@ -39,8 +39,9 @@ from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401 
 from tests.isolated_dev_server import finish_server_output, wait_until_serving
 from tests.isolated_dev_server import REPO_ROOT, go_test_server_binary
 from tests import isolated_dev_server as server_fixture
-from tools import verify_go_agent_status_live as verifier
 from tools import go_binary
+from tools import verify_go_agent_status_live as verifier
+from tools.infra.listener_census import unique_listener_pid
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env_names
 
@@ -103,6 +104,8 @@ def test_live_collector_verifier_uses_complete_native_fixture_builder(tmp_path, 
 def test_fixture_binary_cache_tracks_build_identity(tmp_path, monkeypatch, changed_input):
     monkeypatch.delenv("YOMUX_GO_BINARY", raising=False)
     monkeypatch.delenv("YOLOMUX_GO_BINARY", raising=False)
+    for name in product_env_names("TEST_GO_CACHE"):
+        monkeypatch.delenv(name, raising=False)
     # The cache lives under the shared test-run root. Point it at this test's private directory.
     for name in product_env_names("TEST_ROOT"):
         monkeypatch.setenv(name, str(tmp_path / "cache"))
@@ -268,6 +271,38 @@ def test_m13_teardown_ends_the_process_and_releases_the_port(
     assert _port_is_free(port), f"port {port} is still bound after teardown"
     # Idempotent: the fixture finalizer stops every server again, and that must not raise.
     server.stop()
+
+
+def test_isolated_server_transfers_listener_and_keeps_one_owner_across_restart(
+    isolated_dev_server_factory: Callable[..., IsolatedDevServer],
+) -> None:
+    server = isolated_dev_server_factory("listener-handoff")
+    lease = server.port_lease
+    assert lease is not None and not lease.reserved
+
+    def inherited_listener_fd(process: subprocess.Popen[str]) -> int:
+        command = list(process.args)
+        listener_arg = command.index("--listen-fd")
+        return int(command[listener_arg + 1])
+
+    assert inherited_listener_fd(server.process) >= 3
+    assert unique_listener_pid(server.port) == server.process.pid
+    server.assert_serving()
+
+    def observe_stopped_owner() -> None:
+        assert server.stopped and server.process.poll() is not None
+        assert not lease.reserved
+
+    server.restart(after_stop=observe_stopped_owner)
+    assert server.port_lease is lease
+    assert not lease.reserved
+    assert inherited_listener_fd(server.process) >= 3
+    assert unique_listener_pid(server.port) == server.process.pid
+    server.assert_serving()
+
+    server.stop()
+    assert not lease.reserved
+    assert _port_is_free(server.port), f"port {server.port} is still bound after teardown"
 
 
 # Go is the subject; Python imports only construct the fixture or verify its ownership.

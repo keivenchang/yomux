@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Shared Claude/Codex/OpenCode tmux-window activity state for pane tabs, Tabber, Info Bar, and popovers.
 
+// Short product label for the waiting-on-user state; the same text the ASK badge shows.
+const AGENT_WINDOW_ASK_LABEL = 'ASK';
 const AGENT_WINDOW_VISIBLE_TONES = Object.freeze([STATE_KEY.working, 'attention', 'blocked', 'unavailable', 'cooldown']);
 const AGENT_WINDOW_AGGREGATE_TONES = Object.freeze(['attention', 'blocked', 'unavailable', 'cooldown', STATE_KEY.working]);
 const AGENT_WINDOW_METADATA_FIELDS = Object.freeze([
@@ -575,7 +577,7 @@ function agentWindowAttentionBadgeHtml(event) {
   const {item, queued} = event;
   const tone = agentWindowStatusToneForItem(item);
   if (!['attention', 'blocked', 'acknowledged'].includes(tone)) return '';
-  const short = item.state === 'blocked' ? 'BLK' : 'ASK';
+  const short = item.state === 'blocked' ? 'BLK' : AGENT_WINDOW_ASK_LABEL;
   const classes = statusIndicatorTextClasses(tone, 'badge-base', 'session-state-badge',
     queued ? 'session-tab-queued-question' : 'session-tab-state-marker',
     `session-state-${item.state === 'blocked' ? 'blocked' : 'needs-input'}`,
@@ -634,8 +636,10 @@ function agentWindowStatusSummary(rows, session, options = {}) {
   if (acknowledging) selected = acknowledging;
   const allAggregateTones = AGENT_WINDOW_AGGREGATE_TONES
     .filter(tone => visibleItems.some(entry => entry.tone === tone));
+  const selectedMark = agentWindowStatusMarkClass(agentWindowStatusToneForItem(selected.item));
   const item = {
     ...selected.item,
+    aggregateCount: selectedMark ? visibleItems.filter(entry => agentWindowStatusMarkClass(entry.tone) === selectedMark).length : 0,
     pulseActive: visibleItems.some(({item: child}) => child.pulseActive === true),
     transitionPulseActive: visibleItems.some(({item: child}) => child.transitionPulseActive === true),
     aggregateTones: allAggregateTones,
@@ -710,7 +714,7 @@ let agentWindowActivityAnimationSyncDocument = false;
 const agentWindowActivityAnimationSyncRoots = new Set();
 // Include the dot itself as well as its wrapper. A renderer can replace only the status marker
 // inside a retained window row; observing/synchronizing just the wrapper would then leave that
-// new play/stop/pause animation on its own start time for a frame.
+// new status-mark animation on its own start time for a frame.
 const agentWindowActivityPulseSelector = '.agent-window-activity, .agent-window-status-dot, .status-indicator.heartbeat-pulse, .status-indicator.attention-pulse, .js-debug-live-pulse';
 const agentWindowActivityPulseAnimationNames = new Set([
   'attention-ring-fade',
@@ -718,6 +722,9 @@ const agentWindowActivityPulseAnimationNames = new Set([
   'agent-status-opacity-pulse',
   'red-pill-fill-fade',
   'agent-symbol-glow-cadence',
+  // The working ring joins the same wall-clock phase so a re-rendered spinner keeps rotating
+  // smoothly instead of restarting from the top on every live refresh.
+  'agent-status-spinner-rotate',
 ]);
 
 function agentWindowAcknowledgementVisualDurationMs() {
@@ -804,9 +811,11 @@ function ensureAgentWindowActivityMutationObserver() {
   // so replacement markers still need the common wall-clock synchronizer in that mode.
   if (agentWindowActivityMutationObserver || typeof MutationObserver !== 'function' || !document?.body) return;
   agentWindowActivityMutationObserver = new MutationObserver(mutations => {
-    for (const mutation of mutations) {
-      if (mutationTouchesAgentWindowActivity(mutation)) scheduleAgentWindowActivityAnimationSync(mutation.target);
-    }
+    // Observer callbacks run as microtasks before the next paint. Phasing replacement marks here,
+    // rather than in a later animation frame, keeps a re-rendered spinner from painting one frame
+    // at its start angle (a visible stutter while typing re-renders the tab).
+    const roots = [...new Set(mutations.filter(mutationTouchesAgentWindowActivity).map(mutation => mutation.target))];
+    if (roots.length) syncAgentWindowActivityAnimationDelays(roots);
   });
   agentWindowActivityMutationObserver.observe(document.body, {childList: true, subtree: true});
 }
@@ -1271,7 +1280,7 @@ function agentWindowActivityIcon(agentKey, state, idleSeconds, options = {}) {
   }
   // Switching the clicked tmux window can immediately promote its screen capture to `working`.
   // Preserve the acknowledged red/yellow state during its promised gray interval instead of
-  // replacing it with a green play before the user can see the acknowledgement.
+  // replacing it with a working spinner before the user can see the acknowledgement.
   if (acknowledgementVisualActive && acknowledgementVisualTone) {
     return {
       state: acknowledgementVisualTone,
@@ -1436,6 +1445,42 @@ function agentWindowActivityToneWrapperClass(tone) {
     : '';
 }
 
+// One mark per state: a rotating ring while working, a solid green dot once done, a yellow pause
+// when input or approval is required (flashing until seen, then steady), and a red dot only for an
+// unavailable agent.
+const AGENT_WINDOW_STATUS_MARK_CLASSES = Object.freeze({
+  [STATE_KEY.working]: 'agent-window-status-dot--spinner',
+  cooldown: 'agent-window-status-dot--done',
+  attention: 'agent-window-status-dot--pause',
+  blocked: 'agent-window-status-dot--pause',
+  unavailable: 'agent-window-status-dot--error',
+});
+
+function agentWindowSeenPauseItem(item) {
+  // Seen needs-input/blocked windows keep a steady yellow pause instead of disappearing.
+  return item?.acknowledged === true && ['attention', 'blocked'].includes(item?.state);
+}
+
+function agentWindowCompactAgeText(seconds) {
+  // Short relative age beside a status mark: <1m, 5m, 2h, 3d in the active locale's narrow units.
+  const value = Number(seconds);
+  if (seconds === null || seconds === undefined || !Number.isFinite(value) || value < 0) return '';
+  const [count, unit] = value < 3600 ? [Math.max(1, Math.floor(value / 60)), 'minute']
+    : value < 86400 ? [Math.floor(value / 3600), 'hour']
+    : [Math.floor(value / 86400), 'day'];
+  let text = '';
+  try {
+    text = new Intl.NumberFormat(typeof i18nActiveLocale === 'string' ? i18nActiveLocale : undefined, {style: 'unit', unit, unitDisplay: 'narrow'}).format(count);
+  } catch (_) {
+    text = `${count}${unit[0]}`;
+  }
+  return value < 60 ? `<${text}` : text;
+}
+
+function agentWindowStatusMarkClass(tone) {
+  return AGENT_WINDOW_STATUS_MARK_CLASSES[tone] || '';
+}
+
 function agentWindowStatusSampleItem(tone, options = {}) {
   const state = agentWindowActivityTone(tone);
   const pulse = options.pulse === true;
@@ -1461,6 +1506,9 @@ function agentWindowStatusDotHtmlForTone(tone, options = {}) {
 }
 
 function agentWindowStatusDotHtml(item, options = {}) {
+  // A seen ASK (acknowledged needs-input or blocked window) stays as a steady yellow pause.
+  const seen = item?.acknowledged === true && agentWindowSeenPauseItem(item);
+  if (seen) item = {...item, acknowledged: false, pulseActive: false, transitionPulseActive: false};
   if (!item || item.acknowledged === true) return '';
   const acknowledging = item.acknowledging === true;
   const tone = agentWindowStatusToneForItem(item);
@@ -1478,27 +1526,23 @@ function agentWindowStatusDotHtml(item, options = {}) {
   const transitionPulse = !acknowledging && animate && item.transitionPulseActive === true && item.acknowledged !== true;
   const transitionGlow = pulse && agentWindowVisibleTone(tone);
   const subwindowGlyphPulse = options.subwindowGlyphPulse === true && subwindowPulse && agentWindowVisibleTone(tone);
-  // Acknowledged is the temporary gray color/timing tone, not a new shape. Keep the original
-  // play/stop/pause modifier so live feedback and the Preferences example use the same renderer.
+  // Acknowledged is the temporary gray color/timing tone, not a new mark. Keep the original
+  // spinner/dot/pause modifier so live feedback and the Preferences example use the same renderer.
   const acknowledgementShapeTone = item.state === 'unavailable' ? 'blocked' : item.state;
   const acknowledgementShapeClass = acknowledging && agentWindowVisibleTone(item.state)
     ? `status-indicator--${acknowledgementShapeTone}`
     : '';
+  // A parent with several children shows only the most urgent child's mark; the caller already
+  // selected that child by rank. The tone classes keep the other present states inspectable.
   const allAggregateTones = (Array.isArray(item.allAggregateTones) ? item.allAggregateTones
     : Array.isArray(item.aggregateTones) ? item.aggregateTones : []).filter(agentWindowVisibleTone);
-  const visibleColors = new Set(allAggregateTones.map(agentWindowStatusColorTone));
-  const aggregateTones = ['attention', 'cooldown', STATE_KEY.working].filter(color => visibleColors.has(color));
-  const shapeTone = agentWindowStatusColorTone(acknowledging ? item.state : tone);
-  const shape = aggregateTones.length <= 1
-    ? {working: 'play', cooldown: 'pause', attention: 'stop'}[shapeTone] || ''
-    : '';
-  const aggregateToneClasses = aggregateTones.length > 1
-    ? [
-      'agent-window-status-dot--segmented',
-      `agent-window-status-dot--${aggregateTones.join('-')}`,
-      ...allAggregateTones.map(value => `agent-window-status-dot--tone-${value}`),
-    ]
+  const aggregateToneClasses = new Set(allAggregateTones.map(agentWindowStatusColorTone)).size > 1
+    ? allAggregateTones.map(value => `agent-window-status-dot--tone-${value}`)
     : [];
+  const markClass = agentWindowStatusMarkClass(acknowledging ? item.state : tone);
+  const pauseClass = markClass === 'agent-window-status-dot--pause' && !acknowledging
+    ? (seen ? 'agent-window-status-dot--seen' : 'agent-window-status-dot--unseen')
+    : '';
   const classes = statusIndicatorDotClasses(
     tone,
     'agent-window-activity-icon',
@@ -1513,13 +1557,17 @@ function agentWindowStatusDotHtml(item, options = {}) {
     alwaysWorkingPulse ? 'heartbeat-pulse' : '',
     subwindowGlyphPulse ? 'agent-window-status-dot--subwindow-pulse' : '',
     aggregateToneClasses,
-    shape ? `agent-window-status-dot--${shape}` : '',
-    tone === 'unavailable' ? 'status-indicator--blocked' : '',
+    markClass,
+    pauseClass,
+    tone === 'unavailable' ? 'status-indicator--unavailable' : '',
     {pulse},
   );
   const label = String(options.label || '').trim();
   const accessibility = label ? ` role="img" aria-label="${esc(label)}"` : ' aria-hidden="true"';
-  return `<span class="agent-window-status-glyph"><span class="${esc(classes)}"${accessibility}>${esc(item.icon)}</span></span>`;
+  // Several agents sharing the shown mark get one mark plus a count, never repeated icons.
+  const count = Math.max(0, Number(item.aggregateCount) || 0);
+  const countHtml = count > 1 ? `<span class="agent-window-status-count">${esc(String(count))}</span>` : '';
+  return `<span class="agent-window-status-glyph"><span class="${esc(classes)}"${accessibility}>${esc(item.icon)}</span></span>${countHtml}`;
 }
 
 function agentWindowActivityStyleAttribute(tone, item = {}, options = {}) {
@@ -1562,7 +1610,8 @@ function agentWindowActivityIconHtml(agentKey, state, idleSeconds, options = {})
   const statusOnly = options.statusOnly === true || options.hideAgentIcon === true;
   // Acknowledgement clears the transient state glyph, never the stable Claude/Codex identity on a
   // sub-window. Parent Tab circles are status-only, so they still disappear entirely.
-  if (acknowledged && statusOnly) return '';
+  const seenPause = agentWindowSeenPauseItem(item);
+  if (acknowledged && statusOnly && !seenPause) return '';
   const subwindowGlyphPulse = options.subwindowGlyphPulse === true || (options.subwindowGlyphPulse !== false && statusOnly !== true);
   const animate = options.animate !== false;
   // A working marker is a live liveness signal on every surface, not only on the
@@ -1577,7 +1626,7 @@ function agentWindowActivityIconHtml(agentKey, state, idleSeconds, options = {})
     `agent-window-agent-icon--${stateKey}`,
     item?.state === 'active' ? 'heartbeat-pulse' : '',
   ].filter(Boolean).join(' ');
-  const markerHtml = acknowledged ? '' : agentWindowStatusDotHtml(item, {
+  const markerHtml = (acknowledged && !seenPause) || options.hideStatusMarker === true ? '' : agentWindowStatusDotHtml(item, {
     animate: options.animate !== false,
     subwindowGlyphPulse,
     alwaysPulseWorking,

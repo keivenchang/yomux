@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from tools import yostats_capture_common
-from yomux_lib.infra import listener_census
+from tools.infra import listener_census
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +82,7 @@ def test_active_browser_window_import_is_read_only_and_cli_resolves_before_produ
     source = TOOL_PATH.read_text(encoding="utf-8")
     guarded_resolution = 'if __name__ == "__main__":\n    apply_early_instance_environment(sys.argv[1:])'
     assert source.index(guarded_resolution) < source.index(
-        "from yomux_lib.auth import AUTH_CONFIG_PATH"
+        "from tools.auth import AUTH_CONFIG_PATH"
     )
 
     environment = dict(os.environ)

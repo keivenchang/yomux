@@ -134,7 +134,7 @@ func TestClassifyPromptAllowsStructuredCodexReasonBeforeCommand(t *testing.T) {
 func TestClassifyPromptJoinsCodexCommandRows(t *testing.T) {
 	header := "Would you like to run the following command?\n\nEnvironment: local\n\nReason: Inspect the monitor process.\n\n$ "
 	menu := "\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\nPress enter to confirm or esc to cancel"
-	rows := "python3 ~/scripts/inspect_process.py\n3178740 --expect-cwd\n/home/keivenc/dev/parser-toolkits --expect-argv /tmp/monitor.py"
+	rows := "python3 ~/scripts/inspect_process.py\n3178740 --expect-cwd\n/home/tester/dev/parser-toolkits --expect-argv /tmp/monitor.py"
 	command := strings.ReplaceAll(rows, "\n", " ")
 	wrapped := ClassifyPrompt(header+rows+menu, "")
 	oneLine := ClassifyPrompt(header+command+menu, "")

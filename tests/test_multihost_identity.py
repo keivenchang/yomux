@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
-from yomux_lib.server_lease import acquire_server_port_lease
-from yomux_lib.infra.host_identity import HostIdentity
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
+from tools.infra.server_lease import acquire_server_port_lease
+from tools.infra.host_identity import HostIdentity
 
 
 def _identity(name: str) -> HostIdentity:

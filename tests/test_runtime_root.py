@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib.infra.filesystem_preflight import FilesystemClassification
-from yomux_lib.infra.filesystem_preflight import FilesystemPreflightError
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra import common
+from tools.infra.filesystem_preflight import FilesystemClassification
+from tools.infra.filesystem_preflight import FilesystemPreflightError
+from tools.infra.host_identity import HostIdentity
+from tools.infra import common
 from tests.gate_harness import UNIX_SOCKET_PATH_LIMIT_BYTES
 
 

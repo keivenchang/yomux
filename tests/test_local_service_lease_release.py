@@ -7,12 +7,12 @@ import time
 
 from tests.helpers.external_lease_client import assert_daemon_refuses_a_self_lease
 from tests.helpers.external_lease_client import external_lease_client
-from yomux_lib.local_services import client as local_service_client
-from yomux_lib.local_services import registry as local_service_registry
-from yomux_lib.local_services import rpc
-from yomux_lib.local_services.rpc import LocalRpcError
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
+from tools.local_services import client as local_service_client
+from tools.local_services import registry as local_service_registry
+from tools.local_services import rpc
+from tools.local_services.rpc import LocalRpcError
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
 
 
 def test_registry_lease_release_timeout_retries_the_typed_transport_failure(tmp_path, monkeypatch):

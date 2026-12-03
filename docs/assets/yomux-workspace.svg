@@ -1,36 +1,74 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="595" viewBox="0 0 1120 595" role="img" aria-labelledby="title desc">
   <title id="title">A YOmux workspace in dark mode</title>
-  <desc id="desc">Codex starts a test run beside Claude and keeps running as the pointer opens TODO.md, Split view, Differ, and YO!Stats. The yellow completion notice returns to Codex’s finished test output and idle prompt before the next run starts.</desc>
+  <desc id="desc">YOmux starts on YO!Stats with no agents. The pointer clicks New Chat at the top of Tabber and picks new Claude, which adds a Claude/tmux tab; a prompt typed in its bottom input box asks Claude to plan the spring menu, and Claude starts working with a spinning blue ring. Then the pointer opens MENU.md in ViewEdit and types a task, turns on TextEdit so the checklist glides to the right beside its Markdown source, checks the task so the x flies into the source, opens the file from Finder in Differ, and returns to YO!Stats. A yellow notice says Claude/tmux is done; the pointer hovers over it, clicks it to see Claude's finished plan, asks Claude to research the prices and add them to MENU.md, and after Claude adds them closes the Claude tab, which returns to YO!Stats.</desc>
   <style>
-    svg { --cycle: 25s; }
-    .screen, .codex-done, .codex-finished, .codex-settled { visibility: hidden; }
+    svg { --cycle: 38.6s; }
+    .screen { visibility: hidden; }
     .initial { visibility: visible; }
-    .task-checked, .visual-task-checked, .demo-pointer, .click-ring, .typing-caret, .codex-output { opacity: 0; }
-    .typing-demo { --typed-width: 154px; }
+    .x-fly, .row-flash, .task-checked, .visual-task-checked, .demo-pointer, .click-ring, .typing-caret { opacity: 0; }
+    .typing-demo { --typed-width: 141.47px; }
     .typed-text { clip-path: inset(-3px calc(100% - var(--typed-width)) -3px 0); }
     .typing-caret { transform: translateX(calc(var(--typed-width) + 2px)); }
+    .newchat-menu, .claude-pick, .claude-sent, .claude-step1, .claude-step2, .claude-done, .claude-draft, .claude-born,
+    .ctick, .cspin, .claude-run-o, .here-o, .ag-idle, .ag-run, .draft2, .sent2, .r1, .r2, .done2 { opacity: 0; }
     @media (prefers-reduced-motion: no-preference) {
       .screen { animation: var(--frame) var(--cycle) step-end infinite; }
       .task-unchecked { animation: uncheck-task var(--cycle) step-end infinite; }
       .task-checked { animation: check-task var(--cycle) step-end infinite; }
       .visual-task-checked { animation: check-visual-task var(--cycle) step-end infinite; }
+      .x-fly { animation: x-fly var(--cycle) linear infinite; }
+      .row-flash { animation: row-flash var(--cycle) step-end infinite; }
       .demo-pointer { animation: move-pointer var(--cycle) ease-in-out infinite; }
       .click-ring { animation: show-click var(--cycle) ease-out var(--click-at) infinite; }
-      .codex-running { animation: codex-running var(--cycle) step-end infinite, pulse-play 1s ease-in-out infinite; }
-      .codex-done { animation: codex-done var(--cycle) step-end infinite, pulse-pause var(--cycle) ease-in-out infinite; }
-      .codex-finished, .codex-settled { animation: var(--frame) var(--cycle) step-end infinite; }
-      .codex-output { animation: show-output var(--cycle) step-end var(--output-at) infinite; }
-      .claude-timer { animation: tick-timer var(--cycle) steps(6, end) infinite; }
-      .codex-query { animation: type-codex-query var(--cycle) steps(32, end) infinite; }
-      .codex-command { animation: submit-codex-query var(--cycle) step-end infinite; }
-      .codex-draft { animation: show-codex-draft var(--cycle) step-end infinite; }
       .stats-samples { animation: reveal-samples var(--cycle) step-end infinite; }
       .typing-demo { animation: type-task var(--cycle) step-end infinite; }
       .typing-caret { animation: show-caret var(--cycle) step-end infinite; }
+      .claude-born { animation: claude-born var(--cycle) step-end infinite; }
+      .tabs-shift { animation: tabs-shift var(--cycle) ease-out infinite; }
+      .rows-shift { animation: rows-shift var(--cycle) ease-out infinite; }
+      .newchat-menu { animation: newchat-menu var(--cycle) step-end infinite; }
+      .claude-pick { animation: claude-pick var(--cycle) step-end infinite; }
+      .claude-idle-o { animation: claude-idle-o var(--cycle) step-end infinite; }
+      .claude-run-o { animation: claude-run-o var(--cycle) step-end infinite; }
+      .away-o { animation: away-o var(--cycle) step-end infinite; }
+      .here-o { animation: here-o var(--cycle) step-end infinite; }
+      .pulse { animation: pulse 1s ease-in-out infinite; }
+      .st-spin { animation: st-spin 0.9s linear infinite; }
+      .claude-typed { animation: claude-type var(--cycle) steps(31, end) infinite; }
+      .claude-caret { animation: claude-caret var(--cycle) steps(31, end) infinite; }
+      .claude-draft { animation: claude-draft var(--cycle) step-end infinite; }
+      .claude-sent { animation: claude-sent var(--cycle) step-end infinite; }
+      .claude-step1 { animation: claude-step1 var(--cycle) step-end infinite; }
+      .claude-step2 { animation: claude-step2 var(--cycle) step-end infinite; }
+      .claude-done { animation: claude-done var(--cycle) step-end infinite; }
+      .cl-scroll { animation: cl-scroll var(--cycle) step-end infinite; }
+      .round1 { animation: round1 var(--cycle) step-end infinite; }
+      .cl-scroll2 { animation: cl-scroll2 var(--cycle) step-end infinite; }
+      .draft2 { animation: draft2 var(--cycle) step-end infinite; }
+      .type2 { animation: type2 var(--cycle) steps(47, end) infinite; }
+      .caret2 { animation: caret2 var(--cycle) steps(47, end) infinite; }
+      .sent2 { animation: sent2 var(--cycle) step-end infinite; }
+      .r1 { animation: r1 var(--cycle) step-end infinite; }
+      .r2 { animation: r2 var(--cycle) step-end infinite; }
+      .done2 { animation: done2 var(--cycle) step-end infinite; }
+      .cspin { animation: cspin 1.2s step-end infinite; }
+      .ctick0 { animation: ctick0 var(--cycle) step-end infinite; }
+      .ctick1 { animation: ctick1 var(--cycle) step-end infinite; }
+      .ctick2 { animation: ctick2 var(--cycle) step-end infinite; }
+      .ctick3 { animation: ctick3 var(--cycle) step-end infinite; }
+      .ag-idle { animation: ag-idle var(--cycle) step-end infinite; }
+      .ag-run { animation: ag-run var(--cycle) step-end infinite; }
+      .slide-checklist { animation: slide-checklist var(--cycle) ease-in-out infinite; }
+      .slide-after { animation: slide-after var(--cycle) ease-in-out infinite; }
+      .split-src { animation: split-src var(--cycle) ease-in-out infinite; }
     }
-    .codex-finished { --frame: codex-finished; }
-    .codex-settled { --frame: codex-settled; }
-    .stack { --frame: stack; }
+    /* Reduced motion: one still frame of the finished state on YO!Stats. */
+    @media (prefers-reduced-motion: reduce) {
+      .claude-born, .claude-sent, .claude-step1, .claude-done, .ag-idle { opacity: 1; }
+      .todo { visibility: visible; }
+      .rows-shift, .tabs-shift { transform: none; }
+    }
+    .claude-scr { --frame: claude-scr; }
     .todo { --frame: todo; }
     .split { --frame: split; }
     .document { --frame: document; }
@@ -39,168 +77,150 @@
     .differ-files { --frame: differ-files; }
     .stats { --frame: stats; }
     .tabber { --frame: tabber; }
-    .full-workspace { --frame: full-workspace; }
     .return-notice { --frame: return-notice; }
-
-    /* Claude and Codex 0–7s, ViewEdit 7–10s, Split 10–17s, Differ 17–20s, YO!Stats 20–25s. */
-    @keyframes stack {
-      0% { visibility: visible; }
-      28%, 100% { visibility: hidden; }
-    }
-    @keyframes todo {
-      0%, 40%, 100% { visibility: hidden; }
-      28% { visibility: visible; }
-    }
-    @keyframes split {
-      0%, 68%, 100% { visibility: hidden; }
-      40% { visibility: visible; }
-    }
-    @keyframes document {
-      0%, 68%, 100% { visibility: hidden; }
-      28% { visibility: visible; }
-    }
-    @keyframes finder-demo {
-      0%, 68%, 100% { visibility: hidden; }
-      62.4% { visibility: visible; }
-    }
-    @keyframes differ {
-      0%, 80%, 100% { visibility: hidden; }
-      68% { visibility: visible; }
-    }
-    @keyframes differ-files {
-      0%, 74.4%, 100% { visibility: hidden; }
-      68% { visibility: visible; }
-    }
-    @keyframes stats {
-      0% { visibility: hidden; }
-      80%, 100% { visibility: visible; }
-    }
-    @keyframes tabber {
-      0%, 74.4%, 100% { visibility: visible; opacity: 1; }
-      /* Animated status icons have their own visibility. Hide the whole pane while it is inactive. */
-      62.4% { visibility: hidden; opacity: 0; }
-    }
-    @keyframes full-workspace {
-      0% { visibility: hidden; }
-      28%, 100% { visibility: visible; }
-    }
-    @keyframes codex-running {
-      0%, 92%, 100% { visibility: hidden; }
-      14% { visibility: visible; }
-    }
-    @keyframes type-codex-query {
-      0%, 5.68% { clip-path: inset(-3px 100% -3px 0); }
-      13.68%, 100% { clip-path: inset(-3px 0 -3px 0); }
-    }
-    @keyframes submit-codex-query {
-      0% { opacity: 0; }
-      14%, 100% { opacity: 1; }
-    }
-    @keyframes show-codex-draft {
-      0%, 14%, 100% { opacity: 0; }
-      5% { opacity: 1; }
-    }
-    @keyframes return-notice {
-      0% { visibility: hidden; }
-      92%, 100% { visibility: visible; }
-    }
-    @keyframes show-output {
-      0% { opacity: 1; }
-      34.8%, 100% { opacity: 0; }
-    }
-    @keyframes tick-timer {
-      0% { transform: translateY(0); }
-      24%, 100% { transform: translateY(-120px); }
-    }
-    @keyframes codex-done {
-      0%, 92%, 100% { visibility: visible; }
-      14% { visibility: hidden; }
-    }
-    @keyframes codex-finished {
-      0% { visibility: visible; }
-      14%, 100% { visibility: hidden; }
-    }
-    @keyframes codex-settled {
-      0% { visibility: visible; }
-      5%, 100% { visibility: hidden; }
-    }
-    @keyframes pulse-play {
-      0%, 100% { opacity: 1; }
-      50% { opacity: .25; }
-    }
-    @keyframes pulse-pause {
-      0%, 92%, 96%, 100% { opacity: 1; }
-      94%, 98% { opacity: .25; }
-    }
-    @keyframes reveal-samples {
-      0% { width: 0; }
-      80% { width: 252px; }
-      84% { width: 270px; }
-      88% { width: 288px; }
-      92% { width: 306px; }
-      96%, 100% { width: 324px; }
-    }
-    @keyframes uncheck-task {
-      0%, 68%, 100% { opacity: 1; }
-      56.8% { opacity: 0; }
-    }
-    @keyframes check-task {
-      0%, 68%, 100% { opacity: 0; }
-      56.8% { opacity: 1; }
-    }
-    @keyframes check-visual-task {
-      0%, 68%, 100% { opacity: 0; }
-      52.8% { opacity: 1; }
-    }
-    @keyframes type-task {
-      0% { --typed-width: 106.625px; }
-      30.08% { --typed-width: 112.53125px; }
-      30.8% { --typed-width: 121.59375px; }
-      31.52% { --typed-width: 125.46875px; }
-      32.24% { --typed-width: 129.34375px; }
-      32.96% { --typed-width: 138.40625px; }
-      33.68% { --typed-width: 147.6875px; }
-      34.4%, 100% { --typed-width: 154px; }
-    }
-    @keyframes show-caret {
-      0%, 36.4%, 100% { opacity: 0; }
-      29.36% { opacity: 1; }
-    }
+    /* On YO!Stats with no agents; New Chat at 1.5s, new Claude at 2.4s; prompt typed 3.0-5.0s, sent 5.2s;
+       MENU.md 10.5s (TextEdit beside ViewEdit 13.5s), Finder 19.1s, Differ 20.5s, YO!Stats 23.5s;
+       Claude done 26.2s, notice clicked 28.1s; second prompt typed 28.85-30.6s, sent 30.8s, prices added 34.4s; Claude tab closed 35.4s, back to the first frame. */
+        @keyframes type-task { 0% { --typed-width: 92.23px; } 28.96% { --typed-width: 108.13px; } 29.46% { --typed-width: 118.41px; } 29.92% { --typed-width: 126.58px; } 30.39% { --typed-width: 137.08px; } 30.88% { --typed-width: 141.47px; } 31.35%, 100% { --typed-width: 141.47px; } }
+    @keyframes show-caret { 0%, 32.64%, 100% { opacity: 0; } 28.08% { opacity: 1; } }
+    @keyframes slide-checklist { 0%, 34.97% { transform: translate(-346px, -14px); } 37.04%, 100% { transform: translate(0, 0); } }
+    @keyframes slide-after { 0%, 34.97% { transform: translate(-346px, 10px); } 37.04%, 100% { transform: translate(0, 0); } }
+    @keyframes split-src { 0%, 36.00% { opacity: 0; } 37.31%, 100% { opacity: 1; } }
+    @keyframes uncheck-task { 0%, 53.11%, 100% { opacity: 1; } 44.04% { opacity: 0; } }
+    @keyframes check-task { 0%, 53.11%, 100% { opacity: 0; } 44.04% { opacity: 1; } }
+    @keyframes x-fly { 0%, 43.26% { opacity: 0; transform: translate(0, 0); } 43.27% { opacity: 1; transform: translate(0, 0); animation-timing-function: ease-in-out; } 45.21% { opacity: 1; transform: translate(-332.5px, 1px); } 45.47%, 100% { opacity: 0; transform: translate(-332.5px, 1px); } }
+    @keyframes row-flash { 0%, 43.26% { opacity: 0; } 43.27% { opacity: 0; animation-timing-function: linear; } 45.21% { opacity: 1; animation-timing-function: linear; } 47.00%, 100% { opacity: 0; } }
+    @keyframes check-visual-task { 0%, 53.11%, 100% { opacity: 0; } 43.27% { opacity: 1; } }
+    @keyframes todo { 0%, 34.97%, 100% { visibility: hidden; } 27.20% { visibility: visible; } }
+    @keyframes split { 0%, 53.11%, 100% { visibility: hidden; } 34.97% { visibility: visible; } }
+    @keyframes finder-demo { 0%, 53.11%, 100% { visibility: hidden; } 49.48% { visibility: visible; } }
+    @keyframes differ { 0%, 60.88%, 100% { visibility: hidden; } 53.11% { visibility: visible; } }
+    @keyframes differ-files { 0%, 57.25%, 100% { visibility: hidden; } 53.11% { visibility: visible; } }
+    @keyframes document { 0%, 27.20% { visibility: hidden; } 27.20% { visibility: visible; } 60.88%, 100% { visibility: hidden; } }
+    @keyframes tabber { 0% { visibility: visible; opacity: 1; } 49.48% { visibility: hidden; opacity: 0; } 57.25%, 100% { visibility: visible; opacity: 1; } }
+    @keyframes stats { 0% { visibility: visible; } 6.22% { visibility: hidden; } 60.88% { visibility: visible; } 72.80% { visibility: hidden; } 91.71%, 100% { visibility: visible; } }
+    @keyframes reveal-samples { 0% { width: 324px; } 60.88% { width: 252px; } 61.66% { width: 261px; } 62.44% { width: 270px; } 63.21% { width: 279px; } 63.99% { width: 288px; } 64.77% { width: 297px; } 65.54% { width: 306px; } 66.32% { width: 315px; } 67.10%, 100% { width: 324px; } }
+    @keyframes claude-scr { 0% { visibility: hidden; } 6.22% { visibility: visible; } 27.20% { visibility: hidden; } 72.80% { visibility: visible; } 91.71%, 100% { visibility: hidden; } }
+    @keyframes return-notice { 0% { visibility: hidden; } 67.88% { visibility: visible; } 72.80%, 100% { visibility: hidden; } }
+    @keyframes claude-born { 0% { opacity: 0; } 6.22% { opacity: 1; } 91.71%, 100% { opacity: 0; } }
+    @keyframes tabs-shift { 0%, 6.22% { transform: translateX(-195px); } 6.99%, 91.71% { transform: translateX(0); } 92.49%, 100% { transform: translateX(-195px); } }
+    @keyframes rows-shift { 0%, 6.22% { transform: translateY(-40px); } 6.99%, 91.71% { transform: translateY(0); } 92.49%, 100% { transform: translateY(-40px); } }
+    @keyframes newchat-menu { 0% { opacity: 0; } 3.89% { opacity: 1; } 6.22%, 100% { opacity: 0; } }
+    @keyframes claude-pick { 0% { opacity: 0; } 4.92% { opacity: 1; } 6.22%, 100% { opacity: 0; } }
+    /* Claude is idle until the prompt is sent and again once it is done; it runs in between. */
+    @keyframes claude-idle-o { 0% { opacity: 1; } 13.47% { opacity: 0; } 67.88% { opacity: 1; } 79.79% { opacity: 0; } 89.12%, 100% { opacity: 1; } }
+    @keyframes claude-run-o { 0% { opacity: 0; } 13.47% { opacity: 1; } 67.88% { opacity: 0; } 79.79% { opacity: 1; } 89.12%, 100% { opacity: 0; } }
+    /* Icons on the tab you are looking at stay still; they flash only when you are elsewhere. */
+    @keyframes away-o { 0% { opacity: 1; } 6.22% { opacity: 0; } 27.20% { opacity: 1; } 72.80% { opacity: 0; } 91.71%, 100% { opacity: 1; } }
+    @keyframes here-o { 0% { opacity: 0; } 6.22% { opacity: 1; } 27.20% { opacity: 0; } 72.80% { opacity: 1; } 91.71%, 100% { opacity: 0; } }
+    @keyframes claude-type { 0%, 7.77% { clip-path: inset(-3px 100% -3px 0); } 12.95%, 100% { clip-path: inset(-3px 0 -3px 0); } }
+    @keyframes claude-caret { 0%, 7.77% { transform: translateX(0); } 12.95%, 100% { transform: translateX(319.3px); } }
+    @keyframes claude-draft { 0% { opacity: 1; } 13.47%, 100% { opacity: 0; } }
+    @keyframes claude-sent { 0% { opacity: 0; } 13.47%, 100% { opacity: 1; } }
+    @keyframes claude-step1 { 0% { opacity: 0; } 15.54%, 100% { opacity: 1; } }
+    @keyframes claude-step2 { 0% { opacity: 0; } 17.62% { opacity: 1; } 67.88%, 100% { opacity: 0; } }
+    @keyframes claude-done { 0% { opacity: 0; } 67.88%, 100% { opacity: 1; } }
+    /* Second prompt: the first exchange scrolls up, and the new one fills in above the prompt. */
+    @keyframes round1 { 0% { transform: translateY(0); } 79.79%, 100% { transform: translateY(-120px); } }
+    @keyframes cl-scroll2 { 0% { transform: translateY(60px); } 81.35% { transform: translateY(30px); } 83.42%, 100% { transform: translateY(0); } }
+    @keyframes draft2 { 0% { opacity: 0; } 72.80% { opacity: 1; } 79.79%, 100% { opacity: 0; } }
+    @keyframes type2 { 0%, 74.74% { clip-path: inset(-3px 100% -3px 0); } 79.27%, 100% { clip-path: inset(-3px 0 -3px 0); } }
+    @keyframes caret2 { 0%, 74.74% { transform: translateX(0); } 79.27%, 100% { transform: translateX(483px); } }
+    @keyframes sent2 { 0% { opacity: 0; } 79.79%, 100% { opacity: 1; } }
+    @keyframes r1 { 0% { opacity: 0; } 81.35%, 100% { opacity: 1; } }
+    @keyframes r2 { 0% { opacity: 0; } 83.42% { opacity: 1; } 89.12%, 100% { opacity: 0; } }
+    @keyframes done2 { 0% { opacity: 0; } 89.12%, 100% { opacity: 1; } }
+    @keyframes cl-scroll { 0% { transform: translateY(60px); } 15.54% { transform: translateY(30px); } 17.62%, 100% { transform: translateY(0); } }
+    /* Activity strip: hidden with no agents, then Claude idle, working, idle again, then closed. */
+    @keyframes ag-idle { 0% { opacity: 0; } 6.22% { opacity: 1; } 13.47% { opacity: 0; } 67.88% { opacity: 1; } 79.79% { opacity: 0; } 89.12% { opacity: 1; } 91.71%, 100% { opacity: 0; } }
+    @keyframes ag-run { 0% { opacity: 0; } 13.47% { opacity: 1; } 67.88% { opacity: 0; } 79.79% { opacity: 1; } 89.12%, 100% { opacity: 0; } }
+    /* MENU.md is the first and last frame: ViewEdit only, Strawberry mochi unchecked. */
+    @keyframes document { 0% { visibility: visible; } 6.22% { visibility: hidden; } 27.20% { visibility: visible; } 60.88% { visibility: hidden; } 91.71%, 100% { visibility: visible; } }
+    @keyframes todo { 0% { visibility: visible; } 6.22% { visibility: hidden; } 27.20% { visibility: visible; } 34.97% { visibility: hidden; } 98.70%, 100% { visibility: visible; } }
+    @keyframes split { 0% { visibility: hidden; } 34.97% { visibility: visible; } 53.11% { visibility: hidden; } 91.71% { visibility: visible; } 98.70%, 100% { visibility: hidden; } }
+    @keyframes stats { 0% { visibility: hidden; } 60.88% { visibility: visible; } 72.80%, 100% { visibility: hidden; } }
+    @keyframes slide-checklist { 0%, 34.97% { transform: translate(-346px, -14px); } 37.05%, 96.63% { transform: translate(0, 0); } 98.70%, 100% { transform: translate(-346px, -14px); } }
+    @keyframes slide-after { 0%, 34.97% { transform: translate(-346px, 10px); } 37.05%, 96.63% { transform: translate(0, 0); } 98.70%, 100% { transform: translate(-346px, 10px); } }
+    @keyframes split-src { 0%, 36.01% { opacity: 0; } 37.31%, 96.63% { opacity: 1; } 97.93%, 100% { opacity: 0; } }
+    @keyframes check-task { 0%, 43.26% { opacity: 0; } 43.27% { opacity: 0; animation-timing-function: linear; } 45.21% { opacity: 1; } 94.30%, 100% { opacity: 0; } }
+    @keyframes uncheck-task { 0%, 43.26% { opacity: 1; } 43.27% { opacity: 1; animation-timing-function: linear; } 45.21% { opacity: 0; } 94.30%, 100% { opacity: 1; } }
+    @keyframes check-visual-task { 0% { opacity: 0; } 42.56% { opacity: 1; } 94.30%, 100% { opacity: 0; } }
+    @keyframes type-task { 0%, 100% { --typed-width: 141.47px; } }
+    @keyframes show-caret { 0%, 100% { opacity: 0; } }
+    @keyframes ctick0 { 0% { opacity: 0; } 17.62% { opacity: 1; } 20.21%, 100% { opacity: 0; } }
+    @keyframes ctick1 { 0% { opacity: 0; } 20.21% { opacity: 1; } 22.80%, 100% { opacity: 0; } }
+    @keyframes ctick2 { 0% { opacity: 0; } 22.80% { opacity: 1; } 25.39%, 100% { opacity: 0; } }
+    @keyframes ctick3 { 0% { opacity: 0; } 25.39% { opacity: 1; } 67.88%, 100% { opacity: 0; } }
     @keyframes move-pointer {
-      0%, 0.48% { opacity: 1; transform: translate(956px, 135px); }
-      1.84% { opacity: 0; transform: translate(978px, 159px); }
-      24.32% { opacity: 0; transform: translate(704px, 225px); }
-      25.08% { opacity: 1; transform: translate(676px, 191px); }
-      27.48%, 28.4% { opacity: 1; transform: translate(598px, 83px); }
-      29.36% { opacity: 1; transform: translate(524px, 417px); }
-      30.08% { opacity: 0; transform: translate(536px, 435px); }
-      35.8% { opacity: 0; transform: translate(632px, 379px); }
-      37% { opacity: 1; transform: translate(606px, 342px); }
-      39.4%, 40.32% { opacity: 1; transform: translate(566px, 125px); }
-      41.6% { opacity: 0; transform: translate(583px, 145px); }
-      43.2% { opacity: 0; transform: translate(1010px, 465px); }
-      45.2% { opacity: 1; transform: translate(974px, 453px); }
-      52%, 57% { opacity: 1; transform: translate(744px, 405px); }
-      62%, 62.8% { opacity: 1; transform: translate(54px, 83px); }
-      67.4%, 68.6% { opacity: 1; transform: translate(105px, 205px); }
-      70.4% { opacity: 0; transform: translate(129px, 222px); }
-      70.8% { opacity: 0; transform: translate(456px, 242px); }
-      72% { opacity: 1; transform: translate(394px, 207px); }
-      74.4%, 75.2% { opacity: 1; transform: translate(218px, 83px); }
-      79.4%, 80.72% { opacity: 1; transform: translate(105px, 247px); }
-      82.6% { opacity: 0; transform: translate(129px, 268px); }
-      96.48% { opacity: 0; transform: translate(759px, 252px); }
-      97.44% { opacity: 1; transform: translate(804px, 217px); }
-      99.56%, 100% { opacity: 1; transform: translate(956px, 135px); }
+      0% { opacity: 0; transform: translate(760px, 330px); }
+      1.55% { opacity: 0; transform: translate(300px, 300px); }
+      2.59% { opacity: 1; transform: translate(200px, 220px); }
+      3.63% { opacity: 1; transform: translate(92px, 121px); }
+      3.89% { opacity: 1; transform: translate(92px, 121px); }
+      5.18% { opacity: 1; transform: translate(100px, 159px); }
+      5.96% { opacity: 1; transform: translate(100px, 159px); }
+      6.74% { opacity: 1; transform: translate(420px, 400px); }
+      7.38% { opacity: 1; transform: translate(600px, 478px); }
+      7.64% { opacity: 1; transform: translate(600px, 478px); }
+      8.55% { opacity: 0; transform: translate(640px, 500px); }
+      24.87% { opacity: 0; transform: translate(704px, 225px); }
+      25.65% { opacity: 1; transform: translate(676px, 191px); }
+      26.86% { opacity: 1; transform: translate(598px, 83px); }
+      27.46% { opacity: 1; transform: translate(598px, 83px); }
+      28.08% { opacity: 1; transform: translate(524px, 417px); }
+      28.55% { opacity: 0; transform: translate(536px, 435px); }
+      32.25% { opacity: 0; transform: translate(632px, 379px); }
+      33.03% { opacity: 1; transform: translate(606px, 342px); }
+      34.59% { opacity: 1; transform: translate(496px, 125px); }
+      35.18% { opacity: 1; transform: translate(496px, 125px); }
+      36.00% { opacity: 0; transform: translate(513px, 145px); }
+      37.04% { opacity: 0; transform: translate(1010px, 465px); }
+      38.35% { opacity: 1; transform: translate(974px, 453px); }
+      42.75% { opacity: 1; transform: translate(744px, 405px); }
+      45.98% { opacity: 1; transform: translate(744px, 405px); }
+      49.22% { opacity: 1; transform: translate(54px, 83px); }
+      49.74% { opacity: 1; transform: translate(54px, 83px); }
+      52.72% { opacity: 1; transform: translate(105px, 205px); }
+      53.50% { opacity: 1; transform: translate(105px, 205px); }
+      54.66% { opacity: 0; transform: translate(129px, 222px); }
+      54.92% { opacity: 0; transform: translate(456px, 242px); }
+      55.70% { opacity: 1; transform: translate(394px, 207px); }
+      57.25% { opacity: 1; transform: translate(218px, 83px); }
+      57.77% { opacity: 1; transform: translate(218px, 83px); }
+      60.49% { opacity: 1; transform: translate(105px, 244px); }
+      61.35% { opacity: 1; transform: translate(105px, 244px); }
+      62.57% { opacity: 0; transform: translate(129px, 304px); }
+      68.13% { opacity: 0; transform: translate(760px, 250px); }
+      68.91% { opacity: 1; transform: translate(820px, 200px); }
+      69.95% { opacity: 1; transform: translate(884px, 138px); }
+      70.98% { opacity: 1; transform: translate(948px, 132px); }
+      71.76% { opacity: 1; transform: translate(1004px, 154px); }
+      72.54% { opacity: 1; transform: translate(930px, 158px); }
+      72.54% { opacity: 1; transform: translate(956px, 135px); }
+      72.80% { opacity: 1; transform: translate(956px, 135px); }
+      73.58% { opacity: 1; transform: translate(820px, 360px); }
+      74.35% { opacity: 1; transform: translate(640px, 478px); }
+      74.74% { opacity: 1; transform: translate(640px, 478px); }
+      75.65% { opacity: 0; transform: translate(680px, 500px); }
+      89.38% { opacity: 0; transform: translate(640px, 300px); }
+      89.90% { opacity: 1; transform: translate(640px, 300px); }
+      91.19% { opacity: 1; transform: translate(486px, 82px); }
+      91.97% { opacity: 1; transform: translate(486px, 82px); }
+      93.91% { opacity: 1; transform: translate(744px, 405px); }
+      94.56% { opacity: 1; transform: translate(744px, 405px); }
+      96.37% { opacity: 1; transform: translate(496px, 125px); }
+      96.89% { opacity: 1; transform: translate(496px, 125px); }
+      98.19% { opacity: 0; transform: translate(520px, 150px); }
+      100% { opacity: 0; transform: translate(760px, 330px); }
     }
-    @keyframes show-click {
-      0% { opacity: .95; }
-      1.68%, 100% { opacity: 0; }
-    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+    .st-spin { transform-box: fill-box; transform-origin: center; }
+    @keyframes st-spin { to { transform: rotate(360deg); } }
+    @keyframes cspin { 0% { opacity: 1; } 10%, 100% { opacity: 0; } }
+    @keyframes show-click { 0% { opacity: .95; } 1.09%, 100% { opacity: 0; } }
     .tab { fill: #293c26; stroke: #628043; }
     .tab-active { fill: #a8e312; }
     .tab-name { font-size: 15px; font-weight: 650; }
-    .codex-draft { opacity: 0; }
     .active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
     .pane-separator { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
     .pane-separator-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
@@ -210,22 +230,21 @@
       <stop stop-color="#1d2430"/>
       <stop offset="1" stop-color="#141a23"/>
     </linearGradient>
-    <path id="play" d="M0 0v12l10-6z" fill="#a6e64c"/>
-    <path id="pause" d="M0 0h3v12H0zm6 0h3v12H6z" fill="#f6c65b"/>
-    <rect id="stop" width="10" height="10" rx="1.5" fill="#f66d71"/>
+    <!-- Agent status marks: working is a blue ring with a rotating arc, done is a solid green dot, ASK is an amber dot with pause bars. -->
+    <g id="st-working"><g class="st-spin"><circle cx="5" cy="6" r="4" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M2.17 8.83A4 4 0 0 1 7.83 3.17" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g>
+    <circle id="st-done" cx="4.5" cy="6" r="4.5" fill="#52d273"/>
+    <g id="st-ask"><circle cx="4.5" cy="6" r="4.5" fill="#fbbf24"/><path d="M2.93 3.66h1.53v4.68H2.93zm2.11 0h1.53v4.68H5.04z" fill="#111820"/></g>
     <path id="tab-shape" d="M0 34V10A10 10 0 0 1 10 0h162a10 10 0 0 1 10 10v24z"/>
     <path id="tab-controls" d="M0 0h9m12-4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     <path id="sidebar-tab" d="M0 31V9a9 9 0 0 1 9-9h58a9 9 0 0 1 9 9v22z" stroke="#628043"/>
     <path id="sidebar-tab-minus" d="M0 0h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     <text id="claude-label" class="tab-name">Claude/tmux</text>
-    <text id="codex-label" class="tab-name">Codex/tmux</text>
-    <text id="markdown-label" class="tab-name">TODO.md</text>
+    <text id="markdown-label" class="tab-name">MENU.md</text>
     <text id="stats-label" class="tab-name">YO!Stats</text>
-    <text id="codex-question">Can you plz run the tests again?</text>
-    <g id="codex-notice">
+    <g id="claude-notice">
       <rect width="224" height="60" rx="11" fill="#f6d572" stroke="#bc9a41"/>
-      <text x="14" y="24" fill="#382b12" font-size="14" font-weight="700">Working AI finished</text>
-      <text x="14" y="44" fill="#382b12" font-size="13">Codex finished the tests.</text>
+      <text x="14" y="24" fill="#382b12" font-size="14" font-weight="700">Claude/tmux is done</text>
+      <text x="14" y="44" fill="#382b12" font-size="13">The spring menu plan is ready.</text>
       <path d="m204 14 8 8m0-8-8 8" stroke="#624c25" stroke-width="1.5" stroke-linecap="round"/>
     </g>
     <clipPath id="stats-window">
@@ -245,16 +264,16 @@
       <path d="m4 7 2.5 2.5 4.5-5" fill="none" stroke="#b6e68a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g id="checklist">
-      <text fill="#d6ecaa" y="24" font-size="30" font-weight="750">Release checklist</text>
+      <text fill="#d6ecaa" y="24" font-size="33" font-weight="750">Spring menu</text>
       <path d="M0 38h328" stroke="#354150"/>
-      <text y="67" fill="#9eb3cd" font-size="17" font-weight="650">Before shipping</text>
+      <text y="67" fill="#9eb3cd" font-size="19" font-weight="650">Drinks</text>
       <use href="#checked" y="80"/>
       <use href="#checked" y="107"/>
       <use href="#checkbox" y="134"/>
-      <g fill="#dce5f2" font-size="15">
-        <text x="26" y="93">Review the timeout change</text>
-        <text x="26" y="120">Run the regression tests</text>
-        <text x="26" y="147">Share the release notes</text>
+      <g fill="#dce5f2" font-size="17">
+        <text x="26" y="93">Matcha latte</text>
+        <text x="26" y="120">Iced coffee</text>
+        <text x="26" y="147">Boba milk tea</text>
       </g>
     </g>
   </defs>
@@ -273,49 +292,41 @@
       <text x="495" y="38">Help</text>
     </g>
     <path d="M156 27v9l6-4.5zM232 27v9l6-4.5zM314 27v9l6-4.5zM402 27v9l6-4.5zM482 27v9l6-4.5z" fill="#8e9bae"/>
-    <rect x="974" y="17" width="126" height="29" rx="8" fill="#202937" stroke="#354150"/>
-    <text x="988" y="37" font-size="13" fill="#c6cfdd">Agents</text>
-    <use href="#play" x="1038" y="26" aria-label="Running"/>
-    <text x="1052" y="37" font-size="13" fill="#c6cfdd">1</text>
-    <use class="codex-running" href="#play" x="1070" y="26"/>
-    <use class="codex-done" href="#pause" x="1070" y="26" aria-label="Done"/>
-    <text x="1084" y="37" font-size="13" fill="#c6cfdd">1</text>
+    <!-- Activity strip, as in the app: working, ASK, and done counts with their marks, then the idle count. Hidden with no agents. -->
+    <g class="ag-idle"><rect x="938" y="17" width="162" height="29" rx="8" fill="#202937" stroke="#354150"/><text x="950" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0</text><use href="#st-working" x="960" y="25"/><text x="975" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="986" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0</text><use href="#st-ask" x="996" y="25"/><text x="1011" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="1022" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0</text><use href="#st-done" x="1032" y="25"/><text x="1047" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="1058" y="36" font-size="12" font-weight="600" fill="#c6cfdd">1 idle</text></g>
+    <g class="ag-run"><rect x="938" y="17" width="162" height="29" rx="8" fill="#202937" stroke="#354150"/><text x="950" y="36" font-size="12" font-weight="600" fill="#c6cfdd">1</text><use href="#st-working" x="960" y="25"/><text x="975" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="986" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0</text><use href="#st-ask" x="996" y="25"/><text x="1011" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="1022" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0</text><use href="#st-done" x="1032" y="25"/><text x="1047" y="36" fill="#c6cfdd" opacity=".5" font-size="12">·</text><text x="1058" y="36" font-size="12" font-weight="600" fill="#c6cfdd">0 idle</text></g>
 
-    <!-- Workspace tabs begin beside the sidebar header. -->
+    <!-- Workspace tabs begin beside the sidebar header; Claude/tmux slides in at the left when it is created. -->
     <g transform="translate(332 65)" fill="#edf1f7" color="#a9b8a4">
-      <use href="#tab-shape" class="tab"/>
-      <use href="#tab-shape" class="tab" x="195"/>
-      <use href="#tab-shape" class="tab" x="390"/>
-      <use href="#tab-shape" class="tab" x="585"/>
-      <use href="#tab-shape" class="tab-active screen initial stack"/>
-      <use href="#tab-shape" class="tab-active screen initial stack" x="390"/>
-      <use href="#tab-shape" class="tab-active screen document" x="195"/>
-      <use href="#tab-shape" class="tab-active screen differ" x="195"/>
-      <use href="#tab-shape" class="tab-active screen stats" x="585"/>
-      <use href="#claude-label" x="31" y="22"/>
-      <use href="#markdown-label" x="210" y="22"/>
-      <use href="#codex-label" x="421" y="22"/>
-      <use href="#stats-label" x="600" y="22"/>
-      <g fill="#182012">
-        <use href="#claude-label" class="screen initial stack" x="31" y="22"/>
-        <use href="#markdown-label" class="screen document" x="210" y="22"/>
-        <use href="#markdown-label" class="screen differ" x="210" y="22"/>
-        <use href="#codex-label" class="screen initial stack" x="421" y="22"/>
-        <use href="#stats-label" class="screen stats" x="600" y="22"/>
+      <g class="claude-born">
+        <use href="#tab-shape" class="tab" x="0"/>
+        <use href="#tab-shape" class="tab-active screen claude-scr" x="0"/>
+        <use href="#claude-label" x="31" y="22"/>
+        <use href="#claude-label" class="screen claude-scr" x="31" y="22" fill="#182012"/>
+        <g class="claude-idle-o"><g class="away-o"><use class="pulse" href="#st-done" x="13" y="11"/></g><g class="here-o"><use href="#st-done" x="13" y="11"/></g></g><g class="claude-run-o"><g class="away-o"><use href="#st-working" x="13" y="11" aria-label="Working"/></g><g class="here-o"><use href="#st-working" x="13" y="11" aria-label="Working"/></g></g>
+        <use href="#tab-controls" x="138" y="17"/>
       </g>
-      <use href="#play" x="13" y="11"/>
-      <use class="codex-running" href="#play" x="405" y="11"/>
-      <use class="codex-done" href="#pause" x="405" y="11"/>
-      <use href="#tab-controls" x="138" y="17"/>
-      <use href="#tab-controls" x="333" y="17"/>
-      <use href="#tab-controls" x="528" y="17"/>
-      <use href="#tab-controls" x="723" y="17"/>
+      <g class="tabs-shift">
+        <use href="#tab-shape" class="tab" x="195"/>
+        <use href="#tab-shape" class="tab" x="390"/>
+        <use href="#tab-shape" class="tab-active screen initial document" x="195"/>
+        <use href="#tab-shape" class="tab-active screen differ" x="195"/>
+        <use href="#tab-shape" class="tab-active screen stats" x="390"/>
+        <use href="#markdown-label" x="210" y="22"/>
+        <use href="#stats-label" x="405" y="22"/>
+        <g fill="#182012">
+          <use href="#markdown-label" class="screen initial document" x="210" y="22"/>
+          <use href="#markdown-label" class="screen differ" x="210" y="22"/>
+          <use href="#stats-label" class="screen stats" x="405" y="22"/>
+        </g>
+        <use href="#tab-controls" x="333" y="17"/>
+        <use href="#tab-controls" x="528" y="17"/>
+      </g>
     </g>
 
     <!-- Finder, Differ, and Tabber stay to the left of the workspace tabs. -->
     <rect x="20" y="61" width="300" height="514" rx="10" fill="#1b222d" stroke="#354150"/>
     <path class="pane-separator" d="M326 62v512"/>
-    <path class="pane-separator-grip" d="M326 302v32"/>
     <path d="M20 99h300" stroke="#354150"/>
     <g fill="#293c26">
       <use href="#sidebar-tab" x="26" y="68"/>
@@ -336,26 +347,31 @@
       <use href="#sidebar-tab" x="182" y="68" fill="#a8e312"/>
       <text x="191" y="88" fill="#182012" font-size="14" font-weight="700">Tabber</text>
       <use href="#sidebar-tab-minus" x="241" y="84" color="#40551d"/>
-      <g fill="#252e3b">
-        <rect x="30" y="111" width="280" height="34" rx="6"/>
-        <rect x="30" y="151" width="280" height="34" rx="6"/>
-        <rect x="30" y="191" width="280" height="34" rx="6"/>
-        <rect x="30" y="231" width="280" height="34" rx="6"/>
+      <!-- New Chat button at the top of Tabber -->
+      <rect x="30" y="107" width="124" height="28" rx="14" fill="#3b6fe0"/>
+      <path d="M44 127l1.2-4 7-7 2.8 2.8-7 7zM43 116h5m-5 0v12h12v-5" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <text x="62" y="126" fill="#ffffff" font-size="14" font-weight="700">New Chat</text>
+      <g transform="translate(0 36)">
+      <g class="claude-born">
+        <rect x="30" y="111" width="280" height="34" rx="6" fill="#252e3b"/>
+        <rect class="screen claude-scr" x="30" y="111" width="280" height="34" rx="6" fill="#304530"/>
+        <g class="claude-idle-o"><g class="away-o"><use class="pulse" href="#st-done" x="44" y="122"/></g><g class="here-o"><use href="#st-done" x="44" y="122"/></g></g><g class="claude-run-o"><g class="away-o"><use href="#st-working" x="44" y="122" aria-label="Working"/></g><g class="here-o"><use href="#st-working" x="44" y="122" aria-label="Working"/></g></g>
+        <use href="#claude-label" x="62" y="133" fill="#edf1f7"/>
       </g>
-      <g fill="#304530">
-        <rect class="screen initial stack" x="30" y="111" width="280" height="34" rx="6"/>
-        <rect class="screen initial stack" x="30" y="191" width="280" height="34" rx="6"/>
-        <rect class="screen document" x="30" y="151" width="280" height="34" rx="6"/>
-        <rect class="screen stats" x="30" y="231" width="280" height="34" rx="6"/>
+      <g class="rows-shift">
+        <g fill="#252e3b">
+          <rect x="30" y="151" width="280" height="34" rx="6"/>
+          <rect x="30" y="191" width="280" height="34" rx="6"/>
+        </g>
+        <g fill="#304530">
+          <rect class="screen initial document" x="30" y="151" width="280" height="34" rx="6"/>
+          <rect class="screen stats" x="30" y="191" width="280" height="34" rx="6"/>
+        </g>
+        <g fill="#edf1f7">
+          <use href="#markdown-label" x="44" y="173"/>
+          <use href="#stats-label" x="44" y="213"/>
+        </g>
       </g>
-      <g fill="#edf1f7">
-        <use href="#play" x="44" y="122" aria-label="Running"/>
-        <use href="#claude-label" x="62" y="133"/>
-        <use href="#markdown-label" x="44" y="173"/>
-        <use class="codex-running" href="#play" x="44" y="202"/>
-        <use class="codex-done" href="#pause" x="44" y="202" aria-label="Done"/>
-        <use href="#codex-label" x="62" y="213"/>
-        <use href="#stats-label" x="44" y="253"/>
       </g>
     </g>
 
@@ -364,11 +380,11 @@
       <text x="35" y="88" fill="#182012" font-size="14" font-weight="700">Finder</text>
       <use href="#sidebar-tab-minus" x="85" y="84" color="#40551d"/>
       <g fill="#d4deeb" font-size="14">
-        <text x="40" y="132" font-weight="650">▾  release-demo</text>
+        <text x="40" y="132" font-weight="650">▾  cafe</text>
         <text x="58" y="160">▸  docs</text>
         <text x="58" y="184">▸  src</text>
         <rect x="31" y="192" width="278" height="25" rx="4" fill="#304530"/>
-        <text x="61" y="210" fill="#f2ce7e" font-weight="650">TODO.md</text>
+        <text x="61" y="210" fill="#f2ce7e" font-weight="650">MENU.md</text>
         <text x="296" y="210" text-anchor="end" font-size="12"><tspan fill="#bde991">+6</tspan><tspan fill="#ffadb3"> −6</tspan></text>
         <text x="61" y="238">README.md</text>
         <text x="61" y="264">package.json</text>
@@ -382,17 +398,17 @@
       <text x="37" y="126" fill="#edf1f7" font-size="15" font-weight="650">Session · Claude</text>
       <text x="37" y="152" fill="#aab7ca" font-size="13">1 repository · 12 changed files</text>
       <rect x="30" y="165" width="280" height="26" rx="5" fill="#303745"/>
-      <text x="40" y="183" fill="#f2ce7e" font-size="14" font-weight="650">▾  release-demo</text>
+      <text x="40" y="183" fill="#f2ce7e" font-size="14" font-weight="650">▾  cafe</text>
       <text x="40" y="209" fill="#aab7ca" font-size="12">Compare  main → Working tree</text>
       <rect x="31" y="221" width="278" height="22" rx="4" fill="#304530"/>
       <g font-size="13" fill="#cbd6e6">
-        <text x="44" y="237" fill="#f2ce7e" font-weight="650">TODO.md</text>
+        <text x="44" y="237" fill="#f2ce7e" font-weight="650">MENU.md</text>
         <text x="43" y="260">▾  .github</text>
         <text x="57" y="283">▾  workflows</text>
         <text x="76" y="306">ci.yml</text>
         <text x="43" y="329">▾  docs</text>
         <text x="61" y="352">getting-started.md</text>
-        <text x="61" y="375">release-notes.md</text>
+        <text x="61" y="375">menu-notes.md</text>
         <text x="43" y="398">▾  src</text>
         <text x="61" y="421">config.ts</text>
         <text x="61" y="444">routes.ts</text>
@@ -418,89 +434,79 @@
     </g>
 
 
-    <!-- Separate tab groups for the two terminal panes. -->
-    <g class="screen initial stack">
-      <path class="pane-separator" d="M716 61v514"/>
-      <path class="pane-separator-grip" d="M716 302v32"/>
-      <rect x="332" y="105" width="377" height="470" rx="10" fill="#181e27" stroke="#354150"/>
-      <rect x="722" y="105" width="378" height="470" rx="10" fill="#181e27" stroke="#354150"/>
-      <path d="M332 143h377m13 0h378" stroke="#354150"/>
-      <use href="#play" x="351" y="118" aria-label="Running"/>
-      <text x="370" y="130" fill="#f0d0bd" font-size="16" font-weight="700">Claude</text>
-      <use href="#stop" x="680" y="119" aria-label="Stop terminal"/>
-      <use class="codex-running" href="#play" x="741" y="118" aria-label="Running"/>
-      <use class="codex-done" href="#pause" x="741" y="118" aria-label="Done"/>
-      <text x="761" y="130" fill="#bdcefa" font-size="16" font-weight="700">Codex</text>
-      <use href="#stop" x="1071" y="119" aria-label="Stop terminal"/>
-      <g font-family="ui-monospace, monospace" font-size="14">
-        <text x="351" y="179" fill="#edf1f7"><tspan fill="#f1a582">❯ </tspan>Review the timeout change</text>
-        <text x="368" y="202" fill="#edf1f7">and update TODO.md.</text>
-        <text x="351" y="249" fill="#cad6e6">The timeout is now 1.5 seconds.</text>
-        <text x="351" y="273" fill="#cad6e6">I’ll update the release checklist.</text>
-        <g fill="#b4c0d3">
-          <text x="351" y="319" fill="#f1a582">✻</text>
-          <text x="369" y="319">Working… (</text>
-          <svg x="454" y="306" width="9" height="17" overflow="hidden">
-            <g class="claude-timer">
-              <text y="13">0</text>
-              <text y="33">1</text>
-              <text y="53">2</text>
-              <text y="73">3</text>
-              <text y="93">4</text>
-              <text y="113">5</text>
-              <text y="133">6</text>
-            </g>
-          </svg>
-          <text x="464" y="319">s · esc to interrupt)</text>
-        </g>
-        <g class="codex-command">
-          <text x="741" y="272" fill="#9db7f9">❯</text>
-          <use href="#codex-question" x="758" y="272" fill="#edf1f7"/>
-          <text x="741" y="295" fill="#cad6e6">$ npm test -- timeout</text>
-        </g>
-        <text class="codex-output" style="--output-at: 4s" x="741" y="319" fill="#b4c0d3">Running 2 test suites…</text>
-        <text class="codex-output" style="--output-at: 5s" x="741" y="343" fill="#bde991">PASS  tests/timeout.test.ts</text>
-        <text class="codex-output" style="--output-at: 6s" x="741" y="367" fill="#b4c0d3">Running tests/server.test.ts…</text>
-        <g class="codex-finished">
-          <text x="741" y="218" fill="#8998ad" font-size="12">Previous run</text>
-          <text x="741" y="249" fill="#9db7f9">❯</text>
-          <use href="#codex-question" x="758" y="249" fill="#edf1f7"/>
-          <text x="741" y="295" fill="#cad6e6">$ npm test -- timeout</text>
-          <text x="741" y="343" fill="#bde991">PASS  tests/timeout.test.ts</text>
-          <text x="741" y="367" fill="#bde991">PASS  tests/server.test.ts</text>
-          <text x="741" y="391" fill="#cad6e6">12 tests passed.</text>
-        </g>
-        <g class="codex-draft">
-          <path d="M740 449h342" stroke="#354150"/>
-          <text x="741" y="478" fill="#edf1f7">❯</text>
-          <use class="codex-query" href="#codex-question" x="758" y="478" fill="#edf1f7"/>
-        </g>
-        <g class="codex-settled">
-          <path d="M740 449h342" stroke="#354150"/>
-          <text x="741" y="478" fill="#edf1f7">❯</text>
-          <rect x="762" y="464" width="9" height="17" fill="#f5de46"/>
-          <text x="762" y="478" fill="#9da9b8"><tspan fill="#121820">A</tspan>sk Codex to do anything</text>
-          <text x="741" y="506" fill="#aab7ca" font-size="13">GPT-6.2-Sol medium · ~/release-demo</text>
-        </g>
+    <!-- New chat menu: new Claude is picked -->
+    <g class="newchat-menu">
+      <rect x="30" y="140" width="290" height="124" rx="8" fill="#24303f" stroke="#3a4759"/>
+      <rect class="claude-pick" x="36" y="146" width="278" height="26" rx="5" fill="#304530"/>
+      <g font-size="13" fill="#dce5f2">
+        <text x="46" y="164" font-weight="650">new Claude</text>
+        <text x="46" y="193">new Claude (dangerously skip permissions)</text>
+        <text x="46" y="222">new Codex</text>
+        <text x="46" y="251">new Codex (dangerously auto approve)</text>
       </g>
-      <path d="M350 521h341m49 0h342" stroke="#354150"/>
-      <text x="351" y="546" fill="#aab7ca" font-size="13" font-family="ui-monospace, monospace">tmux · release:claude</text>
-      <text x="741" y="546" fill="#aab7ca" font-size="13" font-family="ui-monospace, monospace">tmux · release:codex</text>
     </g>
 
+    <!-- The new Claude session: a prompt typed in the bottom input box, then Claude starts working. -->
+    <g class="screen claude-scr">
+      <rect x="332" y="105" width="768" height="470" rx="10" fill="#181e27" stroke="#354150"/>
+      <path d="M332 143h768" stroke="#354150"/>
+      <g class="claude-idle-o"><use href="#st-done" x="351" y="118"/></g>
+      <g class="claude-run-o"><use href="#st-working" x="351" y="118" aria-label="Working"/></g>
+      <text x="371" y="130" fill="#f0d0bd" font-size="16" font-weight="700">Claude</text>
+      <g font-family="ui-monospace, monospace" font-size="17">
+        <g fill="#d97757">
+          <rect x="356" y="160" width="28" height="9"/><rect x="351" y="169" width="38" height="5"/>
+          <rect x="355" y="174" width="3" height="5"/><rect x="360" y="174" width="3" height="5"/><rect x="377" y="174" width="3" height="5"/><rect x="382" y="174" width="3" height="5"/>
+        </g>
+        <rect x="362" y="163" width="3" height="3" fill="#181e27"/><rect x="375" y="163" width="3" height="3" fill="#181e27"/>
+        <text x="400" y="166" fill="#edf1f7">Claude Code <tspan fill="#8998ad">v2.1.333</tspan></text>
+        <text x="400" y="185" fill="#8998ad">Opus 5.5 with medium effort</text>
+        <text x="400" y="204" fill="#8998ad">~/cafe</text>
+        <g class="round1"><g class="cl-scroll"><g class="claude-sent">
+          <text x="351" y="355" fill="#8998ad">❯</text>
+          <text x="368" y="355" fill="#edf1f7">Plan the spring menu in MENU.md</text>
+        </g>
+        <g class="claude-step1"><text x="351" y="385" fill="#a8e312">●</text><text x="368" y="385" fill="#cad6e6">Read(MENU.md)</text></g></g>
+        <g class="claude-step2"><g><text class="cspin" style="animation-delay: -1.20s" x="351" y="415" fill="#d97757">·</text><text class="cspin" style="animation-delay: -1.08s" x="351" y="415" fill="#d97757">✢</text><text class="cspin" style="animation-delay: -0.96s" x="351" y="415" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.84s" x="351" y="415" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.72s" x="351" y="415" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.60s" x="351" y="415" fill="#d97757">✽</text><text class="cspin" style="animation-delay: -0.48s" x="351" y="415" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.36s" x="351" y="415" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.24s" x="351" y="415" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.12s" x="351" y="415" fill="#d97757">✢</text></g><text class="ctick ctick0" x="368" y="415" fill="#edf1f7"><tspan fill="#d97757">Planning…</tspan> (1s · ↓ 96 tokens · thinking with medium effort)</text><text class="ctick ctick1" x="368" y="415" fill="#edf1f7"><tspan fill="#d97757">Planning…</tspan> (2s · ↓ 241 tokens · thinking with medium effort)</text><text class="ctick ctick2" x="368" y="415" fill="#edf1f7"><tspan fill="#d97757">Planning…</tspan> (3s · ↓ 418 tokens · thinking with medium effort)</text><text class="ctick ctick3" x="368" y="415" fill="#edf1f7"><tspan fill="#d97757">Planning…</tspan> (4s · ↓ 675 tokens · thinking with medium effort)</text><text x="368" y="437" fill="#8998ad">⎿  Tip: Send a message mid-task to steer Claude</text></g>
+        <g class="claude-done"><text x="351" y="415" fill="#edf1f7">●</text><text x="368" y="415" fill="#edf1f7">Wrote the spring menu plan to MENU.md.</text></g></g>
+        <g class="cl-scroll2">
+          <g class="sent2"><text x="351" y="355" fill="#8998ad">❯</text><text x="368" y="355" fill="#edf1f7">Now research the prices and add them to MENU.md</text></g>
+          <g class="r1"><text x="351" y="385" fill="#a8e312">●</text><text x="368" y="385" fill="#cad6e6">Web Search(cafe drink prices)</text></g>
+        </g>
+        <g class="r2"><text class="cspin" style="animation-delay: -1.20s" x="351" y="415" fill="#d97757">·</text><text class="cspin" style="animation-delay: -1.08s" x="351" y="415" fill="#d97757">✢</text><text class="cspin" style="animation-delay: -0.96s" x="351" y="415" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.84s" x="351" y="415" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.72s" x="351" y="415" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.60s" x="351" y="415" fill="#d97757">✽</text><text class="cspin" style="animation-delay: -0.48s" x="351" y="415" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.36s" x="351" y="415" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.24s" x="351" y="415" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.12s" x="351" y="415" fill="#d97757">✢</text><text x="368" y="415" fill="#edf1f7"><tspan fill="#d97757">Researching…</tspan> (2s · ↓ 310 tokens · thinking with medium effort)</text></g>
+        <g class="done2"><text x="351" y="415" fill="#edf1f7">●</text><text x="368" y="415" fill="#edf1f7">Added prices for each drink to MENU.md.</text></g>
+        <path d="M350 449h732" stroke="#354150"/>
+        <text x="351" y="478" fill="#edf1f7">❯</text>
+        <g class="claude-draft">
+          <text class="claude-typed" x="368" y="478" fill="#edf1f7">Plan the spring menu in MENU.md</text>
+          <rect class="claude-caret" x="368" y="463" width="2" height="19" fill="#edf1f7"/>
+        </g>
+        <g class="draft2">
+          <text class="type2" x="368" y="478" fill="#edf1f7">Now research the prices and add them to MENU.md</text>
+          <rect class="caret2" x="368" y="463" width="2" height="19" fill="#edf1f7"/>
+        </g>
+      </g>
+      <path d="M350 497h732" stroke="#354150"/>
+      <text x="351" y="520" fill="#8998ad" font-size="15" font-family="ui-monospace, monospace">? for shortcuts</text>
+    </g>
+
+
     <!-- TODO takes over the workspace in ViewEdit. -->
-    <g class="screen todo">
+    <g class="screen initial todo">
       <rect x="332" y="105" width="768" height="470" rx="10" fill="#1b222d" stroke="#354150"/>
       <path d="M332 143h768" stroke="#354150"/>
-      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">TODO.md</text>
-      <text x="457" y="130" fill="#b4c0d3" font-size="13">ViewEdit</text>
-      <rect x="541" y="112" width="50" height="25" rx="5" fill="#252f3d" stroke="#53647a"/>
-      <text x="566" y="130" text-anchor="middle" fill="#dce5f2" font-size="13" font-weight="650">Split</text>
+      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">MENU.md</text>
+      <rect x="450" y="112" width="184" height="25" rx="4" fill="#252f3d"/>
+      <path d="M542 112H630a4 4 0 0 1 4 4V133a4 4 0 0 1 -4 4H542z" fill="#a8e312"/>
+      <rect x="541.5" y="112" width="1" height="25" fill="#53647a"/>
+      <path d="M461 129.5l1.2-4 6.8-6.8 2.8 2.8-6.8 6.8z" fill="none" stroke="#dce5f2" stroke-width="1.4" stroke-linejoin="round"/><text x="480" y="130" fill="#dce5f2" font-size="13" font-weight="700">TextEdit</text>
+      <g transform="translate(-4 0)"><path d="M555 124.5q7-7 14 0q-7 7-14 0z" fill="none" stroke="#182012" stroke-width="1.4"/><circle cx="562" cy="124.5" r="2.2" fill="#182012"/></g><text x="572" y="130" fill="#182012" font-size="13" font-weight="700">ViewEdit</text>
+      <rect x="450.5" y="112.5" width="183" height="24" rx="4" fill="none" stroke="#53647a"/>
       <use href="#checklist" x="390" y="191"/>
-      <text x="390" y="396" fill="#9eb3cd" font-size="17" font-weight="650">After shipping</text>
+      <text x="390" y="396" fill="#9eb3cd" font-size="19" font-weight="650">Desserts</text>
       <use href="#checkbox" x="390" y="410"/>
       <g class="typing-demo">
-        <text class="typed-text" x="416" y="423" fill="#dce5f2" font-size="15">Watch the first rollout</text>
+        <text class="typed-text" x="416" y="423" fill="#dce5f2" font-size="17">Strawberry mochi</text>
         <path class="typing-caret" d="M416 409v17" stroke="#b6e68a" stroke-width="2"/>
       </g>
     </g>
@@ -508,42 +514,51 @@
     <!-- Markdown source and the rendered checklist side by side. -->
     <g class="screen split">
       <rect x="332" y="105" width="768" height="470" rx="10" fill="#1b222d" stroke="#354150"/>
-      <rect x="334" y="144" width="381" height="429" rx="8" fill="#161d26"/>
+      <g class="split-src"><rect x="334" y="144" width="381" height="429" rx="8" fill="#161d26"/></g>
       <path d="M333 143h766" stroke="#354150"/>
-      <path class="pane-separator" d="M716 144v430"/>
-      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">TODO.md</text>
-      <text x="457" y="130" fill="#b4c0d3" font-size="13">ViewEdit</text>
-      <rect x="541" y="112" width="50" height="25" rx="5" fill="#a8e312"/>
-      <text x="566" y="130" text-anchor="middle" fill="#182012" font-size="13" font-weight="700">Split</text>
-      <g fill="#b4c0d3" font-size="14" font-weight="650">
+      <path class="pane-separator split-src" d="M716 144v430"/>
+      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">MENU.md</text>
+      <rect x="450" y="112" width="184" height="25" rx="4" fill="#252f3d"/>
+      <path d="M454 112H542V137H454a4 4 0 0 1 -4 -4V116a4 4 0 0 1 4 -4z" fill="#a8e312"/>
+      <path d="M542 112H630a4 4 0 0 1 4 4V133a4 4 0 0 1 -4 4H542z" fill="#a8e312"/>
+      <rect x="541.5" y="112" width="1" height="25" fill="#182012"/>
+      <path d="M461 129.5l1.2-4 6.8-6.8 2.8 2.8-6.8 6.8z" fill="none" stroke="#182012" stroke-width="1.4" stroke-linejoin="round"/><text x="480" y="130" fill="#182012" font-size="13" font-weight="700">TextEdit</text>
+      <g transform="translate(-4 0)"><path d="M555 124.5q7-7 14 0q-7 7-14 0z" fill="none" stroke="#182012" stroke-width="1.4"/><circle cx="562" cy="124.5" r="2.2" fill="#182012"/></g><text x="572" y="130" fill="#182012" font-size="13" font-weight="700">ViewEdit</text>
+      <rect x="450.5" y="112.5" width="183" height="24" rx="4" fill="none" stroke="#53647a"/>
+      <g fill="#b4c0d3" font-size="15" font-weight="650" class="split-src">
         <text x="350" y="174">TextEdit</text>
         <text x="736" y="174">ViewEdit · WYSIWYG</text>
       </g>
-      <rect x="334" y="317" width="381" height="25" fill="#223045"/>
-      <g font-family="ui-monospace, monospace" font-size="13">
-        <text x="350" y="218" fill="#a9caff">1  # Release checklist</text>
+      <rect class="split-src" x="334" y="317" width="381" height="25" fill="#223045"/>
+      <rect class="row-flash" x="334" y="393" width="381" height="25" fill="#2d4a2a"/>
+      <g font-family="ui-monospace, monospace" font-size="16" class="split-src">
+        <text x="350" y="218" fill="#a9caff">1  # Spring menu</text>
         <text x="350" y="242" fill="#8998ad">2</text>
-        <text x="350" y="266" fill="#a9caff">3  ## Before shipping</text>
-        <text x="350" y="290" fill="#e0e8f5">4  - [x] Review the timeout change</text>
-        <text x="350" y="314" fill="#e0e8f5">5  - [x] Run the regression tests</text>
-        <text x="350" y="338" fill="#e0e8f5">6  - [ ] Share the release notes</text>
+        <text x="350" y="266" fill="#a9caff">3  ## Drinks</text>
+        <text x="350" y="290" fill="#e0e8f5">4  - [x] Matcha latte</text>
+        <text x="350" y="314" fill="#e0e8f5">5  - [x] Iced coffee</text>
+        <text x="350" y="338" fill="#e0e8f5">6  - [ ] Boba milk tea</text>
         <text x="350" y="362" fill="#8998ad">7</text>
-        <text x="350" y="386" fill="#a9caff">8  ## After shipping</text>
-        <text class="task-unchecked" x="350" y="410" fill="#e0e8f5">9  - [ ] Watch the first rollout</text>
-        <text class="task-checked" x="350" y="410" fill="#bde991">9  - [x] Watch the first rollout</text>
+        <text x="350" y="386" fill="#a9caff">8  ## Desserts</text>
+        <text class="task-unchecked" x="350" y="410" fill="#e0e8f5">9  - [ ] Strawberry mochi</text>
+        <text class="task-checked" x="350" y="410" fill="#bde991">9  - [x] Strawberry mochi</text>
       </g>
-      <use href="#checklist" x="736" y="205"/>
-      <text x="736" y="386" fill="#9eb3cd" font-size="17" font-weight="650">After shipping</text>
-      <use href="#checkbox" x="736" y="397"/>
-      <use class="visual-task-checked" href="#checked" x="736" y="397"/>
-      <text x="762" y="410" fill="#dce5f2" font-size="15">Watch the first rollout</text>
+      <use class="slide-checklist" href="#checklist" x="736" y="205"/>
+      <g class="slide-after">
+        <text x="736" y="386" fill="#9eb3cd" font-size="19" font-weight="650">Desserts</text>
+        <use href="#checkbox" x="736" y="397"/>
+        <use class="visual-task-checked" href="#checked" x="736" y="397"/>
+        <!-- The x flies from the checkbox into the [ ] of the Markdown source over 750ms -->
+        <text class="x-fly" x="740" y="409" font-family="ui-monospace, monospace" font-size="16" font-weight="700" fill="#a8e312">x</text>
+        <text x="762" y="410" fill="#dce5f2" font-size="17">Strawberry mochi</text>
+      </g>
     </g>
 
     <!-- Differ opens a full-width code diff beside its file list. -->
     <g class="screen differ">
       <rect x="332" y="105" width="768" height="470" rx="10" fill="#161d26" stroke="#354150"/>
       <path d="M332 143h768" stroke="#354150"/>
-      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">TODO.md</text>
+      <text x="350" y="130" fill="#edf1f7" font-size="16" font-weight="700">MENU.md</text>
       <text x="443" y="130" font-size="14" font-weight="650"><tspan fill="#bde991">+6</tspan><tspan dx="10" fill="#ffadb3">−6</tspan></text>
       <text x="1080" y="130" text-anchor="end" fill="#b4c0d3" font-size="14">TextEdit · Diff</text>
       <rect x="348" y="161" width="736" height="338" rx="6" fill="#202834"/>
@@ -555,25 +570,25 @@
       <g font-family="ui-monospace, monospace" font-size="14" style="white-space: pre">
         <text x="360" y="180" fill="#a7b9d4">@@ -1,9 +1,9 @@</text>
         <g fill="#a7b9d4">
-          <text x="360" y="203"> 1   1     <tspan fill="#e0e8f5"># Release checklist</tspan></text>
+          <text x="360" y="203"> 1   1     <tspan fill="#e0e8f5"># Spring menu</tspan></text>
           <text x="360" y="216"> 2   2</text>
           <text x="360" y="392"> 7   7</text>
         </g>
         <g fill="#ffadb3">
-          <text x="360" y="232"> 3      −  ## <tspan fill="#ffd1d5" font-weight="700">Open tasks</tspan></text>
-          <text x="360" y="272"> 4      −  - [ ] <tspan fill="#ffd1d5" font-weight="700">Investigate request timeouts</tspan></text>
-          <text x="360" y="292"> 5      −  - <tspan fill="#ffd1d5" font-weight="700">[ ]</tspan> Run the regression tests</text>
-          <text x="360" y="312"> 6      −  - [ ] Draft a release announcement</text>
-          <text x="360" y="412"> 8      −  ## Later</text>
-          <text x="360" y="432"> 9      −  - [ ] Decide how to monitor the rollout</text>
+          <text x="360" y="232"> 3      −  ## <tspan fill="#ffd1d5" font-weight="700">Winter menu</tspan></text>
+          <text x="360" y="272"> 4      −  - [ ] <tspan fill="#ffd1d5" font-weight="700">Hot cocoa</tspan></text>
+          <text x="360" y="292"> 5      −  - <tspan fill="#ffd1d5" font-weight="700">[ ]</tspan> Iced coffee</text>
+          <text x="360" y="312"> 6      −  - [ ] Chai latte</text>
+          <text x="360" y="412"> 8      −  ## Pastries</text>
+          <text x="360" y="432"> 9      −  - [ ] Ginger cookies</text>
         </g>
         <g fill="#bde991">
-          <text x="360" y="252">     3  +  ## <tspan fill="#e2f8b8" font-weight="700">Before shipping</tspan></text>
-          <text x="360" y="332">     4  +  - [x] <tspan fill="#e2f8b8" font-weight="700">Review the timeout change</tspan></text>
-          <text x="360" y="352">     5  +  - <tspan fill="#e2f8b8" font-weight="700">[x]</tspan> Run the regression tests</text>
-          <text x="360" y="372">     6  +  - [ ] Share the release notes</text>
-          <text x="360" y="452">     8  +  ## After shipping</text>
-          <text x="360" y="472">     9  +  - [x] Watch the first rollout</text>
+          <text x="360" y="252">     3  +  ## <tspan fill="#e2f8b8" font-weight="700">Drinks</tspan></text>
+          <text x="360" y="332">     4  +  - [x] <tspan fill="#e2f8b8" font-weight="700">Matcha latte</tspan></text>
+          <text x="360" y="352">     5  +  - <tspan fill="#e2f8b8" font-weight="700">[x]</tspan> Iced coffee</text>
+          <text x="360" y="372">     6  +  - [ ] Boba milk tea</text>
+          <text x="360" y="452">     8  +  ## Desserts</text>
+          <text x="360" y="472">     9  +  - [x] Strawberry mochi</text>
         </g>
       </g>
     </g>
@@ -639,18 +654,24 @@
       </g>
     </g>
     <!-- The focus ring encloses the tab strip and the pane body. -->
-    <rect class="active-pane screen initial stack" x="720" y="62" width="382" height="515" rx="12"/>
-    <rect class="active-pane screen full-workspace" x="330" y="62" width="772" height="515" rx="12"/>
-    <use class="screen return-notice" href="#codex-notice" x="861" y="109" aria-label="Return to the Codex session"/>
+    <rect class="active-pane" x="330" y="62" width="772" height="515" rx="12"/>
+    <use class="screen return-notice" href="#claude-notice" x="861" y="109" aria-label="Return to the Claude session"/>
     <g fill="none" stroke="#b6e68a" stroke-width="2">
-      <circle class="click-ring" style="--click-at: 7s" cx="598" cy="83" r="14"/>
-      <circle class="click-ring" style="--click-at: 10s" cx="566" cy="125" r="14"/>
-      <circle class="click-ring" style="--click-at: 13.2s" cx="744" cy="405" r="14"/>
-      <circle class="click-ring" style="--click-at: 15.6s" cx="54" cy="83" r="14"/>
-      <circle class="click-ring" style="--click-at: 17s" cx="105" cy="205" r="14"/>
-      <circle class="click-ring" style="--click-at: 18.6s" cx="218" cy="83" r="14"/>
-      <circle class="click-ring" style="--click-at: 20s" cx="105" cy="247" r="14"/>
-      <circle class="click-ring" style="--click-at: 25s" cx="956" cy="135" r="14"/>
+      <circle class="click-ring" style="--click-at: 1.5s" cx="92" cy="121" r="14"/>
+      <circle class="click-ring" style="--click-at: 2.3s" cx="100" cy="159" r="14"/>
+      <circle class="click-ring" style="--click-at: 2.85s" cx="600" cy="478" r="14"/>
+      <circle class="click-ring" style="--click-at: 28.7s" cx="640" cy="478" r="14"/>
+      <circle class="click-ring" style="--click-at: 10.5s" cx="598" cy="83" r="14"/>
+      <circle class="click-ring" style="--click-at: 13.5s" cx="496" cy="125" r="14"/>
+      <circle class="click-ring" style="--click-at: 16.7s" cx="744" cy="405" r="14"/>
+      <circle class="click-ring" style="--click-at: 19.1s" cx="54" cy="83" r="14"/>
+      <circle class="click-ring" style="--click-at: 20.5s" cx="105" cy="205" r="14"/>
+      <circle class="click-ring" style="--click-at: 22.1s" cx="218" cy="83" r="14"/>
+      <circle class="click-ring" style="--click-at: 23.5s" cx="105" cy="244" r="14"/>
+      <circle class="click-ring" style="--click-at: 28.1s" cx="956" cy="135" r="14"/>
+      <circle class="click-ring" style="--click-at: 35.3s" cx="486" cy="82" r="14"/>
+      <circle class="click-ring" style="--click-at: 36.4s" cx="744" cy="405" r="14"/>
+      <circle class="click-ring" style="--click-at: 37.3s" cx="496" cy="125" r="14"/>
     </g>
     <path class="demo-pointer" d="M0 0v21l5-5 4 8 4-2-4-8h8z" fill="#f0f5fb" stroke="#111820" stroke-width="1.5" stroke-linejoin="round"/>
   </g>

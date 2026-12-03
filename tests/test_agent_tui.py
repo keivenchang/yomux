@@ -7,18 +7,18 @@ import pytest
 from tests.helpers.prompt_corpus import PromptCorpus
 from tests.helpers.prompt_corpus import PromptCorpusPreset
 
-from yomux_lib import tmux_utils
-from yomux_lib.agent_tui import AgentTuiCapture
-from yomux_lib.agent_tui import AgentTuiCursor
-from yomux_lib.agent_tui import agent_client_version_slug
-from yomux_lib.agent_tui import capture_agent_pane
-from yomux_lib.agent_tui import classify_agent_pane
-from yomux_lib.agent_tui import clear_composer
-from yomux_lib.agent_tui import cursor_state
-from yomux_lib.agent_tui import read_composer_state
-from yomux_lib.agent_tui import send_prompt
-from yomux_lib.common import AgentInfo
-from yomux_lib.common import SessionInfo
+from tools.tmux import tmux_utils
+from tools.tmux.agent_tui import AgentTuiCapture
+from tools.tmux.agent_tui import AgentTuiCursor
+from tools.tmux.agent_tui import agent_client_version_slug
+from tools.tmux.agent_tui import capture_agent_pane
+from tools.tmux.agent_tui import classify_agent_pane
+from tools.tmux.agent_tui import clear_composer
+from tools.tmux.agent_tui import cursor_state
+from tools.tmux.agent_tui import read_composer_state
+from tools.tmux.agent_tui import send_prompt
+from tools.infra.common import AgentInfo
+from tools.infra.common import SessionInfo
 
 
 PROMPT_CORPUS_DIR = Path(__file__).resolve().parent / "fixtures" / "prompt_corpus"
@@ -114,7 +114,9 @@ def test_opencode_capture_library_records_reusable_formats_and_wrap_owner():
         {"styled_capture": "tmux text after capture-pane -e -J, retaining SGR attributes"},
         {"visible_text": "normalized plain text used by the detector"},
     ]
+    # Capture provenance retains its original source identity after the active owner moves.
     assert library["normalization_owner"].startswith("yomux_lib/tmux/tmux_utils.py:")
+    assert tmux_utils.tmux_capture_pane.__module__ == "tools.tmux.tmux_utils"
     assert len(library["private_live_samples"]) >= 2
     for case in OPENCODE_CAPTURE_CASES:
         data = case["data"]

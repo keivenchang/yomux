@@ -10,16 +10,16 @@ from tools.instance_isolation import normalize_yomux_environment
 from tools.tool_guard import hold_host_tool_flock
 from tools.tool_guard import parent_owns_tool_lock
 from tools.tool_guard import tool_lock_owner_marker
-from yomux_lib.infra import host_diagnostics
-from yomux_lib.infra import worktree_writer
-from yomux_lib.infra.filesystem_preflight import FilesystemClassification
-from yomux_lib.infra.filesystem_preflight import FilesystemPreflightError
-from yomux_lib.infra.filesystem_preflight import preflight_mutable_roots
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra.host_identity import HostIdentityError
-from yomux_lib.infra.host_identity import LateHostIdentityOverrideError
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.tmux.tmux_utils import use_machine_tmux_for_operator_launch
+from tools.infra import host_diagnostics
+from tools.infra import worktree_writer
+from tools.infra.filesystem_preflight import FilesystemClassification
+from tools.infra.filesystem_preflight import FilesystemPreflightError
+from tools.infra.filesystem_preflight import preflight_mutable_roots
+from tools.infra.host_identity import HostIdentity
+from tools.infra.host_identity import HostIdentityError
+from tools.infra.host_identity import LateHostIdentityOverrideError
+from tools.infra.host_identity import current_host_identity
+from tools.tmux.tmux_utils import use_machine_tmux_for_operator_launch
 
 
 @pytest.mark.parametrize("values", [

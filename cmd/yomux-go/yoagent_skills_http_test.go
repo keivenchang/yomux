@@ -17,7 +17,7 @@ import (
 )
 
 func TestNativeBuiltinSettingsSkillPreservesClarificationGuard(t *testing.T) {
-	s := &server{root: testsupport.MaterializeRepoRoot(t, "yomux_lib/yoagent"), config: t.TempDir()}
+	s := &server{root: testsupport.MaterializeRepoRoot(t, "internal/yoagent/builtin"), config: t.TempDir()}
 	response := httptest.NewRecorder()
 	s.yoagentSkills(response, httptest.NewRequest(http.MethodGet, "/api/yoagent/skills", nil))
 	var payload struct {
@@ -46,7 +46,7 @@ func TestNativeBuiltinSettingsSkillPreservesClarificationGuard(t *testing.T) {
 
 func TestNativeYOAgentSkillFileRoutesReadWriteAndDelete(t *testing.T) {
 	root, config := t.TempDir(), t.TempDir()
-	builtin := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
+	builtin := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
 	if err := os.MkdirAll(builtin, 0700); err != nil {
 		t.Fatal(err)
 	}

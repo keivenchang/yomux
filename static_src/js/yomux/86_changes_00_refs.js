@@ -571,6 +571,12 @@ function ensureDiffRefPopover() {
     event.preventDefault();
     chooseDiffRefPopoverOption(Number(option.dataset.diffRefOptionIndex));
   });
+  // The pointerdown guard keeps the ref input focused, which makes iOS Safari drop the tap's click.
+  bindScopedOnce(popover, 'diff-ref-touch-tap', scope => bindTouchTapActivation(scope, popover, '[data-diff-ref-option-index]', (event, option) => {
+    event.preventDefault();
+    chooseDiffRefPopoverOption(Number(option.dataset.diffRefOptionIndex));
+    return true;
+  }));
   diffRefPopoverState.node = popover;
   appOverlayRootElement()?.appendChild(popover);
   installDiffRefPopoverListeners();

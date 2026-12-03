@@ -53,16 +53,18 @@ func (s *server) pageVersion(parent context.Context) pageVersion {
 			result.Error += err.Error()
 		}
 	}
-	tags, err := git("for-each-ref", "--merged=HEAD", "--sort=-version:refname", "--format=%(refname:strip=2)", "refs/tags/v*")
+	// Count from this version's release tag, or, for an untagged candidate, from the commit that set
+	// the version. Counting from an older tag would label 0.11.1 plus one commit as 0.11.2(1).
+	tag, err := git("for-each-ref", "--merged=HEAD", "--format=%(refname)", "refs/tags/v"+version)
+	base := ""
+	if err == nil && tag != "" {
+		base = tag + "^{}"
+	} else if err == nil {
+		base, err = git("log", "-1", "--format=%H", "--", "version.yaml")
+	}
 	var output string
-	if err == nil {
-		for tag := range strings.SplitSeq(tags, "\n") {
-			release, ok := strings.CutPrefix(tag, "v")
-			if ok && (release == version || versionChangeLevel(release, version) != "none") {
-				output, err = git("log", "refs/tags/"+tag+"^{}..HEAD", "--format=%cI%x09%s")
-				break
-			}
-		}
+	if err == nil && base != "" {
+		output, err = git("log", base+"..HEAD", "--format=%cI%x09%s")
 	}
 	if err == nil {
 		for _, line := range strings.Split(output, "\n") {

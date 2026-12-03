@@ -124,8 +124,8 @@ func codexPaginatedTurnState(ctx context.Context, root string, targets []string,
 }
 
 type codexTurnRecordData struct {
-	kind, turnID string
-	at           float64
+	Kind, TurnID string
+	At           float64
 }
 
 var codexTurnRecord = tailfile.RegisterProjection(func(_ []byte, record map[string]any) codexTurnRecordData {
@@ -143,7 +143,7 @@ var codexTurnRecord = tailfile.RegisterProjection(func(_ []byte, record map[stri
 	if !kindOK || (!turnOK && payload["turn_id"] != nil) {
 		return codexTurnRecordData{}
 	}
-	return codexTurnRecordData{kind: kind, turnID: turnID, at: float64(stamp.UnixNano()) / 1e9}
+	return codexTurnRecordData{Kind: kind, TurnID: turnID, At: float64(stamp.UnixNano()) / 1e9}
 })
 
 func codexTurnTailState(ingestion *tailfile.Ingestion, text string, startedAt float64) AgentStatus {
@@ -158,21 +158,21 @@ func codexTurnTailState(ingestion *tailfile.Ingestion, text string, startedAt fl
 	closed := map[string]bool{}
 	for line := range strings.SplitSeq(text[:end], "\n") {
 		record := codexTurnRecord.Read(ingestion, []byte(line))
-		if record.at < startedAt {
+		if record.At < startedAt {
 			continue
 		}
-		switch record.kind {
+		switch record.Kind {
 		case "task_started", "item_started", "item_completed":
-			if record.turnID != "" && !closed[record.turnID] {
-				turnID, state = record.turnID, AgentStatusRun
+			if record.TurnID != "" && !closed[record.TurnID] {
+				turnID, state = record.TurnID, AgentStatusRun
 			}
 		case "task_complete", "turn_aborted":
-			if record.turnID != "" {
-				closed[record.turnID] = true
+			if record.TurnID != "" {
+				closed[record.TurnID] = true
 			} else if turnID != "" {
 				closed[turnID] = true
 			}
-			if turnID == "" || record.turnID == "" || record.turnID == turnID {
+			if turnID == "" || record.TurnID == "" || record.TurnID == turnID {
 				state = AgentStatusIdle
 			}
 		}

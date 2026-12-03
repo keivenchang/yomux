@@ -23,8 +23,8 @@ import pytest
 
 from tools import bazel_execution_contract
 from tools import system_status_latency_probe
-from yomux_lib import common as common_module
-from yomux_lib.infra import listener_census
+from tools.infra import common as common_module
+from tools.infra import listener_census
 
 from tests.gate_harness import gate_auth_credentials  # noqa: F401
 from tests.native_gate_fixtures import gate_authenticated_live_server  # noqa: F401

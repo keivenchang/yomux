@@ -76,9 +76,9 @@ func TestParseDiskUsageDFListingUsesOnlyReportedPartitions(t *testing.T) {
 		"/dev/nvme1n1p2 10218772 370312 9307788 4% /boot\n" +
 		"/dev/nvme1n1p1 5232640 6288 5226352 1% /boot/efi\n" +
 		"tmpfs 13114296 2856 13111440 1% /run/user/1776734304\n" +
-		"10.77.0.1:/home/keivenc 1906225152 1195702272 613617664 67% /nfs/keivenc\n")
+		"10.77.0.1:/home/tester 1906225152 1195702272 613617664 67% /nfs/tester\n")
 	samples, ok := ParseDiskUsageDFListing(listing)
-	want := []string{"/run", "/sys/firmware/efi/efivars", "/", "/dev/shm", "/run/lock", "/run/qemu", "/boot", "/boot/efi", "/run/user/1776734304", "/nfs/keivenc"}
+	want := []string{"/run", "/sys/firmware/efi/efivars", "/", "/dev/shm", "/run/lock", "/run/qemu", "/boot", "/boot/efi", "/run/user/1776734304", "/nfs/tester"}
 	if !ok || len(samples) != len(want) {
 		t.Fatalf("df partitions = %#v, %t; want %d rows", samples, ok, len(want))
 	}

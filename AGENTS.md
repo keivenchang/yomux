@@ -6,7 +6,7 @@ This file documents AI-agent behavior and repo-specific lessons for working in Y
 
 - [`README.md`](README.md): end-user and operator guide.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): contributor checks, build, and restart commands.
-- [`GO_MIGRATION.md`](GO_MIGRATION.md): Go capability, route, and migration status.
+- [`docs/GO_BACKEND.md`](docs/GO_BACKEND.md): Go capability, route, and migration status.
 - [`docs/specs/GUI.md`](docs/specs/GUI.md): durable UI rules; exact assertions belong in current browser and Node tests.
 - [`docs/YOAGENT.md`](docs/YOAGENT.md): YO!agent product behavior, skill/context files, sends, watches, and handoffs.
 - [`queues/README.md`](queues/README.md): queue policy and product guardrails; authorized work lives in concrete `queues/backlog/DOIT*.md` files when an active queue exists.

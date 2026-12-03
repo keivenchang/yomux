@@ -243,9 +243,9 @@ function localServices(overrides = {}, serviceOverrides = {}) {
   };
 }
 
-// The web process publishes the SAME metric envelopes as every service row -- see
-// `yomux_lib/app.py:system_status_server_block`. It used to publish plain floats, which is how an
-// unsampled value reached this panel as a finite `0` and was stamped `measured`.
+// The web process publishes the same metric envelopes as every service row. It used to publish
+// plain floats, which let an unsampled value reach this panel as a finite `0` and be stamped
+// `measured`.
 const WEB_SERVER = {
   version: '0.7.1',
   pid: 5150,
@@ -754,7 +754,7 @@ test('NO value from an unreadable payload reaches the HTML, by whole-output swee
 
 test('there is no second Daemons renderer and no second service-state classifier', () => {
   // The retired surface, by name. Each of these was either a second renderer for a case the roster
-  // already covers, a second classifier in JavaScript of a rule `yomux_lib/app.py` owns, or the
+  // already covers, a second JavaScript classifier for a rule owned by the backend, or the
   // lifecycle state map that only they read. A deletion that leaves a live reference behind is
   // worse than no deletion, so this asserts on the SOURCE, not on whether anything calls them.
   const retired = [
@@ -825,8 +825,8 @@ test('the Daemons System region mounts runtime-owner occupancy with a Go process
 
 test('a running daemon whose transport failed is an issue with its typed reason, not "down"', () => {
   // THE BEHAVIOUR THE RETIRED CLASSIFIER PINNED, re-pinned on the surviving path. It used to be a
-  // JavaScript re-derivation from `pid`/`healthy`/`transport_reason` -- a second copy of the rule
-  // `yomux_lib/app.py:system_status_service` owns. The backend classifies, and the roster's job
+  // JavaScript re-derivation from `pid`/`healthy`/`transport_reason` -- a second copy of the
+  // backend's system-status classifier. The backend classifies, and the roster's job
   // is to keep the classification intact: `issue` is a running process that is not serving, and it
   // must not read as a process that is down or idle.
   const fixture = localServices();
@@ -2370,8 +2370,8 @@ const ADVANCED_BODY = {
   largest_active_transcripts: [],
   transcripts_cache: {},
 };
-// The exact shape `SnapshotRead.refusal_payload` publishes at HTTP 200 (see
-// yomux_lib/system_status_snapshot.py). `snapshot` describes the state; there is no body.
+// The exact refusal payload returned by the system-status snapshot endpoint at HTTP 200.
+// `snapshot` describes the state; there is no body.
 function snapshotRefusalBody(overrides = {}) {
   return {
     ok: false,

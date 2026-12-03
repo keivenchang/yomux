@@ -64,8 +64,7 @@ const jsDebugSystemPollMs = 5000;
 // far sooner than the next 5s poll; waiting a whole poll interval would leave the panel blank on
 // first open for the entire cold-start window.
 const jsDebugSystemRefusalPollMs = 500;
-// The Advanced body's own cadence. It matches `ADVANCED_CADENCE_SECONDS` in
-// yomux_lib/system_status_snapshot.py: asking faster than the producer republishes only re-reads
+// The Advanced body's own cadence. Asking faster than the producer republishes only re-reads
 // the same bytes. It is a MINIMUM AGE, not a second interval -- the one `debug-system` interval
 // drives both reads (see `pollDebugSystemStatus`).
 const jsDebugSystemAdvancedPollMs = 10000;

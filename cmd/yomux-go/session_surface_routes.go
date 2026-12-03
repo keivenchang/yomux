@@ -610,21 +610,21 @@ func transcriptRoot(kind string) string {
 }
 
 type transcriptIdentity struct {
-	cwd, sessionID string
-	valid          bool
+	CWD, SessionID string
+	Valid          bool
 }
 
 var transcriptIdentityRecord = tailfile.RegisterProjection(func(_ []byte, record map[string]any) transcriptIdentity {
 	if record == nil {
 		return transcriptIdentity{}
 	}
-	identity := transcriptIdentity{cwd: stringValue(record["cwd"]), valid: true}
+	identity := transcriptIdentity{CWD: stringValue(record["cwd"]), Valid: true}
 	payload, _ := record["payload"].(map[string]any)
-	if identity.cwd == "" {
-		identity.cwd = stringValue(payload["cwd"])
+	if identity.CWD == "" {
+		identity.CWD = stringValue(payload["cwd"])
 	}
 	if record["type"] == "session_meta" {
-		identity.sessionID = stringValue(payload["id"])
+		identity.SessionID = stringValue(payload["id"])
 	}
 	return identity
 })
@@ -647,14 +647,14 @@ func (s *server) transcriptIdentity(path string, records int) transcriptIdentity
 			break
 		}
 		record := transcriptIdentityRecord.Read(&s.transcriptIngestion, line)
-		if !record.valid {
+		if !record.Valid {
 			break
 		}
 		if index == 0 {
 			identity = record
 		}
-		if record.sessionID != "" {
-			identity.sessionID = record.sessionID
+		if record.SessionID != "" {
+			identity.SessionID = record.SessionID
 			break
 		}
 		if !complete {
@@ -682,7 +682,7 @@ func (s *server) newestTranscriptForCWD(root, cwd string) string {
 		if entries > maxTranscriptEntries {
 			return filepath.SkipAll
 		}
-		if cwd != "" && s.transcriptIdentity(path, 1).cwd != cwd {
+		if cwd != "" && s.transcriptIdentity(path, 1).CWD != cwd {
 			return nil
 		}
 		info, statErr := entry.Info()
@@ -750,7 +750,7 @@ func (s *server) agentTranscriptWithCommand(kind string, pid int, cwd, title, co
 		return "", "", cwd
 	}
 	identity := s.transcriptIdentity(transcript, 20)
-	return identity.sessionID, transcript, identity.cwd
+	return identity.SessionID, transcript, identity.CWD
 }
 
 func explicitOpenCodeSessionID(command string) string {
@@ -880,24 +880,11 @@ func (s *server) eventLogTail(session string, limit int) []map[string]any {
 }
 
 func (s *server) contextStream(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		jsonResponse(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
-		return
-	}
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	if session == "" || s.tmuxCommand("has-session", "-t", session).Run() != nil {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": "unknown session"})
-		return
-	}
-	limit, ok := transcriptQueryLimit(w, r, "messages", 40, maxCompactTranscriptItems)
+	selection, ok := s.selectTranscriptRequest(w, r, "messages", 40, maxCompactTranscriptItems, false)
 	if !ok {
 		return
 	}
-	path, agent, selectionError := s.sessionTranscriptForRequest(session, r.URL.Query().Get("pane_target"), r.URL.Query().Get("window"))
-	if path == "" {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": selectionError})
-		return
-	}
+	session, path, agent, limit := selection.session, selection.path, selection.agent, selection.limit
 	s.streamContextTranscript(w, r, session, path, agent, limit)
 }
 
@@ -981,24 +968,11 @@ func (s *server) streamContextTranscript(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *server) contextItems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		jsonResponse(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
-		return
-	}
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	if session == "" || s.tmuxCommand("has-session", "-t", session).Run() != nil {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": "unknown session"})
-		return
-	}
-	limit, ok := transcriptQueryLimit(w, r, "messages", 40, maxCompactTranscriptItems)
+	selection, ok := s.selectTranscriptRequest(w, r, "messages", 40, maxCompactTranscriptItems, false)
 	if !ok {
 		return
 	}
-	path, agent, selectionError := s.sessionTranscriptForRequest(session, r.URL.Query().Get("pane_target"), r.URL.Query().Get("window"))
-	if path == "" {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": selectionError})
-		return
-	}
+	session, path, agent, limit := selection.session, selection.path, selection.agent, selection.limit
 	items, err := s.readContextItemsForAgent(path, agent, limit)
 	if err != nil {
 		jsonResponse(w, http.StatusInternalServerError, map[string]any{"session": session, "error": "transcript read failed"})
@@ -1008,24 +982,11 @@ func (s *server) contextItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) transcript(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		jsonResponse(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
-		return
-	}
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	if session == "" || s.tmuxCommand("has-session", "-t", session).Run() != nil {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": "unknown session"})
-		return
-	}
-	lines, ok := transcriptQueryLimit(w, r, "lines", 120, 5000)
+	selection, ok := s.selectTranscriptRequest(w, r, "lines", 120, 5000, true)
 	if !ok {
 		return
 	}
-	path, agent, selectionError := s.sessionTranscriptForRequest(session, r.URL.Query().Get("pane_target"), r.URL.Query().Get("window"))
-	if path == "" {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": selectionError, "agent": agent, "errors": []any{}})
-		return
-	}
+	session, path, agent, lines := selection.session, selection.path, selection.agent, selection.limit
 	text, contextItems, err := s.readTranscriptTextForAgent(path, agent, lines)
 	if err != nil {
 		jsonResponse(w, http.StatusInternalServerError, map[string]any{"session": session, "agent": agent, "error": "transcript read failed", "errors": []any{}})
@@ -1040,24 +1001,11 @@ func (s *server) transcript(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) context(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		jsonResponse(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
-		return
-	}
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	if session == "" || s.tmuxCommand("has-session", "-t", session).Run() != nil {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": "unknown session"})
-		return
-	}
-	messages, ok := transcriptQueryLimit(w, r, "messages", 40, maxCompactTranscriptItems)
+	selection, ok := s.selectTranscriptRequest(w, r, "messages", 40, maxCompactTranscriptItems, true)
 	if !ok {
 		return
 	}
-	path, agent, selectionError := s.sessionTranscriptForRequest(session, r.URL.Query().Get("pane_target"), r.URL.Query().Get("window"))
-	if path == "" {
-		jsonResponse(w, http.StatusNotFound, map[string]any{"session": session, "error": selectionError, "agent": agent, "errors": []any{}})
-		return
-	}
+	session, path, agent, messages := selection.session, selection.path, selection.agent, selection.limit
 	items, err := s.readContextItemsForAgent(path, agent, messages)
 	if err != nil {
 		jsonResponse(w, http.StatusInternalServerError, map[string]any{"session": session, "agent": agent, "error": "transcript read failed", "errors": []any{}})
@@ -1068,6 +1016,42 @@ func (s *server) context(w http.ResponseWriter, r *http.Request) {
 		lines = append(lines, formatTranscriptItem(item))
 	}
 	jsonResponse(w, http.StatusOK, map[string]any{"session": session, "path": path, "messages": messages, "text": strings.Join(lines, "\n\n"), "pending": false, "stale": false, "agent": agent, "errors": []any{}})
+}
+
+type selectedTranscriptRequest struct {
+	session, path string
+	agent         map[string]any
+	limit         int
+}
+
+func (s *server) selectTranscriptRequest(w http.ResponseWriter, r *http.Request, limitName string, defaultLimit, maximum int, detailedError bool) (selectedTranscriptRequest, bool) {
+	selection := selectedTranscriptRequest{}
+	if r.Method != http.MethodGet {
+		jsonResponse(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return selection, false
+	}
+	selection.session = strings.TrimSpace(r.URL.Query().Get("session"))
+	if selection.session == "" || s.tmuxCommand("has-session", "-t", selection.session).Run() != nil {
+		jsonResponse(w, http.StatusNotFound, map[string]any{"session": selection.session, "error": "unknown session"})
+		return selection, false
+	}
+	var ok bool
+	selection.limit, ok = transcriptQueryLimit(w, r, limitName, defaultLimit, maximum)
+	if !ok {
+		return selection, false
+	}
+	var reason string
+	selection.path, selection.agent, reason = s.sessionTranscriptForRequest(selection.session, r.URL.Query().Get("pane_target"), r.URL.Query().Get("window"))
+	if selection.path == "" {
+		payload := map[string]any{"session": selection.session, "error": reason}
+		if detailedError {
+			payload["agent"] = selection.agent
+			payload["errors"] = []any{}
+		}
+		jsonResponse(w, http.StatusNotFound, payload)
+		return selection, false
+	}
+	return selection, true
 }
 
 func transcriptQueryLimit(w http.ResponseWriter, r *http.Request, name string, defaultValue, maximum int) (int, bool) {
@@ -1564,10 +1548,15 @@ func (s *server) applyAgentStatusLifecycle(sessions map[string]any, overrides ma
 			delete(agent, "transition_id")
 			delete(agent, "cooldown_attention_key")
 			delete(agent, "cooldown_acknowledged")
-			if override.workingStoppedTS <= 0 || override.cooldownAttentionKey == "" {
+			if override.workingStoppedTS <= 0 {
 				continue
 			}
+			// A prompt reached from working carries its stop time without a cooldown identity;
+			// Tabber sorts that window by when it stopped working.
 			agent["working_stopped_ts"] = override.workingStoppedTS
+			if override.cooldownAttentionKey == "" {
+				continue
+			}
 			agent["transition_id"] = override.transitionID
 			agent["cooldown_attention_key"] = override.cooldownAttentionKey
 			_, acknowledged, err := s.attentionAckStore().acknowledged(override.cooldownAttentionKey, s.attentionAckNow())
@@ -1612,6 +1601,27 @@ func goTmuxSignalList(value string) []string {
 		return []string{}
 	}
 	return items
+}
+
+// goTmuxSignalWithoutClients drops the named clients from a tmux client count and its
+// comma-separated list, so the count matches what the list still names.
+func goTmuxSignalWithoutClients(count int, list string, drop map[string]struct{}) (int, string) {
+	if len(drop) == 0 {
+		return count, list
+	}
+	kept := make([]string, 0)
+	removed := 0
+	for _, name := range goTmuxSignalList(list) {
+		if _, ok := drop[name]; ok {
+			removed++
+			continue
+		}
+		kept = append(kept, name)
+	}
+	if count -= removed; count < 0 {
+		count = 0
+	}
+	return count, strings.Join(kept, ",")
 }
 
 func goTmuxSignalWindowKey(session, window string) string {
@@ -1757,6 +1767,7 @@ func (s *server) tmuxSignalSnapshot(session string) (map[string]any, int) {
 	}
 
 	clients := make([]map[string]any, 0)
+	controlClients := make(map[string]struct{})
 	for _, line := range strings.Split(strings.TrimSpace(string(clientsOutput)), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -1764,6 +1775,11 @@ func (s *server) tmuxSignalSnapshot(session string) (map[string]any, int) {
 		parts, ok := goTmuxSignalFields(line, 9)
 		if !ok {
 			errorsPayload = append(errorsPayload, "invalid tmux client signal row")
+			continue
+		}
+		if goTmuxSignalBool(parts[6]) {
+			// YOmux's own control-mode observer (or any other control client) is not a viewer.
+			controlClients[parts[0]] = struct{}{}
 			continue
 		}
 		clients = append(clients, map[string]any{"name": parts[0], "session": parts[1], "activity_ts": goTmuxSignalInt(parts[2]), "width": goTmuxSignalInt(parts[3]), "height": goTmuxSignalInt(parts[4]), "flags": parts[5], "control_mode": goTmuxSignalBool(parts[6]), "readonly": goTmuxSignalBool(parts[7]), "user": parts[8]})
@@ -1775,6 +1791,11 @@ func (s *server) tmuxSignalSnapshot(session string) (map[string]any, int) {
 			right := goTmuxSignalInt(window["panes"].([]map[string]any)[j]["pane_index"].(string))
 			return left < right
 		})
+		window["session_attached"], window["session_attached_list"] = goTmuxSignalWithoutClients(window["session_attached"].(int), window["session_attached_list"].(string), controlClients)
+		window["active_clients"], window["active_clients_list"] = goTmuxSignalWithoutClients(window["active_clients"].(int), window["active_clients_list"].(string), controlClients)
+		if session := sessions[window["session"].(string)]; session != nil {
+			session["attached"], session["attached_list"] = window["session_attached"], window["session_attached_list"]
+		}
 		names := make(map[string]struct{})
 		for _, name := range goTmuxSignalList(window["active_clients_list"].(string)) {
 			names[name] = struct{}{}
@@ -1837,8 +1858,12 @@ func (s *server) tmuxSignalSnapshot(session string) (map[string]any, int) {
 	if len(errorsPayload) > 0 {
 		status = http.StatusServiceUnavailable
 	}
+	// scope_session names the one session a filtered read covers ("" for the global inventory).
+	// The browser merges a scoped read into its inventory; replacing the inventory with it would
+	// erase every other session's pane state.
 	return map[string]any{
-		"ok": len(errorsPayload) == 0, "generated_at": float64(time.Now().UnixNano()) / 1e9,
+		"scope_session": target,
+		"ok":            len(errorsPayload) == 0, "generated_at": float64(time.Now().UnixNano()) / 1e9,
 		"compute_ms": time.Since(started).Seconds() * 1000, "window_count": len(windows), "pane_count": len(panes),
 		"client_count": len(clients), "agent_count": len(agents), "sessions": sortedSessions, "session_order": sessionNames,
 		"windows": windows, "clients": clients, "orphan_panes": orphanPanes, "agents": agents, "errors": errorsPayload,

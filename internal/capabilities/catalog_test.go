@@ -99,14 +99,14 @@ func TestRouteCapabilityIsMethodAndOperationAware(t *testing.T) {
 		t.Fatalf("tmux window kill role = %q, want admin", got)
 	}
 	if got := Policy("POST", "/api/yoagent/chat/request-1/cancel").Role; got != "admin" {
-		t.Fatalf("YO!agent cancellation role = %q, want admin", got)
+		t.Fatalf("YO!Agent cancellation role = %q, want admin", got)
 	}
 	if got := Policy("GET", "/api/yoagent/jobs").Role; got != "admin" {
-		t.Fatalf("YO!agent jobs role = %q, want admin", got)
+		t.Fatalf("YO!Agent jobs role = %q, want admin", got)
 	}
 	for _, path := range []string{"/api/yoagent/jobs", "/api/yoagent/jobs/cancel-session", "/api/yoagent/jobs/yj_test/confirm", "/api/yoagent/jobs/yj_test/cancel"} {
 		if policy := Policy("POST", path); policy.Role != "admin" || policy.Capability != "pane.agent.v1" {
-			t.Fatalf("YO!agent job mutation policy for %q = %#v", path, policy)
+			t.Fatalf("YO!Agent job mutation policy for %q = %#v", path, policy)
 		}
 	}
 	if got := RouteCapability("POST", "/api/kill-window"); got != "session.kill.v1" {

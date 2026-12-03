@@ -36,7 +36,7 @@ raw_capture: |
     the merged tab and parity relabel:
 
     Running 1 shell command…
-    └ $ cd /home/keivenc/vortex/parser-toolkits1
+    └ $ cd /home/tester/vortex/parser-toolkits1
 
   ✻ Channelling… (1m 13s · ↓ 1.0k tokens)
     ⎿  Tip: /loop runs any prompt on a recurring schedule. Great for monitoring deploys,

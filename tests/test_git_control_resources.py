@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from yomux_lib.filesystem import git_ops
-from yomux_lib.filesystem.errors import FilesystemError
+from tools.filesystem import git_ops
+from tools.filesystem.errors import FilesystemError
 from tests._git_helpers import git, init_repo
 from tests.helpers.fixture_tools import fixture_script
 
@@ -26,9 +26,9 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from yomux_lib.filesystem import git_ops
-from yomux_lib.filesystem import paths
-from yomux_lib.filesystem.errors import FilesystemError
+from tools.filesystem import git_ops
+from tools.filesystem import paths
+from tools.filesystem.errors import FilesystemError
 descriptor = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
 try:
     if sys.argv[2] == 'small':

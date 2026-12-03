@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib.local_services import client as local_service_client_module
-from yomux_lib.local_services import registry as local_services_registry
-from yomux_lib.local_services import rpc as local_service_rpc_module
-from yomux_lib.filesystem import git_ops
-from yomux_lib.local_services.client import LocalServiceClient
-from yomux_lib.local_services.client import local_service_failure_is_transient
+from tools.local_services import client as local_service_client_module
+from tools.local_services import registry as local_services_registry
+from tools.local_services import rpc as local_service_rpc_module
+from tools.filesystem import git_ops
+from tools.local_services.client import LocalServiceClient
+from tools.local_services.client import local_service_failure_is_transient
 from tests.browser_helpers.browser_layout import _reset_browser_state  # noqa: F401
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.gate_harness import RepeatFailure
@@ -55,8 +55,8 @@ def test_gate_runtime_paths_are_fixture_owned(gate_runtime_paths):
     assert Path(child_tempdir).resolve() == gate_runtime_paths.tmp_dir.resolve()
     assert gate_runtime_paths.auth_config_path == gate_runtime_paths.config_dir / "auth.yaml"
     patched_paths = dict(gate_runtime_paths.patched_module_paths)
-    assert patched_paths["yomux_lib.infra.common.AUTH_CONFIG_PATH"] == gate_runtime_paths.auth_config_path
-    assert patched_paths["yomux_lib.auth.AUTH_CONFIG_PATH"] == gate_runtime_paths.auth_config_path
+    assert patched_paths["tools.infra.common.AUTH_CONFIG_PATH"] == gate_runtime_paths.auth_config_path
+    assert patched_paths["tools.auth.AUTH_CONFIG_PATH"] == gate_runtime_paths.auth_config_path
 
 
 def _leave_predecessor_time_wait(host: str, port: int) -> None:

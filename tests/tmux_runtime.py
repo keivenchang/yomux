@@ -22,9 +22,9 @@ from tools.mockers.transcript import write_records
 from tools.product_environment import apply_yomux_environment_assignments
 from tools.product_environment import product_env
 from tools.product_environment import product_env_names
-from yomux_lib.background_scheduler import pid_is_alive
-from yomux_lib.host_identity import process_start_identity, process_state
-from yomux_lib.tmux_utils import PRODUCT_TMUX_SOCKET_ENV
+from tools.infra.background_scheduler import pid_is_alive
+from tools.infra.host_identity import process_start_identity, process_state
+from tools.tmux.tmux_utils import PRODUCT_TMUX_SOCKET_ENV
 
 
 TMUX_WAIT_INITIAL_POLL_SECONDS = 0.05

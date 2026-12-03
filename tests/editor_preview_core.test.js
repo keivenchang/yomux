@@ -10,6 +10,52 @@ const {
 } = require('./browser_helpers/layout_test_helper');
 const {runEditorPreviewSuite} = require('./browser_helpers/editor_preview_suite');
 
+test('HTML ViewEdit retries belong to their path and mode', () => {
+  const source = fs.readFileSync('static_src/js/yomux/92_codemirror_editor.js', 'utf8');
+  const timers = [];
+  const schedule = vm.runInNewContext(sourceBetween(source,
+    'const htmlViewEditLoadRetryDelaysMs', 'async function renderHtmlViewEditWhenReady') +
+    '\nscheduleHtmlViewEditLoadRetry', {
+      setTimeout: (callback, delay) => timers.push({callback, delay}),
+      recordJsDebugEvent() {}, retryHtmlViewEditLoad() {},
+    });
+  const pane = {}, panel = {isConnected: true};
+  const attempt = (path, mode) => ({path, mode, failed: true});
+  schedule(panel, pane, attempt('/first.html', 'split'));
+  schedule(panel, pane, attempt('/first.html', 'split'));
+  schedule(panel, pane, attempt('/second.html', 'split'));
+  schedule(panel, pane, attempt('/second.html', 'preview'));
+  assert.deepStrictEqual(timers.map(timer => timer.delay), [3000, 10000, 3000, 3000]);
+});
+
+test('HTML runtime errors refresh the actual preview pane', () => {
+  const source = fs.readFileSync('static_src/js/yomux/89_preview_renderers.js', 'utf8');
+  const listeners = {}, pane = {}, panel = {pane}, refreshed = [];
+  vm.runInNewContext(sourceBetween(source, "// The debug capture in 10_core_utils", 'function syncHtmlViewEditProblems'), {
+    window: {addEventListener: (type, callback) => { listeners[type] = callback; }},
+    document: {querySelectorAll: () => [panel]},
+    fileEditorPanelPreviewPane: panel => panel.pane,
+    syncHtmlViewEditProblems: value => refreshed.push(value),
+  });
+  listeners.error();
+  listeners.unhandledrejection();
+  assert.deepStrictEqual(refreshed, [pane, pane]);
+});
+
+test('HTML embedded scroll restoration consumes its saved position', () => {
+  const source = fs.readFileSync('static_src/js/yomux/10_core_utils.js', 'utf8');
+  const restored = [], element = {}, container = {_previewEmbeddedScrollPosition: {top: 75, left: 4}};
+  const restore = vm.runInNewContext(sourceBetween(source, 'function restorePreviewEmbeddedScrollPosition',
+    'function restoreElementScrollPosition') + '\nrestorePreviewEmbeddedScrollPosition', {
+    installPreviewEmbeddedScrollOwnershipCapture: () => element,
+    restoreElementScrollPosition: (_element, top, left) => restored.push({top, left}),
+  });
+  assert.equal(restore(container, {}), true);
+  assert.equal(restore(container, {}), true);
+  assert.deepStrictEqual(restored, [{top: 75, left: 4}]);
+  assert.equal(container._previewEmbeddedScrollPosition, undefined);
+});
+
 test('HTML visual source edits preserve surrounding bytes at every text boundary', () => {
   const js = fs.readFileSync('static_src/js/yomux/89_preview_renderers.js', 'utf8');
   const [patch, boundary] = vm.runInNewContext(sourceBetween(js, 'function htmlViewEditPatch', 'function installHtmlViewEdit') +

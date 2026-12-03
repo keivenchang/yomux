@@ -154,7 +154,7 @@ func parseSkill(data []byte, source, fallbackName string, builtin bool) (Skill, 
 	}
 	for _, tool := range tools {
 		if !slices.Contains(managedSkillTools, tool) {
-			return Skill{}, invalidSkill(fmt.Sprintf("unknown YO!agent tool %q", tool))
+			return Skill{}, invalidSkill(fmt.Sprintf("unknown YO!Agent tool %q", tool))
 		}
 	}
 	triggers, err := skillStrings(raw["triggers"], "triggers")
@@ -267,20 +267,20 @@ func readSkillFile(path string, limit int64) ([]byte, error) {
 }
 
 func skillContextLine(skill Skill) string {
-	return fmt.Sprintf("YO!agent skill `%s` (%s): %s; tools: %s", skill.Name, skill.Kind, skill.Description, strings.Join(skill.Tools, ", "))
+	return fmt.Sprintf("YO!Agent skill `%s` (%s): %s; tools: %s", skill.Name, skill.Kind, skill.Description, strings.Join(skill.Tools, ", "))
 }
 
 func LoadSkillSnapshot(root, configDir string) (SkillSnapshot, error) {
 	if strings.TrimSpace(root) == "" || strings.TrimSpace(configDir) == "" {
-		return SkillSnapshot{}, errors.New("YO!agent skill paths are required")
+		return SkillSnapshot{}, errors.New("YO!Agent skill paths are required")
 	}
-	builtinSkillDir := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
-	builtinContextDir := filepath.Join(root, "yomux_lib", "yoagent", "builtin_context")
+	builtinSkillDir := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
+	builtinContextDir := filepath.Join(root, "internal", "yoagent", "builtin", "context")
 	userSkillsDir := filepath.Join(configDir, "skills.d")
 	userContextDir := filepath.Join(configDir, "context.d")
 	snapshot := SkillSnapshot{
 		OK:           true,
-		BuiltinDirs:  map[string]string{"skills": "yomux_lib/yoagent/builtin_skills", "context": "yomux_lib/yoagent/builtin_context"},
+		BuiltinDirs:  map[string]string{"skills": "internal/yoagent/builtin/skills", "context": "internal/yoagent/builtin/context"},
 		UserDirs:     map[string]string{"root": configDir, "skills": userSkillsDir, "context": userContextDir},
 		AllowedTools: ManagedSkillTools(), Skills: []Skill{}, Contexts: []SkillContext{}, ContextLines: []string{}, Errors: []string{},
 	}
@@ -350,7 +350,7 @@ func LoadSkillSnapshot(root, configDir string) (SkillSnapshot, error) {
 			}
 			item := SkillContext{Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Source: path, Builtin: group.builtin, Text: text}
 			snapshot.Contexts = append(snapshot.Contexts, item)
-			snapshot.ContextLines = append(snapshot.ContextLines, fmt.Sprintf("YO!agent context `%s`: %s", item.Name, item.Text))
+			snapshot.ContextLines = append(snapshot.ContextLines, fmt.Sprintf("YO!Agent context `%s`: %s", item.Name, item.Text))
 		}
 	}
 	snapshot.OK = len(snapshot.Errors) == 0

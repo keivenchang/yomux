@@ -19,9 +19,9 @@ from tests.test_native_launch import authenticated_native_launch_environment  # 
 from tests.test_native_launch import run_native
 from tests.helpers.browser_scenarios import assert_terminal_wheel_observation
 from tests.helpers.browser_scenarios import terminal_wheel_observation
-from yomux_lib.settings import default_settings
-from yomux_lib.settings import read_settings_file
-from yomux_lib.settings import write_settings_file
+from tools.workspace.settings import default_settings
+from tools.workspace.settings import read_settings_file
+from tools.workspace.settings import write_settings_file
 
 
 @pytest.mark.no_browser
@@ -81,8 +81,9 @@ def test_n4_live_source_revision_change_restarts_without_orphaning_old_backends(
     repo = Path(__file__).resolve().parents[1]
     checkout = tmp_path / "upgrade-source"
     checkout.mkdir()
-    for directory in ("cmd", "internal", "static", "assets/runtime"):
+    for directory in ("cmd", "internal", "assets/runtime"):
         shutil.copytree(repo / directory, checkout / directory)
+    (checkout / "static").symlink_to(repo / "static", target_is_directory=True)
     for name in ("go.mod", "go.sum", "version.yaml", "tools/generate_go_version.py"):
         destination = checkout / name
         destination.parent.mkdir(parents=True, exist_ok=True)

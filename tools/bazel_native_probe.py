@@ -32,8 +32,8 @@ def admit_tools():
         subprocess.run(arguments, check=True, capture_output=True, timeout=30)
     if platform.system() == "Darwin":
         identity = ("import os,sys;from pathlib import Path;sys.path.insert(0," + repr(str(ROOT)) + ");"
-                    "from yomux_lib.infra.host_identity import HostIdentity;HostIdentity.from_system(environ={});"
-                    "from yomux_lib.infra.filesystem_preflight import preflight_mutable_roots;"
+                    "from tools.infra.host_identity import HostIdentity;HostIdentity.from_system(environ={});"
+                    "from tools.infra.filesystem_preflight import preflight_mutable_roots;"
                     "preflight_mutable_roots(unix_sockets=[Path(os.environ['TMPDIR'])/'admission.sock'],environ={})")
         subprocess.run([sys.executable, "-I", "-B", "-c", identity], check=True, capture_output=True, timeout=10)
         hardware_types = subprocess.check_output(["system_profiler", "-listDataTypes"], text=True, timeout=10)

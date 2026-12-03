@@ -16,12 +16,12 @@ from tests.helpers.prompt_corpus import PromptCorpus
 from tests.helpers.prompt_corpus import PromptCorpusPreset
 
 from tools import auto_approve_tmux
-from yomux_lib import approvals
-from yomux_lib import prompt_detector
-from yomux_lib.auto_approve_worker import AutoApproveWorker
-from yomux_lib.approval import auto_approve_worker
-from yomux_lib.common import AgentInfo
-from yomux_lib.common import SessionInfo
+from tools.approval import approvals
+from tools.approval import prompt_detector
+from tools.approval.auto_approve_worker import AutoApproveWorker
+from tools.approval import auto_approve_worker
+from tools.infra.common import AgentInfo
+from tools.infra.common import SessionInfo
 
 
 PROMPT_CORPUS_DIR = Path(__file__).resolve().parent / "fixtures" / "prompt_corpus"
@@ -344,7 +344,7 @@ def test_opencode_completed_zephyrus_screen_with_large_blank_gap_is_idle():
         *([""] * 24),
         "  ┃ Build · Zephyrus 3 Ultra Free OpenCode Zen",
         "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
-        "   /home/keivenc ... 30.4K (3%) ctrl+p commands",
+        "   /home/tester ... 30.4K (3%) ctrl+p commands",
     ])
 
     state = prompt_detector.agent_screen_state(
@@ -1039,7 +1039,7 @@ def test_extract_command_rejoins_wrapped_codex_command():
         "  Reason: Verify the persisted YOmux settings file now defaults",
         "  the editor font size to 13.",
         "",
-        '  $ python3 -c "from yomux_lib.settings import settings_payload;',
+        '  $ python3 -c "from tools.workspace.settings import settings_payload;',
         '  print(settings_payload()[\'settings\'][\'appearance\'][\'editor_font_size\'])"',
         "",
         "› 1. Yes, proceed (y)",
@@ -1049,7 +1049,7 @@ def test_extract_command_rejoins_wrapped_codex_command():
     ])
 
     assert prompt_detector.extract_command(visible_text) == (
-        'python3 -c "from yomux_lib.settings import settings_payload; '
+        'python3 -c "from tools.workspace.settings import settings_payload; '
         'print(settings_payload()[\'settings\'][\'appearance\'][\'editor_font_size\'])"'
     )
 
@@ -2158,7 +2158,7 @@ def test_visible_counter_history_clears_when_counter_disappears_before_target_re
     prompt_detector._VISIBLE_STATUS_COUNTER_CACHE.clear()
 
     first = prompt_detector.agent_screen_state(visible_text, pane_target=pane_target, now=1000.0)
-    idle = prompt_detector.agent_screen_state("build finished\nkeivenc@host$ ", pane_target=pane_target, now=1001.0)
+    idle = prompt_detector.agent_screen_state("build finished\ntester@host$ ", pane_target=pane_target, now=1001.0)
     reused = prompt_detector.agent_screen_state(visible_text, pane_target=pane_target, now=1080.0)
 
     assert first["key"] == "working"
@@ -2190,7 +2190,7 @@ def test_visible_counter_is_stale_when_real_output_follows_it():
     visible_text = "\n".join([
         "✽ Tomfoolering… (7m 12s · ↓ 30.1k tokens · almost done thinking with xhigh effort)",
         "build finished",
-        "keivenc@host$ ",
+        "tester@host$ ",
     ])
 
     assert prompt_detector.visible_agent_status_counter(visible_text) is None
@@ -2484,7 +2484,7 @@ def test_visible_choice_prompt_text_ignores_url_query_output_above_idle_prompt()
     visible_text = "\n".join([
         "Ran python3 - <<'PY'",
         " import re, ssl, urllib.request",
-        " from yomux_lib import common",
+        " from tools.infra import common",
         " ... +13 lines",
         " bootstrap_dev= True",
         " css_href= /static/yomux.css?",
@@ -2502,7 +2502,7 @@ def test_ask_user_question_ui_is_needs_input_not_auto_approved():
     # is box-highlighted (no ❯), and a preview box / "Notes:" / "Chat about this" sit between the options
     # and the footer. It must be flagged needs-input, but is NOT a yes/no permission prompt.
     visible_text = "\n".join([
-        "How should separate YO!info and YO!agent tabs look?",
+        "How should separate YO!info and YO!Agent tabs look?",
         "  1. Segmented control under pane tabs",
         "  2. Pills in the content header",
         "┌──────────────────────────────┐",
@@ -2516,7 +2516,7 @@ def test_ask_user_question_ui_is_needs_input_not_auto_approved():
     assert prompt_detector.detect_prompt(visible_text) is None, "AskUserQuestion is not a yes/no permission prompt"
     state = prompt_detector.agent_screen_state(visible_text)
     assert state["key"] == "needs-input"
-    assert state["text"] == "How should separate YO!info and YO!agent tabs look?"
+    assert state["text"] == "How should separate YO!info and YO!Agent tabs look?"
 
 
 def test_ask_user_question_no_selector_with_descriptions_keeps_all_options():

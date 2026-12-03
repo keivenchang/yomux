@@ -25,7 +25,7 @@ from tools.instance_isolation import resolve_row_plan
 from tools.product_environment import product_env_names
 from tools.instance_isolation import scan_port
 from tools.instance_isolation import synthetic_test_environment
-from yomux_lib.infra.root_paths import YomuxRoots
+from tools.infra.root_paths import YomuxRoots
 
 SHORT_TEMP_ROOT = short_temp_base() if "YOMUX_NATIVE_SHORT_TMPDIR" in os.environ else short_temp_base() / "yi"
 

@@ -948,8 +948,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/function syncAppViewportBreakpointClasses\(\)[\s\S]*mobileSinglePaneMode\(\)[\s\S]*classList\?\.toggle\('app-phone-single-pane', phoneSinglePane\)/.test(coreSource) && /body\.app-phone-single-pane \.yomux-dockview \.dv-groupview,[\s\S]*?body\.app-phone-single-pane \.panel\s*\{[\s\S]*?--pane-split-gap:\s*1px/.test(paneCss), 'the shared phone-only single-pane predicate reduces the existing active-ring width to one pixel without changing tablet spacing');
     assert.ok(/topbar-pack-compact-search \.topbar-search\s*\{[\s\S]*?display:\s*inline-flex[\s\S]*?topbar-pack-compact-search \.topbar-search-label-long,[\s\S]*?\.topbar-search-hint\s*\{[\s\S]*?display:\s*none/.test(css), 'the measured Search tier switches to its short label before optional buttons or menus yield');
     assert.ok(/\.actions button\s*\{[\s\S]*?display:\s*inline-grid;[\s\S]*?place-items:\s*center;[\s\S]*?\.actions button::before\s*\{[\s\S]*?display:\s*block;/.test(css), 'topbar action icons use one centered grid shell so the bell and other masked glyphs do not inherit a text baseline offset');
-    const webSource = fs.readFileSync('yomux_lib/web.py', 'utf8');
-    assert.ok(/id="status" class="sub a11y-only" role="status" aria-live="polite"/.test(webSource), 'the legacy generic status text remains assistive feedback instead of visible text beside Exit');
+    const nativeHomeTemplate = fs.readFileSync('cmd/yomux-go/pages/home.gohtml', 'utf8');
+    assert.ok(/id="status" class="sub a11y-only" role="status" aria-live="polite"/.test(nativeHomeTemplate), 'the generic status text remains assistive feedback instead of visible text beside Exit');
   });
 
   test('one-column pane controls minimize the selected tab only when another remains', () => {
@@ -1418,7 +1418,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(/userMessageSnapshot\(error,\s*t\(/.test(terminalSource), false, 'transcript request failures do not cache a translated fallback in persistent state');
   });
 
-  test('open file errors and YO!agent notification titles resolve in the current locale', () => {
+  test('open file errors and YO!Agent notification titles resolve in the current locale', () => {
     const api = loadYomux('', ['1']);
     api.i18nSetCatalogForTest('file-a', {
       'brand.tab.agent': 'Agent A',
@@ -1482,8 +1482,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const terminalSource = fs.readFileSync('static_src/js/yomux/99_client_event_transport.js', 'utf8');
     assert.ok(/function renderErrorEditor[\s\S]*fileErrorText\(state\.error/.test(editorSource), 'file error panes resolve their stored descriptor at render time');
     assert.equal(/fileErrorState\([^)]*t\(/.test(fileSource), false, 'file error state constructors do not receive translated fallback prose');
-    assert.ok(/function yoagentJobNotificationTitle\([^)]*\)[\s\S]*t\('brand\.tab\.agent'\)/.test(terminalSource), 'YO!agent notifications reuse the current localized brand key');
-    assert.equal(terminalSource.includes("notification.title || 'YO!agent'"), false, 'YO!agent notifications have no parallel ASCII brand fallback');
+    assert.ok(/function yoagentJobNotificationTitle\([^)]*\)[\s\S]*t\('brand\.tab\.agent'\)/.test(terminalSource), 'YO!Agent notifications reuse the current localized brand key');
+    assert.equal(terminalSource.includes("notification.title || 'YO!Agent'"), false, 'YO!Agent notifications have no parallel ASCII brand fallback');
   });
 
   await testAsync('settings and file-transfer failures resolve shared structured user messages', async () => {
@@ -1828,7 +1828,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/function statusIndicatorToneClasses\(tone, options = \{\}\)[\s\S]*const pulseEnabled = options\.pulse !== false && statusPulseAnimationEnabled\(\)[\s\S]*tone === STATE_KEY\.working[\s\S]*status-indicator--working', pulseEnabled \? 'heartbeat-pulse'[\s\S]*tone === 'cooldown'[\s\S]*status-indicator--cooldown', pulseEnabled \? 'heartbeat-pulse'[\s\S]*pulseEnabled \? 'attention-pulse'[\s\S]*tone === 'attention'[\s\S]*status-indicator--attention', pulseEnabled \? 'heartbeat-pulse'[\s\S]*pulseEnabled \? 'attention-pulse'[\s\S]*tone === 'active'[\s\S]*status-indicator--active'[\s\S]*tone === 'settled'[\s\S]*status-indicator--settled[\s\S]*tone === STATE_KEY\.idle[\s\S]*status-indicator--idle/.test(layoutSource), 'attention/activity-dot status tones are centralized and can omit pulse classes per rendered item');
     assert.ok(/function updateTopbarActivityStatus\(\)[\s\S]*node\.innerHTML = html[\s\S]*scheduleAgentWindowActivityAnimationSync\(node\)/.test(layoutSource), 'topbar attention rerenders explicitly resync the shared attention animation phase');
     assert.ok(/function topbarActivityCountBallHtml\(count, tone[\s\S]*agentWindowStatusDotHtmlForTone\(tone, \{surface: 'topbar', pulse: false\}\)[\s\S]*statusIndicatorInlineClasses\('',\s*'topbar-activity-count'/.test(layoutSource), 'topbar activity counts route their ball through the live status-dot renderer');
-    assert.ok(/function createTopbarActivityStatus\(\)[\s\S]*return makeButton\(\{[\s\S]*onClick: \(\) => openTabberActivityOverview\(\)/.test(layoutSource), 'the topbar AI activity summary opens Tabber instead of YO!agent through the shared button builder');
+    assert.ok(/function createTopbarActivityStatus\(\)[\s\S]*return makeButton\(\{[\s\S]*onClick: \(\) => openTabberActivityOverview\(\)/.test(layoutSource), 'the topbar AI activity summary opens Tabber instead of YO!Agent through the shared button builder');
     assert.ok(/statusIndicatorTextClasses\(tone,\s*classes\)/.test(layoutSource), 'text status badges inherit shared text status behavior');
     assert.ok(/function statusIndicatorLabelClasses\(tone,\s*\.\.\.classes\)[\s\S]*statusIndicatorModifiedClasses\('status-indicator--label'/.test(layoutSource), 'attention status labels inherit shared status-indicator tone behavior without badge text-transform');
     assert.ok(/function agentWindowStatusDotHtml\(item, options = \{\}\)[\s\S]*const tone = agentWindowStatusToneForItem\(item\)[\s\S]*statusIndicatorDotClasses\(\s*tone,[\s\S]*'agent-window-status-dot'/.test(activitySource), 'tmux sub-window status dots inherit shared dot behavior through the shared activity-tone helper');
@@ -1854,7 +1854,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(/font-size:\s*0\s*;/.test(dotBlock), false, 'status balls keep a visible glyph font size');
     assert.ok(/\.status-indicator--dot\.status-indicator--working\.heartbeat-pulse\s*\{[\s\S]*animation-name:\s*agent-status-opacity-pulse/.test(sessionsCss), 'working balls use the shared opacity pulse instead of a color flash and glow');
     assert.ok(/--agent-status-opacity-subtle-min:\s*0\.16[\s\S]*--agent-status-pulse-min-opacity:\s*var\(--agent-status-opacity-subtle-min\)/.test(tokensCss), 'status opacity pulses inherit one shared subtle minimum token');
-    assert.equal(/status-indicator--working:not\(\.agent-window-status-dot--segmented\)[\s\S]*--agent-status-pulse-min-opacity/.test(sessionsCss), false, 'full-green aggregate Tab circles do not override the shared subtle pulse range');
+    assert.equal(/agent-window-status-dot--segmented/.test(sessionsCss + activitySource), false, 'aggregate Tab marks no longer split into colored segments');
     assert.ok(/\.status-indicator--dot\.status-indicator--cooldown\.heartbeat-pulse\s*\{[\s\S]*animation-name:\s*agent-status-opacity-pulse/.test(sessionsCss), 'yellow cooldown balls use the same opacity pulse as working balls');
     assert.ok(/@keyframes agent-status-opacity-pulse\s*\{[\s\S]*opacity:\s*var\(--agent-status-pulse-min-opacity\)[\s\S]*opacity:\s*1/.test(sessionsCss), 'one shared keyframe inherits the status opacity range');
     assert.equal(/working-ball-hard-flash/.test(sessionsCss), false, 'working ball color-flash keyframes are removed');
@@ -1868,17 +1868,17 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/\.tmux-window-button \.tmux-window-name-label\s*\{[\s\S]*gap:\s*var\(--space-1\)/.test(paneTabsCss), 'sub-window agent identity and labels share a visible one-pixel minimum gap');
     assert.ok(/\.agent-window-status-placeholder\s*\{[\s\S]*inline-size:\s*var\(--agent-status-ball-size\)/.test(paneTabsCss) && /gap:\s*var\(--space-3\)/.test(paneTabsCss), 'window glyphs and invisible holders inherit the common slot');
     assert.ok(/\.agent-window-activity\s*\{[\s\S]*--agent-status-ball-size:\s*var\(--agent-status-ball-size-base\)/.test(sessionsCss), 'the shared activity wrapper owns the base agent status-ball size token');
-    assert.ok(new RegExp(`--agent-status-working-rgb:\\s*82 210 115[\\s\\S]*--agent-status-attention-ring-rgb:\\s*255 51 71[\\s\\S]*--agent-status-cooldown:\\s*${UI_PINS.agentStatusCooldown}[\\s\\S]*--agent-status-cooldown-rgb:\\s*255 214 51`).test(tokensCss), 'working, attention, and cooldown ring RGB values have one shared token owner');
+    assert.ok(new RegExp(`--agent-status-working-rgb:\\s*82 210 115[\\s\\S]*--agent-status-attention-ring-rgb:\\s*255 214 51[\\s\\S]*--agent-status-unavailable-ring-rgb:\\s*255 51 71[\\s\\S]*--agent-status-cooldown:\\s*${UI_PINS.agentStatusCooldown}[\\s\\S]*--agent-status-cooldown-rgb:\\s*var\\(--agent-status-working-rgb\\)`).test(tokensCss), 'working, ASK, unavailable, and cooldown ring RGB values have one shared token owner');
     assert.ok(/--agent-status-ball-size-base:\s*9px/.test(sessionsCss), 'every status surface uses the selected compact slot');
     assert.equal(paneTabsCss.includes('--subwindow-status-'), false, 'window chrome has no separate status geometry or paint');
     assert.ok(/agent-window-status-dot--acknowledging[\s\S]*--agent-status-ball-fill:\s*var\(--muted\)/.test(sessionsCss), 'acknowledgment paint has one shared gray owner');
-    assert.ok(/const acknowledgementShapeTone = item\.state === 'unavailable' \? 'blocked' : item\.state[\s\S]*const acknowledgementShapeClass = acknowledging && agentWindowVisibleTone\(item\.state\)[\s\S]*`status-indicator--\$\{acknowledgementShapeTone\}`[\s\S]*acknowledgementShapeClass/.test(activitySource), 'gray acknowledgement keeps the original play-triangle, stop-square, or pause-bar shape modifier');
+    assert.ok(/const acknowledgementShapeTone = item\.state === 'unavailable' \? 'blocked' : item\.state[\s\S]*const acknowledgementShapeClass = acknowledging && agentWindowVisibleTone\(item\.state\)[\s\S]*`status-indicator--\$\{acknowledgementShapeTone\}`[\s\S]*acknowledgementShapeClass/.test(activitySource), 'gray acknowledgement keeps the original spinner, dot, or pause mark modifier');
     assert.ok(/function agentWindowAcknowledgementVisualDurationMs\(\)[\s\S]*attentionAnimationDurationMs\(agentStatusPulsePeriodMs\)/.test(activitySource) && /const durationMs = agentWindowAcknowledgementVisualDurationMs\(\)[\s\S]*setTimeout\([\s\S]*}, durationMs\)/.test(activitySource), 'gray acknowledgement lifetime comes from the configured status-ball pulse period');
     assert.ok(/@keyframes agent-status-acknowledgement-fade\s*\{[\s\S]*0%\s*\{\s*opacity:\s*1[\s\S]*100%\s*\{\s*opacity:\s*0/.test(sessionsCss) && /agent-window-status-dot--acknowledging[\s\S]*animation-name:\s*agent-status-acknowledgement-fade[\s\S]*animation-duration:\s*var\(--agent-status-acknowledgement-duration, var\(--pulse-duration\)\)/.test(sessionsCss), 'one shared one-way fade retires gray live and preview markers over the pulse period');
     assert.ok(/const agentWindowActivityRecords = new Map\(\)[\s\S]*function createAgentWindowActivityRecord\(\)[\s\S]*activity:\s*null[\s\S]*stoppedRefresh:\s*null[\s\S]*transitionPulseRefresh:\s*null[\s\S]*acknowledgedStoppedAt:\s*0[\s\S]*acknowledgementVisual:\s*null/.test(activitySource), 'one per-window transition record owns activity, both refresh timers, stopped acknowledgement, and acknowledgement visual state');
     assert.equal(/agentWindowActivityStates|agentWindowStoppedTimers|agentWindowTransitionPulseTimers|agentWindowAcknowledgedStops|agentWindowAcknowledgementVisuals/.test(activitySource), false, 'parallel per-window state maps stay removed');
     assert.ok(/record\.acknowledgementVisual = \{startedAtMs, untilMs, durationMs, timer, acknowledgementKey, refreshed: options\.refresh !== false, agent: visualAgent\}/.test(activitySource) && /acknowledgementElapsedMs:\s*Math\.max\(0, Date\.now\(\) - acknowledgementVisual\.startedAtMs\)/.test(activitySource) && /--agent-status-acknowledgement-delay: \$\{-elapsedMs \/ 1000\}s/.test(activitySource), 'gray fade progress survives live window-bar rerenders instead of restarting from opaque');
-    assert.ok(/function preferencesStatusPulseExampleHtml\(\)[\s\S]*const states = AGENT_WINDOW_VISIBLE_TONES[\s\S]*groupHtml\('tab'\)[\s\S]*groupHtml\('subwindow'\)[\s\S]*groupHtml\('acknowledgement'\)/.test(preferencesSource) && /function preferencesStatusPulseExampleMarkerHtml\(state, group\)[\s\S]*pref\.performance\.statusSample\.acknowledged[\s\S]*agentWindowStatusSampleItem\(state, sampleOptions\)[\s\S]*agentWindowStatusDotHtmlForTone\(state, sampleOptions\)/.test(preferencesSource), 'Preferences routes colored Tab balls, colored glyphs, and fading gray glyphs through the shared sample item and live dot renderer');
+    assert.ok(/const PREFERENCES_STATUS_PULSE_EXAMPLE_STATES = Object\.freeze\(\[STATE_KEY\.working, 'cooldown', 'attention', 'unavailable'\]\)[\s\S]*function preferencesStatusPulseExampleHtml\(\)[\s\S]*PREFERENCES_STATUS_PULSE_EXAMPLE_STATES\.map/.test(preferencesSource) && /function preferencesStatusPulseExampleMarkerHtml\(state, group\)[\s\S]*agentWindowStatusSampleItem\(state, sampleOptions\)[\s\S]*agentWindowStatusDotHtmlForTone\(state, sampleOptions\)/.test(preferencesSource), 'Preferences routes each distinct status mark once through the shared sample item and live dot renderer');
     assert.ok(/function keyboardLegendStatusSample\(kind, text = '●', options = \{\}\)[\s\S]*agentWindowVisibleTone\(kind\)[\s\S]*agentWindowStatusDotHtmlForTone\(kind,[\s\S]*surface: subwindow \? 'subwindow' : 'legend'/.test(layoutSource), 'keyboard shape and color samples route through the live status-dot renderer');
     assert.equal(/subwindowPulseActive:\s*true/.test(activitySource), false, 'working/play sub-window glyphs use the shared pulseActive path instead of a parallel forever-pulse override');
     assert.ok(/function agentWindowStatusDotHtml\(item, options = \{\}\)[\s\S]*const pulse = !acknowledging && animate && item\.pulseActive !== false;[\s\S]*const subwindowPulse = pulse;[\s\S]*options\.subwindowGlyphPulse === true && subwindowPulse[\s\S]*agent-window-status-dot--subwindow-pulse/.test(activitySource), 'the shared status dot renderer emits the sub-window pulse class from the shared pulseActive lifecycle and keeps acknowledgement gray static');
@@ -1889,10 +1889,13 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(/(?:\.pane-tab|\.dockview-pane-tab)[^{]*\.agent-window-status-dot::before/.test(paneTabsCss + sessionsCss), false, 'Dockview Tab status dots keep the original shared circle glyph and never get sub-window glyph pseudo-elements');
     assert.ok(/\.agent-window-status-dot\s*\{[\s\S]*font-family:\s*var\(--ui-font\)[\s\S]*font-stretch:\s*normal/.test(sessionsCss), 'agent status dots reset inherited condensed tab text so Tabber session-tab balls do not shrink');
     assert.ok(/\.agent-window-status-glyph > \.agent-window-status-dot\s*\{[\s\S]*background:\s*var\(--agent-status-ball-fill, currentColor\)[\s\S]*border:\s*1px solid[\s\S]*filter:\s*none/.test(sessionsCss), 'aggregate Tab status balls are filled and bordered without a static halo');
-    assert.ok(/agent-window-status-dot--segmented[\s\S]*agent-window-status-dot--\$\{aggregateTones\.join\('-'\)\}/.test(activitySource), 'the shared renderer marks mixed parent Tab balls with their complete tone identity');
-    assert.ok(/agent-window-status-dot--attention-cooldown[\s\S]*conic-gradient\(var\(--bad\)[\s\S]*var\(--agent-status-cooldown\)/.test(sessionsCss), 'mixed red/yellow parent Tab balls use crisp conic segments instead of an averaged brown');
-    assert.ok(/agent-window-status-dot--attention-working[\s\S]*conic-gradient\(var\(--bad\)[\s\S]*var\(--pr-status-passing\)/.test(sessionsCss), 'mixed red/green parent Tab balls use the shared two-tone fill');
-    assert.ok(/agent-window-status-dot--attention-cooldown-working[\s\S]*conic-gradient\(var\(--bad\) 0 33\.333%[\s\S]*var\(--agent-status-cooldown\) 33\.333% 66\.666%[\s\S]*var\(--pr-status-passing\) 66\.666% 100%/.test(sessionsCss), 'mixed red/yellow/green parent Tab balls use three equal, crisp segments');
+    assert.ok(/allAggregateTones\.map\(value => `agent-window-status-dot--tone-\$\{value\}`\)/.test(activitySource), 'the shared renderer keeps every present child tone on a mixed parent mark as tone classes');
+    assert.ok(/const AGENT_WINDOW_STATUS_MARK_CLASSES = Object\.freeze\(\{[\s\S]*'agent-window-status-dot--spinner'[\s\S]*'agent-window-status-dot--done'[\s\S]*'agent-window-status-dot--pause'[\s\S]*'agent-window-status-dot--error'/.test(activitySource), 'one map owns the spinner, done dot, ASK pause, and error dot marks');
+    assert.ok(/\.agent-window-status-dot--spinner::before\s*\{[\s\S]*border-inline-start-color:\s*var\(--agent-status-working-arc\)[\s\S]*animation:\s*agent-status-spinner-rotate/.test(sessionsCss), 'the working mark is a ring whose blue arc rotates');
+    assert.ok(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.agent-window-status-dot--spinner::before,[\s\S]*agent-window-status-dot--unseen\s*\{\s*animation:\s*none/.test(sessionsCss), 'reduced motion shows a static ring and a steady pause');
+    assert.ok(/\.agent-window-status-dot--pause:not\(\.agent-window-status-dot--acknowledging\)\s*\{\s*--agent-status-ball-fill:\s*var\(--agent-status-pause\)/.test(sessionsCss), 'the ASK pause uses the yellow pause token');
+    assert.ok(/agent-window-status-dot--pause\.agent-window-status-dot--unseen\s*\{\s*animation:\s*agent-status-opacity-pulse/.test(sessionsCss) && /agent-window-status-dot--pause\.agent-window-status-dot--seen\s*\{\s*animation:\s*none/.test(sessionsCss), 'the ASK pause flashes until seen, then stays steady');
+    assert.equal(/conic-gradient/.test(sessionsCss), false, 'mixed parent Tab marks no longer use conic color segments');
     assert.ok(/const AGENT_WINDOW_VISIBLE_TONES = Object\.freeze\(\[STATE_KEY\.working, 'attention', 'blocked', 'unavailable', 'cooldown'\]\)[\s\S]*function agentWindowVisibleTone\(value\)[\s\S]*AGENT_WINDOW_VISIBLE_TONES\.includes\(value\)[\s\S]*function agentWindowStatusClassification\(item\)[\s\S]*item\?\.acknowledging === true[\s\S]*'acknowledged'[\s\S]*item\?\.acknowledged === true[\s\S]*activity\}[\s\S]*function agentWindowStatusToneForItem\(item\)[\s\S]*agentWindowStatusClassification\(item\)\.tone/.test(activitySource), 'one shared status-tone classifier renders blocked, unavailable, and the temporary gray acknowledgement before removing an acknowledged window from every surface');
     assert.equal((activitySource.match(/AGENT_WINDOW_VISIBLE_TONES\.includes/g) || []).length, 1, 'every visible-tone membership check routes through the one shared helper');
     const coreSource = fs.readFileSync('static_src/js/yomux/10_core_utils.js', 'utf8');
@@ -1900,7 +1903,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/const AGENT_WINDOW_AGGREGATE_TONES = Object\.freeze\(\['attention', 'blocked', 'unavailable', 'cooldown', STATE_KEY\.working\]\)[\s\S]*function sessionAgentWindowStatusSummary\(session, info = null, autoPayload = null\)[\s\S]*let acknowledging = null;[\s\S]*let acknowledgement = null;[\s\S]*visibleItems\.push\(\{agent, item, tone\}\)[\s\S]*if \(tone === 'acknowledged'\) acknowledging = \{agent, item\};[\s\S]*\['attention', 'blocked', 'cooldown'\]\.includes\(tone\)[\s\S]*acknowledgement = \{agent, item\};[\s\S]*if \(acknowledging\) selected = acknowledging;[\s\S]*const allAggregateTones = AGENT_WINDOW_AGGREGATE_TONES[\s\S]*pulseActive: visibleItems\.some[\s\S]*aggregateTones/.test(activitySource), 'the shared model retains blocked, unavailable, and every other visible child tone, briefly mirrors a child acknowledgement, and retains the highest-priority acknowledgeable child');
     assert.ok(/\.agent-window-activity--working \.agent-window-status-dot,[\s\S]*\.agent-window-activity--attention \.agent-window-status-dot,[\s\S]*\.agent-window-activity--blocked \.agent-window-status-dot,[\s\S]*\.agent-window-activity--unavailable \.agent-window-status-dot,[\s\S]*\.agent-window-activity--cooldown \.agent-window-status-dot\s*\{[\s\S]*font-size:\s*var\(--agent-status-ball-size\)/.test(sessionsCss), 'agent status dots inherit glyph size from the shared activity wrapper');
     assert.equal(((sessionsCss + paneTabsCss).match(/--agent-status-ball-size:/g) || []).length, 2, 'agent status-ball size has shared context and direct glyph fallback');
-    assert.ok(/function agentWindowActivityIconHtml\(agentKey, state, idleSeconds, options = \{\}\)[\s\S]*const acknowledged = item\?\.acknowledged === true;[\s\S]*if \(acknowledged && statusOnly\) return ''[\s\S]*const markerHtml = acknowledged \? '' : agentWindowStatusDotHtml/.test(activitySource), 'acknowledgement removes the transient ball/play/pause/stop glyph while preserving the stable sub-window agent identity');
+    assert.ok(/function agentWindowActivityIconHtml\(agentKey, state, idleSeconds, options = \{\}\)[\s\S]*const acknowledged = item\?\.acknowledged === true;[\s\S]*if \(acknowledged && statusOnly && !seenPause\) return ''[\s\S]*const markerHtml = \(acknowledged && !seenPause\) \|\| options\.hideStatusMarker === true \? '' : agentWindowStatusDotHtml/.test(activitySource), 'acknowledgement removes a done dot but keeps a steady ASK pause, preserving the stable sub-window agent identity');
     assert.equal(/font-size:\s*calc\(var\(--agent-window-icon-size\)/.test(sessionsCss), false, 'status balls do not size themselves from the surface-specific agent icon token');
     assert.equal(/agent-symbol-status-alternate|agent-status-dot-alternate|--agent-alternate-animation-delay|--agent-alternate-pulse-duration/.test(sessionsCss + activitySource + layoutSource), false, 'agent status indicators no longer alternate symbol and ball');
     assert.equal(/\.agent-window-activity--attention,\s*\.agent-window-activity--cooldown\s*\{[\s\S]*display:\s*inline-grid/.test(sessionsCss), false, 'attention/cooldown agent glyphs and dots are not grid-stacked overlays');
@@ -1908,15 +1911,17 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/function agentWindowTransitionPulseActive\(startedAt, nowSeconds = Date\.now\(\) \/ 1000\)[\s\S]*agentWindowTransitionGlowActive\(startedAt, nowSeconds\)/.test(activitySource) && /agent-window-status-dot--transition-pulse/.test(activitySource) && /\.agent-window-status-dot--transition-pulse:not\(\.heartbeat-pulse\)\s*\{[\s\S]*animation-name:\s*agent-status-opacity-pulse/.test(sessionsCss), 'new and color-changing status balls use the shared opacity pulse for the configured transition duration');
     assert.ok(/\.status-indicator--dot\.status-indicator--cooldown\.heartbeat-pulse\s*\{[\s\S]*animation-name:\s*agent-status-opacity-pulse/.test(sessionsCss), 'yellow cooldown status balls use the shared opacity pulse when pulsing is enabled');
     assert.ok(layoutSource.includes("status-indicator--cooldown', pulseEnabled ? 'heartbeat-pulse'") && layoutSource.includes("pulseEnabled ? 'attention-pulse'"), 'cooldown tone opts into the shared pulse classes only when status pulse is enabled');
-    assert.ok(/\.status-indicator--cooldown\s*\{[^}]*color:\s*var\(--agent-status-cooldown\)[^}]*--agent-status-ball-fill:\s*var\(--agent-status-cooldown\)/.test(sessionsCss), 'cooldown markers use the vibrant agent yellow as their filled-ball owner');
+    assert.ok(/\.status-indicator--cooldown\s*\{[^}]*color:\s*var\(--agent-status-cooldown\)[^}]*--agent-status-ball-fill:\s*var\(--agent-status-cooldown\)/.test(sessionsCss), 'cooldown markers use the done-green token as their filled-ball owner');
     assert.equal(/\.status-indicator--dot\.status-indicator--working\.heartbeat-pulse,[\s\S]*?animation-name:\s*command-palette-thinking/.test(sessionsCss), false, 'status dots do not use the old command-palette-thinking pulse');
     assert.equal((sessionsCss + treeCss).includes('82 210 115'), false, 'working ring RGB literals do not escape the shared token sheet');
     assert.ok(/\.agent-window-agent-icon--active\.agent-icon\.codex\s*\{[^}]*--agent-working-glow-rgb:\s*102 126 248/.test(sessionsCss), 'the --active Codex glyph glows with the Codex icon color (working uses the green ball, not a per-agent glow)');
     assert.ok(/\.agent-window-agent-icon--active\.agent-icon\.claude\s*\{[^}]*--agent-working-glow-rgb:\s*207 117 84/.test(sessionsCss), 'the --active Claude glyph glows with the Claude icon color (working uses the green ball, not a per-agent glow)');
-    assert.ok(/\.status-indicator--dot\.status-indicator--cooldown\s*\{[^}]*color:\s*var\(--agent-status-cooldown\)/.test(sessionsCss), 'cooldown dot is vibrant yellow');
+    assert.ok(/\.status-indicator--dot\.status-indicator--cooldown\s*\{[^}]*color:\s*var\(--agent-status-cooldown\)/.test(sessionsCss), 'cooldown dot uses the done-green token');
     assert.ok(/\.status-indicator--active\s*\{[^}]*color:\s*var\(--file-tree-recency-max-contrast, var\(--text\)\)/.test(sessionsCss), 'active labels use the same max-contrast token as plain hot recency');
-    assert.ok(/\.status-indicator--attention,[\s\S]*?status-indicator--blocked\s*\{[^}]*--agent-status-ball-fill:\s*var\(--bad\)[^}]*--attention-ring-rgb:\s*var\(--agent-status-attention-ring-rgb\)/.test(sessionsCss), 'attention markers use the shared red ring token instead of a local RGB tuple');
-    assert.ok(/\.status-indicator--dot\.status-indicator--attention\s*\{[^}]*color:\s*var\(--bad\)/.test(sessionsCss), 'attention dot glyphs use saturated red instead of pale danger text');
+    assert.ok(/\.status-indicator--attention,[\s\S]*?status-indicator--blocked\s*\{[^}]*--agent-status-ball-fill:\s*var\(--agent-status-pause\)[^}]*--attention-ring-rgb:\s*var\(--agent-status-attention-ring-rgb\)/.test(sessionsCss), 'ASK markers use the shared yellow pause tokens instead of a local RGB tuple');
+    assert.ok(/\.status-indicator--unavailable\s*\{[^}]*--agent-status-ball-fill:\s*var\(--bad\)[^}]*--attention-ring-rgb:\s*var\(--agent-status-unavailable-ring-rgb\)/.test(sessionsCss), 'only an unavailable agent uses the red tokens');
+    assert.ok(/\.status-indicator--dot\.status-indicator--attention,\s*\.status-indicator--dot\.status-indicator--blocked\s*\{[^}]*color:\s*var\(--agent-status-pause\)/.test(sessionsCss), 'ASK dot glyphs use the saturated yellow pause token instead of pale text');
+    assert.ok(/\.status-indicator--dot\.status-indicator--unavailable\s*\{[^}]*color:\s*var\(--bad\)/.test(sessionsCss), 'unavailable dot glyphs use saturated red instead of pale danger text');
     assert.equal(/status-indicator--idle[\s\S]{0,160}animation/.test(sessionsCss), false, 'idle circle markers stay static');
     assert.ok(/@media \(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*\.heartbeat-pulse[\s\S]*animation:\s*none/.test(sessionsCss), 'generic heartbeat motion is still suppressed by the reduced-motion rule before status indicators re-declare their pulse cadence');
     assert.ok(/\.attention-pulse\s*\{[^}]*animation-name:\s*attention-ring-fade/.test(sessionsCss), 'recency and attention share the attention-ring-fade animation parent');
@@ -3093,7 +3098,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(api.agentWindowVisibleToneForTest('active'), false, 'active is not silently added to the visible status-tone set');
     assert.equal(api.agentWindowStatusToneForItemForTest({state: 'unavailable', icon: '?'}), 'unavailable', 'unavailable reaches the shared status classifier');
     assert.equal(api.agentWindowStatusItemVisualRankForTest({state: 'unavailable', icon: '?'}), 0, 'unavailable is ranked as red attention rather than settled idle');
-    assert.ok(api.agentWindowStatusDotHtmlForTest({state: 'unavailable', icon: '?'}).includes('status-indicator--blocked'), 'unavailable renders with the blocked red tone');
+    assert.ok(api.agentWindowStatusDotHtmlForTest({state: 'unavailable', icon: '?'}).includes('status-indicator--unavailable'), 'unavailable renders with the red unavailable tone');
     assert.equal(api.agentWindowStatusToneForItemForTest({state: 'active', icon: '●'}), '', 'non-status tones are rejected by the item classifier');
     assert.equal(api.agentWindowStatusDotHtmlForTest({state: 'active', icon: '●'}), '', 'non-status tones are rejected by the status-dot renderer');
     const acknowledgingToneItem = {state: 'working', icon: '●', pulseActive: false, acknowledging: true};
@@ -3114,9 +3119,9 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(sharedSubwindowDot.includes('role="img"') && sharedSubwindowDot.includes('aria-label="Working"'), 'the shared tone adapter preserves accessible sample labels');
     const topbarToneHtml = api.topbarActivityCountBallHtmlForTest(2, 'attention', 'topbar-activity-ask');
     assert.ok(topbarToneHtml.includes(api.agentWindowStatusDotHtmlForToneForTest('attention', {surface: 'topbar', pulse: false})), 'topbar count balls contain the exact shared live-renderer markup');
-    assert.ok(api.keyboardLegendStatusSampleForTest('cooldown', '●', {glyph: true}).includes('agent-window-activity--subwindow'), 'keyboard play/stop/pause samples use the renderer-owned sub-window surface class');
+    assert.ok(api.keyboardLegendStatusSampleForTest('cooldown', '●', {glyph: true}).includes('agent-window-activity--subwindow'), 'keyboard status-mark samples use the renderer-owned sub-window surface class');
     const preferencesToneHtml = api.preferencesStatusPulseExampleHtmlForTest();
-    assert.ok(preferencesToneHtml.includes('aria-label="Status pulse"') && preferencesToneHtml.includes('aria-label="Acknowledged status"'), 'Preferences status samples use translated labels through the shared adapter');
+    assert.ok(preferencesToneHtml.includes('aria-label="Status pulse"') && preferencesToneHtml.includes('aria-label="ASK"') && !preferencesToneHtml.includes('aria-label="Acknowledged status"'), 'Preferences status samples use the shared labels, naming the waiting state ASK');
     assert.equal(api.agentWindowActivityIconForTest('codex', 'working', 0).icon, '●', 'working AI windows use the shared working icon');
     assert.equal(api.agentWindowActivityIconForTest('claude', 'idle', 60), null, 'idle AI windows show the agent glyph only, not a black/hollow dot');
     assert.equal(api.agentWindowActivityIconForTest('claude', 'idle', 10), null, 'recent idle AI windows do not show an idle icon yet');
@@ -3261,7 +3266,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(acknowledgedAttention.transitionPulseActive, false, 'acknowledged red attention does not transition-pulse');
     const acknowledgedCodexHtml = api.agentWindowActivityIconHtmlForStatusForTest({kind: 'codex', state: 'needs-input', attention_key: 'ack-red-key', attention_acknowledged: true}, 'codex', '1');
     assert.ok(acknowledgedCodexHtml.includes('agent-icon codex'), 'an acknowledged Codex sub-window keeps its stable identity icon');
-    assert.equal(acknowledgedCodexHtml.includes('agent-window-status-dot'), false, 'an acknowledged Codex sub-window removes its transient red marker');
+    assert.ok(/agent-window-status-dot--pause[^"]*agent-window-status-dot--seen/.test(acknowledgedCodexHtml) && !acknowledgedCodexHtml.includes('agent-window-status-dot--unseen'), 'an acknowledged Codex sub-window keeps a steady yellow ASK pause');
     assert.equal(api.agentWindowActivityIconForTest('codex', 'approval', 0, {transitionKey, nowSeconds: 1062, scheduleRefresh: false}).state, 'attention', 'approval prompts use the same persistent red attention state');
     assert.equal(api.agentWindowActivityIconForTest('codex', 'idle', 120, {transitionKey: 'cold-idle', nowSeconds: 2000, scheduleRefresh: false}), null, 'an AI window never observed working stays glyph-only instead of showing a black idle dot');
     api.setAutoApproveStateForTest('1', {agent_windows: [
@@ -3310,7 +3315,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]}});
     const sharedAcknowledgedRows = api.sessionAgentWindowStatusPayloadsForTest('1', {panes: [{window: '2', window_name: 'codex', process_label: 'codex', window_active: true, active: true}]});
     assert.equal(sharedAcknowledgedRows.find(row => row.kind === 'codex' && row.window_index === 2)?.attention_acknowledged, true, 'a fresh shared acknowledgement beats the stale unacknowledged Tabber row for the same prompt');
-    assert.equal(/status-indicator--attention/.test(api.tmuxWindowBarHtml('1', {panes: [{window: '2', window_name: 'codex', process_label: 'codex', window_active: true, active: true}]})), false, 'the acknowledged prompt clears the red Tab marker without waiting for Tabber cache expiry');
+    const acknowledgedBarHtml = api.tmuxWindowBarHtml('1', {panes: [{window: '2', window_name: 'codex', process_label: 'codex', window_active: true, active: true}]});
+    assert.ok(/agent-window-status-dot--seen/.test(acknowledgedBarHtml) && !/agent-window-status-dot--unseen/.test(acknowledgedBarHtml), 'the acknowledged prompt stops the flashing ASK pause without waiting for Tabber cache expiry');
     api.setAutoApproveStateForTest('1', {agent_windows: [
       {kind: 'codex', state: 'idle', window_index: 2, window_label: '2:codex', working_stopped_ts: 300},
     ]});
@@ -3367,8 +3373,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const acknowledgedTabberWindow = api.buildTabberNormalRowsForTest().filter(row => row.tabber?.session === '1').find(row => row.tabber?.windowIndex === 2);
     const acknowledgedInfo = api.infoTreeHtmlForTest([sourceRecord], ['ai']);
     assert.equal(acknowledgedPaneTab.includes('status-indicator--attention'), false, 'the regular Tab hides an acknowledged canonical red state');
-    assert.equal(acknowledgedTabberWindow?.tabber.activityIconHtml.includes('status-indicator--attention'), false, 'Tabber hides the same acknowledged canonical red state');
-    assert.equal(acknowledgedInfo.includes('status-indicator--attention'), false, 'YO!info preserves the acknowledgement fields from the canonical row');
+    assert.equal(acknowledgedTabberWindow?.tabber.activityIconHtml.includes('agent-window-status-dot--unseen'), false, 'Tabber stops flashing the same acknowledged canonical ASK state');
+    assert.ok(!acknowledgedInfo.includes('agent-window-status-dot--unseen'), 'YO!info preserves the acknowledgement fields from the canonical row');
     assert.notEqual(api.infoPanelRenderSignatureForTest(), signatureBeforeAcknowledgement, 'an auto-approve acknowledgement invalidates the YO!info render cache even when transcript metadata is unchanged');
     api.setAutoApproveStateForTest('1', {agent_windows: []});
     const noCanonicalRows = api.sessionAgentWindowStatusPayloadsForTest('1', sourceInfo);
@@ -3390,8 +3396,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     api.applyAttentionAcknowledgementResponseForTest({acknowledged: [repeatedAskKey]});
     const repeatedAskOptimisticAck = api.tmuxWindowBarHtml('1', repeatedAskPaneInfo);
     const repeatedAskOptimisticParentAck = api.tmuxPaneTabHtml('1', repeatedAskPaneInfo, null, false);
-    assert.equal(repeatedAskOptimisticAck.includes('agent-window-status-dot'), false, 'the acknowledgement response immediately clears the red stop while the next backend poll is pending');
-    assert.ok(repeatedAskOptimisticAck.includes('agent-window-status-placeholder'), 'an acknowledged sub-window keeps an invisible play/pause/stop slot before its AI icon');
+    assert.equal(repeatedAskOptimisticAck.includes('agent-window-status-dot--unseen'), false, 'the acknowledgement response immediately stops the flashing ASK pause while the next backend poll is pending');
+    assert.ok(/agent-window-status-dot--pause[^"]*agent-window-status-dot--seen/.test(repeatedAskOptimisticAck), 'an acknowledged sub-window keeps a steady ASK pause in its status slot before its AI icon');
     assert.ok(repeatedAskOptimisticParentAck.includes('session-agent-activity-marker--placeholder'), 'the optimistic acknowledgement clears the parent red ball but preserves its invisible layout column');
     assert.equal(/status-indicator--attention/.test(repeatedAskOptimisticParentAck), false, 'the optimistic acknowledgement clears the parent red state');
     const slowAckKey = '8001:2:slow-ack';
@@ -3416,7 +3422,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     api.setAutoApproveStateForTest('1', generatedWindowPayload);
     const staleGeneratedWindowBar = api.tmuxWindowBarHtml('1', repeatedAskPaneInfo);
     const staleGeneratedParentTab = api.tmuxPaneTabHtml('1', repeatedAskPaneInfo, null, false);
-    assert.equal(staleGeneratedWindowBar.includes('agent-window-status-dot'), false, 'a delayed false snapshot cannot re-arm a server-generated acknowledgement key after terminal input');
+    assert.equal(staleGeneratedWindowBar.includes('agent-window-status-dot--unseen'), false, 'a delayed false snapshot cannot re-arm a server-generated acknowledgement key after terminal input');
     assert.equal(staleGeneratedParentTab.includes('status-indicator--attention'), false, 'the stale generated snapshot cannot restore its parent Tab red/yellow ball');
     api.setAutoApproveStateForTest('1', {agent_windows: [
       {kind: 'codex', state: 'working', window_index: 3, last_active_ts: nowSeconds, window_label: '3:codex'},
@@ -3547,7 +3553,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(source.includes("if (event.target?.closest?.('[data-js-debug-range-slider], .js-debug-line-chart, [data-js-debug-zoom-reset]')) return;"), 'YO!stats graph gestures bypass panel focus rerenders that replace native controls');
     assert.ok(/function acknowledgeTerminalAttentionFromUserAction\(session, windowIndex = null, options = \{\}\)[\s\S]*const view = typeof tabberViewDescriptorForSession === 'function' \? tabberViewDescriptorForSession\(sessionKey\) : null;[\s\S]*const targetSession = view\?\.sourceSession \|\| sessionKey;[\s\S]*const targetWindowIndex = view \? view\.windowIndex : windowIndex;[\s\S]*const explicitWindowIndex = targetWindowIndex !== null && targetWindowIndex !== undefined;[\s\S]*explicitWindowIndex \? targetWindowIndex : null/.test(source), 'grouped Tabber aliases acknowledge the source window while direct sub-window actions preserve their explicit target');
     assert.ok(/function appendTabSplitCommands\(menu, item, options = \{\}\)[\s\S]*menu\.appendChild\(actionGroups\);\s*\}/.test(source), 'Move/Swap controls flow directly into Expand pane without a stray separator');
-    assert.ok(/const autoTarget = event\.target\.closest\('\[data-auto-session\]'\);[\s\S]*if \(item === activeItemForSide\(side\)\) setFocusedPanelItem\(item, \{userInitiated: true\}\);[\s\S]*'pane-tab-auto-approve':[\s\S]*if \(shouldRefocus\) focusPanel\(item, \{userInitiated: true\}\);/.test(source), 'pane-tab YO pointer gestures route through the same user-initiated focus transaction as tab clicks and keyboard activation');
+    assert.ok(/const autoTarget = event\.target\.closest\('\[data-auto-session\]'\);[\s\S]*if \(item === activeItemForSide\(side\)\) setFocusedPanelItem\(item, \{userInitiated: true\}\);[\s\S]*const toggleTabAutoApprove = async autoTarget => \{[\s\S]*if \(shouldRefocus\) focusPanel\(item, \{userInitiated: true\}\);[\s\S]*'pane-tab-auto-approve': \(_event, autoTarget\) => toggleTabAutoApprove\(autoTarget\)[\s\S]*bindTouchTapActivation\(scope, tab, '\[data-auto-session\]'[\s\S]*void toggleTabAutoApprove\(autoTarget\);/.test(source), 'pane-tab YO pointer gestures route through the same user-initiated focus transaction as tab clicks and keyboard activation');
     assert.ok(/\.panel\.details-collapsed \.pane-info-bar,[\s\S]*\.panel\.details-collapsed \.panel-detail-row\s*\{[\s\S]*display:\s*none/.test(yoloCss), 'Info Bar window bar collapses with the Info Bar');
     assert.equal(yoloCss.includes('.panel-agent-badge'), false, 'DOIT.57 T1: the duplicate Info Bar agent-badge CSS is removed');
     assert.equal(source.includes('panel-agent-slot'), false, 'DOIT.57 T1: no agent-badge slot is rendered in the Info Bar');
@@ -3555,7 +3561,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(/\.tmux-window-button\.active\s*\{[^}]*#[0-9a-fA-F]{3,6}/.test(yoloCss), false, 'DOIT.57 T2: the active window button uses theme-aware tokens, not hardcoded hex');
     assert.ok(/\.changes-file-agent \.agent-icon svg,\s*\.agent-window-activity--subwindow \.agent-icon svg\s*\{[\s\S]*width:\s*14px[\s\S]*height:\s*14px/.test(yoloCss), 'Differ and renderer-marked sub-window agent glyphs share one compact geometry owner');
     assert.ok(/border:\s*1px solid var\(--agent-status-ball-border\)/.test(yoloCss), 'all status glyphs keep the shared visible border');
-    assert.ok(/\.status-indicator--attention\s*\{[\s\S]*--agent-status-ball-fill:\s*var\(--bad\)/.test(yoloCss), 'attention uses the common semantic red fill on every surface');
+    assert.ok(/\.status-indicator--attention,\s*\.status-indicator--blocked\s*\{[^}]*--agent-status-ball-fill:\s*var\(--agent-status-pause\)/.test(yoloCss), 'ASK (attention and blocked) uses the shared yellow pause fill on every surface');
+    assert.ok(/\.status-indicator--unavailable\s*\{[^}]*--agent-status-ball-fill:\s*var\(--bad\)[^}]*--attention-ring-rgb:\s*var\(--agent-status-unavailable-ring-rgb\)/.test(yoloCss), 'only unavailable uses the common semantic red fill and red ring');
     assert.ok(/\.status-indicator--working\s*\{[\s\S]*--agent-status-ball-fill:\s*var\(--pr-status-passing\)/.test(yoloCss), 'working uses the shared green fill');
     assert.ok(/\.agent-window-status-glyph > \.agent-window-status-dot\s*\{[\s\S]*inline-size:\s*var\(--agent-status-ball-size\)[\s\S]*block-size:\s*var\(--agent-status-ball-size\)[\s\S]*border:\s*1px solid var\(--agent-status-ball-border\)[\s\S]*filter:\s*none/.test(yoloCss), 'active session-tab working balls use a real round border instead of a drop-shadow outline');
     assert.equal(/\.tmux-window-button\.active \.agent-window-status-dot[\s\S]{0,260}text-shadow:/.test(yoloCss), false, 'active tmux sub-window glyphs do not rely on text-shadow for border/clip-path shapes');
@@ -3566,14 +3573,14 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(source.includes("agentStatusPulsePeriodMs = initialSetting('performance.agent_status_pulse_period_ms')"), 'status pulse period initializes from the persisted setting');
     assert.ok(source.includes("agentStatusPulsePeriodMs = numberSetting('performance.agent_status_pulse_period_ms')"), 'status pulse period live-updates from settings changes');
     assert.ok(source.includes("if (key === 'cooldown') return 'cooldown'"), 'agent window stopped state maps to the shared cooldown tone instead of red attention');
-    assert.ok(yoloCss.includes('.status-indicator--cooldown') && yoloCss.includes('var(--agent-status-cooldown)'), 'cooldown dot uses the dedicated vibrant agent yellow token');
+    assert.ok(yoloCss.includes('.status-indicator--cooldown') && yoloCss.includes('var(--agent-status-cooldown)'), 'cooldown dot uses the dedicated done-green token');
     assert.ok(/\.agent-window-agent-icon--active\s*\{[^}]*animation-name:\s*agent-symbol-glow-cadence/.test(yoloCss), 'the --active current agent glyph uses the glow-cadence; working renders a static symbol plus a pulsing green play glyph');
     assert.ok(source.includes("tone !== 'active' && !agentWindowVisibleTone(tone)"), 'agent status wrappers receive the shared animation phase style through the shared visible-tone classifier');
     assert.equal(/agent-symbol-status-alternate|agent-status-dot-alternate|--agent-alternate-animation-delay|--agent-alternate-pulse-duration/.test(yoloCss + source), false, 'built assets do not include the old alternating symbol/ball implementation');
     assert.ok(source.includes("status-indicator--cooldown', pulseEnabled ? 'heartbeat-pulse'") && source.includes("pulseEnabled ? 'attention-pulse'"), 'cooldown tone opts into heartbeat in the built source only when status pulse is enabled');
     assert.ok(/\.status-indicator--working\s*\{[^}]*--attention-ring-rgb:\s*var\(--agent-status-working-rgb\)/.test(yoloCss), 'working dots use the shared green ring RGB token in the built CSS');
-    assert.ok(/\.status-indicator--attention,[\s\S]*?status-indicator--blocked\s*\{[^}]*--attention-ring-rgb:\s*var\(--agent-status-attention-ring-rgb\)/.test(yoloCss), 'attention dots use the shared red ring RGB token in the built CSS');
-    assert.ok(/\.status-indicator--cooldown\s*\{[^}]*--attention-ring-rgb:\s*var\(--agent-status-cooldown-rgb\)/.test(yoloCss), 'cooldown dots use the vibrant yellow glow in the built CSS');
+    assert.ok(/\.status-indicator--attention,[\s\S]*?status-indicator--blocked\s*\{[^}]*--attention-ring-rgb:\s*var\(--agent-status-attention-ring-rgb\)/.test(yoloCss), 'ASK dots use the shared attention ring RGB token in the built CSS');
+    assert.ok(/\.status-indicator--cooldown\s*\{[^}]*--attention-ring-rgb:\s*var\(--agent-status-cooldown-rgb\)/.test(yoloCss), 'cooldown dots use the done-green glow in the built CSS');
     assert.equal((yoloCss.match(/255 51 71/g) || []).length, 1, 'the built CSS contains the red ring RGB tuple only at its token owner');
     assert.equal((yoloCss.match(/82 210 115/g) || []).length, 1, 'the built CSS contains the green ring RGB tuple only at its token owner');
     assert.equal(/status-indicator--dot\.status-indicator--working\.heartbeat-pulse[\s\S]{0,240}animation-direction:\s*alternate/.test(yoloCss), false, 'working dots no longer double the pulse period with alternate direction');
@@ -4652,7 +4659,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal((worktreePopover.match(/data-copy-path="\/home\/test\/yolomux\.dev8001"/g) || []).length, 1, 'the path and worktree share one copy control');
     assert.doesNotMatch(worktreePopover, /popover-subtitle-text/, 'a shell without a description does not repeat its branch or project in a subtitle');
     assert.equal(popover.includes('popover-label">desc'), false, 'merged PR popover omits the desc row because the header already carries the PR title');
-    assert.equal(popover.includes('Status check:'), false, 'merged PR popover removes the YO!agent status sentence when the dedicated git row is present');
+    assert.equal(popover.includes('Status check:'), false, 'merged PR popover removes the YO!Agent status sentence when the dedicated git row is present');
     assert.ok(popover.includes('10 dirty · 18 behind'), 'merged PR popover keeps git facts in the dedicated git row');
     const branchListIndex = popover.indexOf('<div class="branch-list"');
     const detailLabels = [...popover.slice(0, branchListIndex).matchAll(/popover-label">([^<]+)/g)].map(match => match[1]);
@@ -4684,7 +4691,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/session-yolo-marker[^"]*active/.test(workingHtml), 'working Claude session tabs keep the YO button visible');
     assert.equal(/session-yolo-marker[^"]*working/.test(workingHtml), false, 'attributed working Claude tabs leave motion to the status ball');
     assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot[\s\S]*status-indicator--working/.test(workingMarkerHtml), 'working Claude session tabs show the shared green status ball');
-    assert.equal(workingMarkerHtml.includes('agent-window-status-dot--segmented'), false, 'a single-tone working session tab uses the full-green parent-circle pulse path');
+    assert.ok(workingMarkerHtml.includes('agent-window-status-dot--spinner'), 'a single-tone working session tab shows the spinner mark');
     assert.equal(workingMarkerHtml.includes('agent-icon claude'), false, 'working Claude session tabs omit the Claude icon');
     assert.ok(workingHtml.indexOf('session-agent-activity-marker') < workingHtml.indexOf('session-yolo-marker'), 'YO button follows the working status ball in the shared leading marker group');
 
@@ -4717,7 +4724,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const yoloMarkerCss = fs.readFileSync('static/yomux.css', 'utf8');
     // The working green ball carries the activity cue; no YO glyph rotates anywhere.
     assert.equal(/\.session-yolo-marker\.working\s*\{[^}]*yolo-marker-rotate/.test(yoloMarkerCss), false, '#23: working YO marker is static (no rotation animation)');
-    assert.equal(/yoagent-(?:waiting|chat)-spinner|yolo-marker-rotate/.test(yoloMarkerCss), false, '#23: YO!agent never renders or rotates a YO spinner');
+    assert.equal(/yoagent-(?:waiting|chat)-spinner|yolo-marker-rotate/.test(yoloMarkerCss), false, '#23: YO!Agent never renders or rotates a YO spinner');
     assert.equal(yoloMarkerCss.includes('--yolo-working-duration'), false, '#23: the dead --yolo-working-duration token is removed');
     assert.equal(/yolo_rotate_ms|yoloRotationDelay|--yolo-rotation-duration|--yolo-rotate-delay/.test(fs.readFileSync('static/yomux.js', 'utf8') + yoloMarkerCss), false, '#23: the old Active YO rotation setting and delay variables are removed');
     assert.equal(/\.session-yolo-marker:not\(\.inactive\):not\(\.locked\):not\(\.working\)/.test(yoloMarkerCss), false, '#23: the ambient idle-rotation rule is deleted (idle markers are static)');
@@ -4911,7 +4918,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]});
     const redTabHtml = api.tmuxPaneTabHtml('4', {panes: []}, null, true);
     const redMarkerHtml = tabActivityMarkerHtml(redTabHtml);
-    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--attention)[^"]*agent-window-status-dot--attention-cooldown/.test(redMarkerHtml), 'red+yellow tab status renders one dual red/yellow parent ball');
+    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--attention)(?=[^"]*agent-window-status-dot--tone-cooldown)[^"]*agent-window-status-dot--pause/.test(redMarkerHtml), 'needs-input plus done children show the single most urgent ASK pause');
     assert.equal(redMarkerHtml.includes('agent-icon'), false, 'red+yellow tab status does not render any agent symbol');
     api.agentWindowActivityIconForTest('codex', 'working', 0, {transitionKey: '4:1::codex', scheduleRefresh: false});
     api.setAutoApproveStateForTest('4', {enabled: true, agent_windows: [
@@ -4920,7 +4927,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]});
     const yellowTabHtml = api.tmuxPaneTabHtml('4', {panes: []}, null, true);
     const yellowMarkerHtml = tabActivityMarkerHtml(yellowTabHtml);
-    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--working)[^"]*agent-window-status-dot--cooldown-working/.test(yellowMarkerHtml), 'yellow+green tab status renders one dual yellow/green parent ball while the live green child remains the session state');
+    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--working)(?=[^"]*agent-window-status-dot--tone-cooldown)[^"]*agent-window-status-dot--spinner/.test(yellowMarkerHtml), 'done plus working children show the working spinner while the live child remains the session state');
     assert.equal(yellowMarkerHtml.includes('agent-icon'), false, 'yellow+green tab status does not render any agent symbol');
     api.agentWindowActivityIconForTest('claude', 'working', 0, {transitionKey: '4:2::claude', nowSeconds: 5000, scheduleRefresh: false});
     api.setAutoApproveStateForTest('4', {enabled: true, agent_windows: [
@@ -4929,7 +4936,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]});
     const transitionYellowTabHtml = api.tmuxPaneTabHtml('4', {panes: []}, null, true);
     assert.ok(/session-agent-activity-marker[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--working)/.test(transitionYellowTabHtml), 'the active working child remains the session state when another child has a server-confirmed yellow transition');
-    assert.ok(transitionYellowTabHtml.includes('agent-window-status-dot--cooldown-working'), 'a server-confirmed yellow transition plus another working child uses the same dual yellow/green parent ball');
+    assert.ok(transitionYellowTabHtml.includes('agent-window-status-dot--spinner') && transitionYellowTabHtml.includes('agent-window-status-dot--tone-cooldown'), 'a server-confirmed done transition plus another working child shows the spinner and keeps the done tone class');
     api.setAutoApproveStateForTest('4', {enabled: true, agent_windows: [
       {kind: 'claude', state: 'needs-input', window_index: 0, window_label: '0:claude'},
       {kind: 'codex', state: 'idle', window_index: 1, window_label: '1:codex', working_stopped_ts: Math.floor(Date.now() / 1000) - 5},
@@ -4937,7 +4944,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]});
     const triTabHtml = api.tmuxPaneTabHtml('4', {panes: []}, null, true);
     const triMarkerHtml = tabActivityMarkerHtml(triTabHtml);
-    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--attention)[^"]*agent-window-status-dot--attention-cooldown-working/.test(triMarkerHtml), 'red+yellow+green tab status uses all three colors in one parent ball');
+    assert.ok(/session-agent-activity-marker[\s\S]*agent-window-activity--status-only[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--attention)(?=[^"]*agent-window-status-dot--tone-cooldown)(?=[^"]*agent-window-status-dot--tone-working)[^"]*agent-window-status-dot--pause/.test(triMarkerHtml), 'needs-input, done, and working children show the single most urgent ASK pause');
     assert.equal(triMarkerHtml.includes('agent-icon'), false, 'red+yellow+green tab status does not render any agent symbol');
     api.setAutoApproveStateForTest('4', {enabled: true, agent_windows: [
       {kind: 'claude', state: 'working', window_index: 0, window_label: '0:claude'},
@@ -4947,7 +4954,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const acknowledgedYellowTabHtml = api.tmuxPaneTabHtml('4', {panes: []}, null, true);
     const acknowledgedYellowMarkerHtml = tabActivityMarkerHtml(acknowledgedYellowTabHtml);
     assert.ok(/session-agent-activity-marker[\s\S]*agent-window-status-dot(?=[^"]*status-indicator--acknowledged)/.test(acknowledgedYellowMarkerHtml), 'acknowledging the yellow child gives the parent tab immediate gray feedback even while a sibling remains green');
-    assert.equal(acknowledgedYellowMarkerHtml.includes('agent-window-status-dot--segmented'), false, 'the temporary gray acknowledgement does not retain a stale yellow-green segment');
+    assert.equal(acknowledgedYellowMarkerHtml.includes('agent-window-status-dot--tone-'), false, 'the temporary gray acknowledgement does not retain stale mixed-tone classes');
     const tabberSource = fs.readFileSync('static_src/js/yomux/40_file_explorer_files.js', 'utf8');
     const paneSource = fs.readFileSync('static_src/js/yomux/78_panel_shell.js', 'utf8');
     assert.ok(/function handleTabberRowActivate\(row, event\)[\s\S]*activateTmuxWindowFromUserAction\(session, windowIndex/.test(tabberSource) && /function handleWindowStepButtonClick\(event\)[\s\S]*tmuxWindowStepTarget\(session, key\)[\s\S]*activateTmuxWindowFromUserAction\(session, target\.index[\s\S]*acknowledgeTerminalAttentionFromUserAction\(session, null\)[\s\S]*tmuxWindow\(session, key, label\)/.test(paneSource), 'Tabber, indexed window buttons, and prev/next fallback all use the shared acknowledgement transaction before switching');
@@ -5925,7 +5932,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const exactWindowHtml = api.infoTreeHtmlForTest(exactWindowRecords, ['tab'], {key: 'tab', dir: 'asc'});
     const exactWindowSummary = tabSummaryFor(exactWindowHtml, 'exact-window-tab');
     assert.match(exactWindowSummary, /tmux-pane-tab-token[\s\S]*info-tree-tab-group-status[\s\S]*status-indicator--working/, 'YO!info aggregates the working child through the same shared session status owner');
-    assert.match(exactWindowSummary, /agent-window-status-dot--cooldown-working/, 'the group retains both the stopped and working child tones in its shared aggregate ball');
+    assert.match(exactWindowSummary, /agent-window-status-dot--tone-cooldown[\s\S]*agent-window-status-dot--spinner|agent-window-status-dot--spinner[\s\S]*agent-window-status-dot--tone-cooldown/, 'the group shows the working spinner and retains the stopped child tone class');
     assert.ok(/data-info-open-ai-window="3"[\s\S]*status-indicator--working/.test(exactWindowHtml), 'YO!info still renders the real working child tmux sub-window row as green');
     const noOwnerRecord = {
       id: 'orphan',
@@ -6233,7 +6240,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ], 'YO!info Linear sort desc keeps missing Linear after real Linear issues');
   });
 
-  test('YO!agent UI actions conversations and backend state stay coherent', () => {
+  test('YO!Agent UI actions conversations and backend state stay coherent', () => {
     const api = loadYomux('', ['alpha', 'beta'], 'http:', 'Linux x86_64', 'admin', {
       bootstrapOverrides: {
         availableAgents: ['codex', 'claude'],
@@ -6266,8 +6273,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const noAgentApi = loadYomux('', ['alpha', 'beta']);
     noAgentApi.setActivitySummaryPayloadForTest(baseActivitySummaryPayload);
     const noAgentHtml = noAgentApi.yoagentChatHtml();
-    assert.ok(noAgentHtml.includes('data-yoagent-chat-form'), 'No-backend YO!agent still shows a disabled chat form');
-    assert.ok(noAgentHtml.includes('Set a Claude or Codex backend in Preferences to chat.'), 'No-backend YO!agent shows the disabled backend message');
+    assert.ok(noAgentHtml.includes('data-yoagent-chat-form'), 'No-backend YO!Agent still shows a disabled chat form');
+    assert.ok(noAgentHtml.includes('Set a Claude or Codex backend in Preferences to chat.'), 'No-backend YO!Agent shows the disabled backend message');
     assert.ok(/data-yoagent-backend[\s\S]*disabled[\s\S]*No agent/.test(noAgentHtml), 'No-backend composer shows a disabled none backend state');
     const claudeOnlyApi = loadYomux('', ['alpha', 'beta'], 'http:', 'Linux x86_64', 'admin', {
       bootstrapOverrides: {
@@ -6280,26 +6287,26 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(/data-yoagent-backend[\s\S]*<option value="codex"/.test(claudeOnlyHtml), false, 'Composer hides unavailable backends');
     api.setActivitySummaryPayloadForTest(baseActivitySummaryPayload);
     const disabledSummaryHtml = api.globalActivitySummaryHtml();
-    assert.equal(api.activitySummaryEnabledForTest(), false, 'activity summary remains fail-closed in the broad YO!agent UI case');
+    assert.equal(api.activitySummaryEnabledForTest(), false, 'activity summary remains fail-closed in the broad YO!Agent UI case');
     assert.ok(disabledSummaryHtml.includes('data-activity-summary-disabled="true"'), 'the global summary surface renders its terminal disabled state');
     assert.equal(disabledSummaryHtml.includes('Resume the highest-priority editor fix next.'), false, 'the disabled surface does not render test-injected summary details');
     assert.equal(disabledSummaryHtml.includes('tmux session alpha: raw per-session detail'), false, 'the disabled surface does not render test-injected session details');
     api.setClientSettingsPatchForTest({yoagent: {backend: 'claude'}});
-    assert.equal(api.yoagentChatHtml().includes('Your most recent work is about editor fixes'), false, 'Claude-backed YO!agent does not auto-inject Recent agents until the startup one-shot is enabled');
-    assert.equal(api.showYoagentStartupInfoOnceForTest(), true, 'YO!agent startup info can be shown once when the tab first opens');
-    assert.equal(api.showYoagentStartupInfoOnceForTest(), false, 'YO!agent startup info does not re-show on later renders');
+    assert.equal(api.yoagentChatHtml().includes('Your most recent work is about editor fixes'), false, 'Claude-backed YO!Agent does not auto-inject Recent agents until the startup one-shot is enabled');
+    assert.equal(api.showYoagentStartupInfoOnceForTest(), true, 'YO!Agent startup info can be shown once when the tab first opens');
+    assert.equal(api.showYoagentStartupInfoOnceForTest(), false, 'YO!Agent startup info does not re-show on later renders');
     const enabledChatHtml = api.yoagentChatHtml();
-    assert.ok(enabledChatHtml.includes('data-yoagent-chat-form'), 'Claude-backed YO!agent panel includes a chat form');
-    assert.ok(enabledChatHtml.includes('Your most recent work is about editor fixes'), 'Claude-backed YO!agent chat shows the regular intro message only during startup');
-    assert.ok(enabledChatHtml.includes('Ask anything'), 'Claude-backed YO!agent composer uses the localized ask-anything placeholder');
-    assert.ok(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(enabledChatHtml), 'YO!agent chat shows recent agents through the shared assistant conversation shell during startup');
-    assert.ok(enabledChatHtml.includes('<ul class="yoagent-recent-agents-list">'), 'YO!agent chat shows recent agents as a bullet list');
-    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-session">session 5'), 'YO!agent recent agents show the session in a fixed field');
-    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-window">2:codex'), 'YO!agent recent agents show the tmux sub-window name in a fixed field');
-    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-paths">~/yolomux.dev'), 'YO!agent recent agents show touched paths from the backend agent payload');
-    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-activity">running'), 'YO!agent recent agents show running agents as running');
-    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-activity">3 min ago'), 'YO!agent recent agents show compact last-used time for idle agents');
-    assert.ok(enabledChatHtml.indexOf('yoagent-recent-agent-session">session 5') < enabledChatHtml.indexOf('yoagent-recent-agent-session">session 6'), 'YO!agent recent agents preserve backend recency order');
+    assert.ok(enabledChatHtml.includes('data-yoagent-chat-form'), 'Claude-backed YO!Agent panel includes a chat form');
+    assert.ok(enabledChatHtml.includes('Your most recent work is about editor fixes'), 'Claude-backed YO!Agent chat shows the regular intro message only during startup');
+    assert.ok(enabledChatHtml.includes('Ask anything'), 'Claude-backed YO!Agent composer uses the localized ask-anything placeholder');
+    assert.ok(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(enabledChatHtml), 'YO!Agent chat shows recent agents through the shared assistant conversation shell during startup');
+    assert.ok(enabledChatHtml.includes('<ul class="yoagent-recent-agents-list">'), 'YO!Agent chat shows recent agents as a bullet list');
+    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-session">session 5'), 'YO!Agent recent agents show the session in a fixed field');
+    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-window">2:codex'), 'YO!Agent recent agents show the tmux sub-window name in a fixed field');
+    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-paths">~/yolomux.dev'), 'YO!Agent recent agents show touched paths from the backend agent payload');
+    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-activity">running'), 'YO!Agent recent agents show running agents as running');
+    assert.ok(enabledChatHtml.includes('yoagent-recent-agent-activity">3 min ago'), 'YO!Agent recent agents show compact last-used time for idle agents');
+    assert.ok(enabledChatHtml.indexOf('yoagent-recent-agent-session">session 5') < enabledChatHtml.indexOf('yoagent-recent-agent-session">session 6'), 'YO!Agent recent agents preserve backend recency order');
     assert.equal(api.applyActivitySummaryPayloadFromPushForTest({
       generated_at: '2026-05-31T12:05:00+00:00',
       global: {headline: 'Pushed summary should stay out of the printed startup block'},
@@ -6325,43 +6332,43 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     api.showYoagentStartupInfoForLatestActivityForTest();
     api.setYoagentMessagesForTest([{role: 'user', content: 'what changed?'}, {role: 'assistant', content: 'Checking the activity context.'}]);
     const chatWithHistoryHtml = api.yoagentChatHtml();
-    assert.ok(chatWithHistoryHtml.includes('Checking the activity context.'), 'YO!agent chat keeps persisted messages');
-    assert.ok(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(chatWithHistoryHtml), 'YO!agent chat keeps Recent Agents visible after a question');
-    assert.ok(chatWithHistoryHtml.includes('Your most recent work is about editor fixes'), 'YO!agent chat keeps the current-work summary visible after a question');
+    assert.ok(chatWithHistoryHtml.includes('Checking the activity context.'), 'YO!Agent chat keeps persisted messages');
+    assert.ok(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(chatWithHistoryHtml), 'YO!Agent chat keeps Recent Agents visible after a question');
+    assert.ok(chatWithHistoryHtml.includes('Your most recent work is about editor fixes'), 'YO!Agent chat keeps the current-work summary visible after a question');
     api.setActivitySummaryPayloadForTest({yoagent_summaries: {mode: 'first_launch', running: true, updated_ts: 1760000000, updated_at: '2025-10-09T08:53:20+00:00'}, global: {headline: 'Cached rolling context'}, sessions: {}, session_order: []});
-    assert.equal(api.yoagentChatHtml().includes('Background transcript summaries on'), false, 'YO!agent chat no longer renders a continuous background-summary status notice');
+    assert.equal(api.yoagentChatHtml().includes('Background transcript summaries on'), false, 'YO!Agent chat no longer renders a continuous background-summary status notice');
     api.setActivitySummaryPayloadForTest(baseActivitySummaryPayload);
-    assert.equal(enabledChatHtml.includes('yoagent-chat empty'), false, 'YO!agent intro is a regular message, not a special empty layout');
-    assert.equal(enabledChatHtml.includes('yoagent-chat-toolbar'), false, 'YO!agent chat does not put Clear in a detached toolbar');
-    assert.ok(enabledChatHtml.includes('yoagent-chat-controls'), 'YO!agent composer has a control row');
-    assert.ok(enabledChatHtml.includes('data-yoagent-backend'), 'YO!agent composer shows the backend selector mapped to yoagent.backend');
-    assert.ok(enabledChatHtml.includes('data-yoagent-model'), 'YO!agent composer shows the model selector');
-    assert.ok(enabledChatHtml.includes('data-yoagent-effort'), 'YO!agent composer shows the effort selector');
-    assert.ok(enabledChatHtml.indexOf('data-yoagent-backend') < enabledChatHtml.indexOf('data-yoagent-model'), 'YO!agent composer renders backend before model');
-    assert.ok(enabledChatHtml.indexOf('data-yoagent-model') < enabledChatHtml.indexOf('data-yoagent-effort'), 'YO!agent composer renders model before effort');
-    assert.ok(/data-yoagent-backend[\s\S]*?<option value="claude" selected/.test(enabledChatHtml), 'YO!agent composer selects the saved backend');
+    assert.equal(enabledChatHtml.includes('yoagent-chat empty'), false, 'YO!Agent intro is a regular message, not a special empty layout');
+    assert.equal(enabledChatHtml.includes('yoagent-chat-toolbar'), false, 'YO!Agent chat does not put Clear in a detached toolbar');
+    assert.ok(enabledChatHtml.includes('yoagent-chat-controls'), 'YO!Agent composer has a control row');
+    assert.ok(enabledChatHtml.includes('data-yoagent-backend'), 'YO!Agent composer shows the backend selector mapped to yoagent.backend');
+    assert.ok(enabledChatHtml.includes('data-yoagent-model'), 'YO!Agent composer shows the model selector');
+    assert.ok(enabledChatHtml.includes('data-yoagent-effort'), 'YO!Agent composer shows the effort selector');
+    assert.ok(enabledChatHtml.indexOf('data-yoagent-backend') < enabledChatHtml.indexOf('data-yoagent-model'), 'YO!Agent composer renders backend before model');
+    assert.ok(enabledChatHtml.indexOf('data-yoagent-model') < enabledChatHtml.indexOf('data-yoagent-effort'), 'YO!Agent composer renders model before effort');
+    assert.ok(/data-yoagent-backend[\s\S]*?<option value="claude" selected/.test(enabledChatHtml), 'YO!Agent composer selects the saved backend');
     const modelCatalogSource = fs.readFileSync('static/yomux.js', 'utf8');
-    assert.ok(/'claude-fable-5-1': 'Claude Fable 5\.1'/.test(modelCatalogSource), 'YO!agent frontend fallback includes the current Claude Fable model');
-    assert.ok(/'gpt-6\.1-sol': 'GPT-6\.1-Sol'/.test(modelCatalogSource), 'YO!agent frontend fallback includes a model exposed by Codex CLI');
-    assert.ok(/data-yoagent-model[\s\S]*data-yoagent-setting-path="yoagent\.claude_model"[\s\S]*?<option value="claude-opus-5-5"/.test(enabledChatHtml), 'YO!agent composer model options follow the selected backend');
-    assert.ok(/data-yoagent-effort[\s\S]*data-yoagent-setting-path="yoagent\.claude_effort"[\s\S]*?<option value="low"/.test(enabledChatHtml), 'YO!agent composer effort options follow the selected backend');
-    assert.equal(/data-yoagent-backend[\s\S]*?<option value="auto"/.test(enabledChatHtml), false, 'YO!agent composer backend selector does not offer Auto');
-    assert.equal(/data-yoagent-backend[\s\S]*?<option value="deterministic"/.test(enabledChatHtml), false, 'YO!agent composer backend selector does not offer No agent as a selectable backend');
-    assert.ok(enabledChatHtml.includes('yoagent-chat-send-icon'), 'YO!agent send button is a circular arrow icon');
-    assert.ok(enabledChatHtml.includes('>Clear</button>'), 'YO!agent composer uses a compact Clear label');
-    assert.equal(enabledChatHtml.includes('>Clear conversation</button>'), false, 'YO!agent composer does not use the long Clear conversation label');
-    assert.ok(enabledChatHtml.indexOf('yoagent-chat-clear') < enabledChatHtml.indexOf('yoagent-chat-send'), 'YO!agent send arrow is the last (far-right) control, after Clear');
+    assert.ok(/'claude-fable-5-1': 'Claude Fable 5\.1'/.test(modelCatalogSource), 'YO!Agent frontend fallback includes the current Claude Fable model');
+    assert.ok(/'gpt-6\.1-sol': 'GPT-6\.1-Sol'/.test(modelCatalogSource), 'YO!Agent frontend fallback includes a model exposed by Codex CLI');
+    assert.ok(/data-yoagent-model[\s\S]*data-yoagent-setting-path="yoagent\.claude_model"[\s\S]*?<option value="claude-opus-5-5"/.test(enabledChatHtml), 'YO!Agent composer model options follow the selected backend');
+    assert.ok(/data-yoagent-effort[\s\S]*data-yoagent-setting-path="yoagent\.claude_effort"[\s\S]*?<option value="low"/.test(enabledChatHtml), 'YO!Agent composer effort options follow the selected backend');
+    assert.equal(/data-yoagent-backend[\s\S]*?<option value="auto"/.test(enabledChatHtml), false, 'YO!Agent composer backend selector does not offer Auto');
+    assert.equal(/data-yoagent-backend[\s\S]*?<option value="deterministic"/.test(enabledChatHtml), false, 'YO!Agent composer backend selector does not offer No agent as a selectable backend');
+    assert.ok(enabledChatHtml.includes('yoagent-chat-send-icon'), 'YO!Agent send button is a circular arrow icon');
+    assert.ok(enabledChatHtml.includes('>Clear</button>'), 'YO!Agent composer uses a compact Clear label');
+    assert.equal(enabledChatHtml.includes('>Clear conversation</button>'), false, 'YO!Agent composer does not use the long Clear conversation label');
+    assert.ok(enabledChatHtml.indexOf('yoagent-chat-clear') < enabledChatHtml.indexOf('yoagent-chat-send'), 'YO!Agent send arrow is the last (far-right) control, after Clear');
     api.setYoagentMessagesForTest([
       {role: 'user', content: 'first question', createdAt: '2026-06-13T17:38:00Z'},
       {role: 'assistant', content: 'first answer', createdAt: '2026-06-13T17:38:01Z'},
       {role: 'user', content: 'second question', createdAt: '2026-06-13T17:39:00Z'},
     ]);
     api.setDateTimeHourCycleForTest('12');
-    assert.ok(/:\d{2}\s*[AP]M\s*PDT/.test(api.yoagentChatHtml()), 'YO!agent message timestamps include seconds');
+    assert.ok(/:\d{2}\s*[AP]M\s*PDT/.test(api.yoagentChatHtml()), 'YO!Agent message timestamps include seconds');
     api.setYoagentDraftForTest('new draft');
     const historyInput = {value: 'new draft', disabled: false, setSelectionRange(start, end) { this.selection = [start, end]; }};
-    assert.deepStrictEqual(api.yoagentUserMessageHistoryForTest(), ['first question', 'second question'], 'YO!agent composer history contains only prior user messages');
-    assert.equal(api.yoagentNavigateChatHistoryForTest(historyInput, 'up'), true, 'Up enters YO!agent composer history');
+    assert.deepStrictEqual(api.yoagentUserMessageHistoryForTest(), ['first question', 'second question'], 'YO!Agent composer history contains only prior user messages');
+    assert.equal(api.yoagentNavigateChatHistoryForTest(historyInput, 'up'), true, 'Up enters YO!Agent composer history');
     assert.equal(historyInput.value, 'second question', 'first Up shows the most recent user message');
     assert.deepStrictEqual(historyInput.selection, ['second question'.length, 'second question'.length], 'history navigation places the cursor at the end for editing');
     assert.equal(api.yoagentNavigateChatHistoryForTest(historyInput, 'up'), true, 'repeated Up walks older');
@@ -6379,11 +6386,11 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       messages: [{role: 'user', content: 'persisted question', createdAt: '2026-06-13T17:39:00Z'}],
     });
     const transcriptHtml = api.yoagentChatHtml();
-    assert.ok(transcriptHtml.includes('yoagent-transcript-path'), 'YO!agent chat shows the persisted transcript location at the top');
-    assert.ok(transcriptHtml.includes('~/.local/state/yolomux/yoagent/conversation.jsonl'), 'YO!agent transcript row uses the compact display path');
-    assert.ok(transcriptHtml.includes('data-copy-path="/home/test/.local/state/yolomux/yoagent/conversation.jsonl"'), 'YO!agent transcript path can be copied');
-    assert.equal(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(transcriptHtml), true, 'persisted YO!agent messages keep the one-shot Recent agents block visible');
-    assert.ok(transcriptHtml.includes('class="yoagent-recent-agents-label yoagent-section-title"'), 'Recent agents uses the shared YO!agent section title');
+    assert.ok(transcriptHtml.includes('yoagent-transcript-path'), 'YO!Agent chat shows the persisted transcript location at the top');
+    assert.ok(transcriptHtml.includes('~/.local/state/yolomux/yoagent/conversation.jsonl'), 'YO!Agent transcript row uses the compact display path');
+    assert.ok(transcriptHtml.includes('data-copy-path="/home/test/.local/state/yolomux/yoagent/conversation.jsonl"'), 'YO!Agent transcript path can be copied');
+    assert.equal(/conversation-message assistant[^\"]*yoagent-message yoagent-recent-agents-message/.test(transcriptHtml), true, 'persisted YO!Agent messages keep the one-shot Recent agents block visible');
+    assert.ok(transcriptHtml.includes('class="yoagent-recent-agents-label yoagent-section-title"'), 'Recent agents uses the shared YO!Agent section title');
     api.applyYoagentConversationPayloadForTest({
       messages: [{role: 'user', content: 'ask 6 and 7 for status', createdAt: '2026-06-13T17:39:00Z'}],
       pending_waits: [
@@ -6394,14 +6401,14 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const pendingWaitsHtml = api.yoagentChatHtml();
     assert.ok(pendingWaitsHtml.includes('yoagent-waiting-queue'), 'pending result waits render as a visible queue');
     assert.equal((pendingWaitsHtml.match(/class="yoagent-waiting-item yoagent-compact-item"/g) || []).length, 2, 'multiple pending waits render through the shared compact row');
-    assert.ok(pendingWaitsHtml.includes('class="yoagent-waiting-title yoagent-section-title"'), 'pending wait heading uses the shared YO!agent section title');
+    assert.ok(pendingWaitsHtml.includes('class="yoagent-waiting-title yoagent-section-title"'), 'pending wait heading uses the shared YO!Agent section title');
     assert.ok(pendingWaitsHtml.includes('class="yoagent-waiting-list yoagent-compact-list"'), 'pending waits use the shared compact list');
     assert.ok(pendingWaitsHtml.includes('class="yoagent-waiting-label yoagent-compact-label"'), 'pending wait text uses the shared compact label');
     assert.ok(pendingWaitsHtml.includes('class="yoagent-waiting-clear btn-base yoagent-compact-action"'), 'pending wait action uses the shared button and compact action parents');
     assert.ok(pendingWaitsHtml.includes('data-yoagent-wait-clear="wait-6"'), 'pending waits expose a clear control');
     assert.ok(pendingWaitsHtml.includes('data-yoagent-wait-clear="wait-7"'), 'each pending wait can be cleared independently');
-    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(pendingWaitsHtml), 'pending waits do not disable the YO!agent composer input');
-    assert.ok(/class="conversation-send conversation-send-primary yoagent-chat-send"(?![^>]* disabled)/.test(pendingWaitsHtml), 'pending waits do not disable the YO!agent send button');
+    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(pendingWaitsHtml), 'pending waits do not disable the YO!Agent composer input');
+    assert.ok(/class="conversation-send conversation-send-primary yoagent-chat-send"(?![^>]* disabled)/.test(pendingWaitsHtml), 'pending waits do not disable the YO!Agent send button');
     api.applyYoagentConversationPayloadForTest({
       messages: [
         {role: 'user', content: 'ask 6 for status', createdAt: '2026-06-13T17:39:00Z'},
@@ -6412,7 +6419,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const clearedWaitsHtml = api.yoagentChatHtml();
     assert.equal(clearedWaitsHtml.includes('yoagent-waiting-queue'), false, 'cleared server waits remove the pending queue');
     assert.ok(clearedWaitsHtml.includes('did not see a result before the wait timed out'), 'cleared waits leave the visible timeout/result message');
-    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(clearedWaitsHtml), 'cleared waits keep the YO!agent composer input enabled');
+    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(clearedWaitsHtml), 'cleared waits keep the YO!Agent composer input enabled');
     api.applyYoagentJobsPayloadForTest({
       jobs: [
         {id: 'job-confirm', type: 'wait_then_send', status: 'pending_confirmation', target: {session: '6'}, public_text: 'send date', last_observed_state: {blockers: ['target is busy']}},
@@ -6424,16 +6431,16 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       ],
     });
     const jobsHtml = api.yoagentChatHtml();
-    assert.ok(jobsHtml.includes('yoagent-jobs-list'), 'YO!agent jobs render as a visible queue in the chat history');
-    assert.ok(jobsHtml.includes('class="yoagent-jobs-title yoagent-section-title"'), 'YO!agent jobs use the shared section title');
+    assert.ok(jobsHtml.includes('yoagent-jobs-list'), 'YO!Agent jobs render as a visible queue in the chat history');
+    assert.ok(jobsHtml.includes('class="yoagent-jobs-title yoagent-section-title"'), 'YO!Agent jobs use the shared section title');
     assert.equal((jobsHtml.match(/class="yoagent-job-item/g) || []).length, 6, 'queued, pending, firing, fired, failed, and cancelled jobs render as separate rows');
     for (const status of ['pending confirmation', 'queued', 'sending', 'fired', 'failed', 'cancelled']) {
-      assert.ok(jobsHtml.includes(`class="yoagent-job-status">${status}</span>`), `YO!agent localizes the ${status} job status`);
+      assert.ok(jobsHtml.includes(`class="yoagent-job-status">${status}</span>`), `YO!Agent localizes the ${status} job status`);
     }
-    assert.ok(jobsHtml.includes('wait, then send') && jobsHtml.includes('wait for roster, then send') && jobsHtml.includes('watch for result'), 'YO!agent localizes job types through the shared classifier');
-    assert.equal(jobsHtml.includes('wait_then_send'), false, 'YO!agent does not expose raw job type protocol values');
-    assert.equal(jobsHtml.includes('result_watch'), false, 'YO!agent does not expose raw result-watch protocol values');
-    assert.equal(jobsHtml.includes('wait_roster_then_send'), false, 'YO!agent does not expose raw roster-job protocol values');
+    assert.ok(jobsHtml.includes('wait, then send') && jobsHtml.includes('wait for roster, then send') && jobsHtml.includes('watch for result'), 'YO!Agent localizes job types through the shared classifier');
+    assert.equal(jobsHtml.includes('wait_then_send'), false, 'YO!Agent does not expose raw job type protocol values');
+    assert.equal(jobsHtml.includes('result_watch'), false, 'YO!Agent does not expose raw result-watch protocol values');
+    assert.equal(jobsHtml.includes('wait_roster_then_send'), false, 'YO!Agent does not expose raw roster-job protocol values');
     assert.ok(jobsHtml.includes('data-yoagent-job-confirm="job-confirm"'), 'pending-confirmation jobs expose a confirm control');
     assert.ok(jobsHtml.includes('data-yoagent-job-cancel="job-confirm"'), 'pending-confirmation jobs expose a cancel control');
     assert.ok(jobsHtml.includes('data-yoagent-job-cancel="job-queued"'), 'queued jobs expose a cancel control');
@@ -6441,7 +6448,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(jobsHtml.includes('target 6') && jobsHtml.includes('blocked by target is busy'), 'job rows show target sessions and blockers');
     assert.ok(jobsHtml.includes('watch 1, 2, 3, 4 → send to 1') && jobsHtml.includes('calm for 10s') && jobsHtml.includes('blocked by 3'), 'roster jobs show their watch set, destination, quiet requirement, and current blocker');
     assert.ok(jobsHtml.includes('send date') && jobsHtml.includes('wait for replies'), 'job rows show prompt/action previews');
-    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(jobsHtml), 'visible jobs do not disable the YO!agent composer input');
+    assert.ok(/data-yoagent-chat-input[^>]*placeholder="Ask anything…"(?![^>]* disabled)/.test(jobsHtml), 'visible jobs do not disable the YO!Agent composer input');
     api.applyYoagentJobsPayloadForTest({
       jobs: [{id: 'job-roster', type: 'wait_roster_then_send', status: 'fired', target: {roster: ['1', '2', '3', '4']}, predicate: {quiet_seconds: 10}, action: {session: '1', text: '/app-tps-report 1 2 3 4 EOD'}}],
     }, {source: 'sse'});
@@ -6473,17 +6480,17 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       },
     ]);
     const actionHtml = api.yoagentChatHtml();
-    assert.ok(actionHtml.includes('yoagent-message user'), 'YO!agent user turns keep a role-specific bubble');
-    assert.ok(actionHtml.includes('yoagent-message assistant'), 'YO!agent assistant turns keep a role-specific bubble');
-    assert.ok(actionHtml.includes('5.3 seconds to respond'), 'YO!agent assistant headers show response latency from the persisted message field');
-    assert.equal((actionHtml.match(/seconds to respond/g) || []).length, 1, 'YO!agent user turns do not show response latency');
-    assert.ok(actionHtml.includes('yoagent-message assistant yoagent-agent-result'), 'YO!agent target-agent result turns get a distinct result bubble class');
-    assert.ok(actionHtml.includes('yoagent-agent-result-heading') && actionHtml.includes('yoagent-agent-result-output'), 'YO!agent target-agent result splits the heading from the quoted output block');
-    assert.ok(actionHtml.includes('class="yoagent-message-details"') && actionHtml.includes('response time:'), 'YO!agent assistant turns can expose expandable safe diagnostics');
-    assert.ok(actionHtml.includes('data-yoagent-action-card="ya_test"'), 'YO!agent assistant turns render server-resolved action cards');
-    assert.ok(actionHtml.includes('data-yoagent-action-send="ya_test"'), 'ready YO!agent action cards expose a confirmed send control');
-    assert.ok(actionHtml.includes('Action preview') && actionHtml.includes('Send'), 'ready YO!agent action cards use localized action labels');
-    assert.ok(actionHtml.includes('visible tmux pane'), 'ready YO!agent action cards label sends as visible-pane delivery');
+    assert.ok(actionHtml.includes('yoagent-message user'), 'YO!Agent user turns keep a role-specific bubble');
+    assert.ok(actionHtml.includes('yoagent-message assistant'), 'YO!Agent assistant turns keep a role-specific bubble');
+    assert.ok(actionHtml.includes('5.3 seconds to respond'), 'YO!Agent assistant headers show response latency from the persisted message field');
+    assert.equal((actionHtml.match(/seconds to respond/g) || []).length, 1, 'YO!Agent user turns do not show response latency');
+    assert.ok(actionHtml.includes('yoagent-message assistant yoagent-agent-result'), 'YO!Agent target-agent result turns get a distinct result bubble class');
+    assert.ok(actionHtml.includes('yoagent-agent-result-heading') && actionHtml.includes('yoagent-agent-result-output'), 'YO!Agent target-agent result splits the heading from the quoted output block');
+    assert.ok(actionHtml.includes('class="yoagent-message-details"') && actionHtml.includes('response time:'), 'YO!Agent assistant turns can expose expandable safe diagnostics');
+    assert.ok(actionHtml.includes('data-yoagent-action-card="ya_test"'), 'YO!Agent assistant turns render server-resolved action cards');
+    assert.ok(actionHtml.includes('data-yoagent-action-send="ya_test"'), 'ready YO!Agent action cards expose a confirmed send control');
+    assert.ok(actionHtml.includes('Action preview') && actionHtml.includes('Send'), 'ready YO!Agent action cards use localized action labels');
+    assert.ok(actionHtml.includes('visible tmux pane'), 'ready YO!Agent action cards label sends as visible-pane delivery');
     const openDetail = {dataset: {yoagentMessageDetailsKey: 'assistant|1'}, open: true};
     const closedDetail = {dataset: {yoagentMessageDetailsKey: 'assistant|2'}, open: false};
     const stateNode = {
@@ -6495,15 +6502,15 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     };
     const openKeys = api.yoagentOpenMessageDetailsStateForTest(stateNode);
     api.restoreYoagentOpenMessageDetailsStateForTest(stateNode, openKeys);
-    assert.deepStrictEqual([...openKeys], ['assistant|1'], 'YO!agent captures the opened Details message key before repaint');
-    assert.equal(openDetail.open, true, 'YO!agent restores the matching Details block after repaint');
-    assert.equal(closedDetail.open, false, 'YO!agent does not expand unrelated Details blocks after repaint');
+    assert.deepStrictEqual([...openKeys], ['assistant|1'], 'YO!Agent captures the opened Details message key before repaint');
+    assert.equal(openDetail.open, true, 'YO!Agent restores the matching Details block after repaint');
+    assert.equal(closedDetail.open, false, 'YO!Agent does not expand unrelated Details blocks after repaint');
     api.setYoagentBusyForTest(true);
     // The "thinking" label keeps its word but the trailing dots are CSS-animated, so the text updates
     // without rebuilding the busy-state DOM.
-    assert.ok(api.yoagentChatHtml().includes('thinking'), 'YO!agent busy state keeps the concise thinking label');
-    assert.ok(api.yoagentChatHtml().includes('yoagent-thinking-dots'), 'YO!agent thinking dots are CSS animated, not hardcoded static text');
-    assert.equal(/session-yolo-marker|yoagent-chat-spinner/.test(api.yoagentChatHtml()), false, 'YO!agent busy state has plain text and shared moving dots, not a YO spinner');
+    assert.ok(api.yoagentChatHtml().includes('thinking'), 'YO!Agent busy state keeps the concise thinking label');
+    assert.ok(api.yoagentChatHtml().includes('yoagent-thinking-dots'), 'YO!Agent thinking dots are CSS animated, not hardcoded static text');
+    assert.equal(/session-yolo-marker|yoagent-chat-spinner/.test(api.yoagentChatHtml()), false, 'YO!Agent busy state has plain text and shared moving dots, not a YO spinner');
     api.setYoagentMessagesForTest([
       {
         role: 'assistant',
@@ -6520,10 +6527,10 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]);
     const usageOnlyHtml = api.yoagentChatHtml();
     const usageOnlySummary = usageOnlyHtml.match(/<summary>[\s\S]*?<\/summary>/)?.[0] || '';
-    assert.ok(/<summary><span>usage…<\/span><\/summary>/.test(usageOnlyHtml), 'YO!agent structured usage items use their descriptor label in the collapsed summary');
-    assert.ok(/<pre class="yoagent-auxiliary-stream">usage:/.test(usageOnlyHtml), 'YO!agent structured usage diagnostics remain visible inside the expanded stream item');
-    assert.ok(usageOnlyHtml.includes('response time:') && usageOnlyHtml.includes('1.000s') && usageOnlyHtml.includes('1000.0ms'), 'YO!agent structured detailRows render independently of stream item text');
-    assert.equal(usageOnlySummary.includes('usage:'), false, 'YO!agent usage diagnostics do not leak into the collapsed summary preview');
+    assert.ok(/<summary><span>usage…<\/span><\/summary>/.test(usageOnlyHtml), 'YO!Agent structured usage items use their descriptor label in the collapsed summary');
+    assert.ok(/<pre class="yoagent-auxiliary-stream">usage:/.test(usageOnlyHtml), 'YO!Agent structured usage diagnostics remain visible inside the expanded stream item');
+    assert.ok(usageOnlyHtml.includes('response time:') && usageOnlyHtml.includes('1.000s') && usageOnlyHtml.includes('1000.0ms'), 'YO!Agent structured detailRows render independently of stream item text');
+    assert.equal(usageOnlySummary.includes('usage:'), false, 'YO!Agent usage diagnostics do not leak into the collapsed summary preview');
     api.setYoagentMessagesForTest([
       {
         role: 'assistant',
@@ -6540,14 +6547,14 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     ]);
     const thinkingPreviewHtml = api.yoagentChatHtml();
     assert.ok(thinkingPreviewHtml.includes('<summary><span>thinking (3 words)…</span></summary>'), 'completed structured thinking items collapse to a count-only summary');
-    assert.equal(thinkingPreviewHtml.includes('yoagent-details-preview'), false, 'completed YO!agent thinking details do not keep preview words in the collapsed summary');
+    assert.equal(thinkingPreviewHtml.includes('yoagent-details-preview'), false, 'completed YO!Agent thinking details do not keep preview words in the collapsed summary');
     assert.ok(thinkingPreviewHtml.includes('<pre class="yoagent-auxiliary-stream">reading activity context</pre>'), 'expanded structured thinking items keep the real thinking text without an English classifier prefix');
     assert.ok(/data-yoagent-message-details-key="[^"]*\|metadata"[\s\S]*response time:[\s\S]*1\.000s[\s\S]*1000\.0ms/.test(thinkingPreviewHtml), 'structured timing detailRows stay collapsed in their own Details disclosure beside thinking stream items');
     api.setYoagentBusyForTest(false);
     api.setYoagentDraftForTest('half typed question');
-    assert.ok(api.yoagentChatHtml().includes('value="half typed question"'), 'YO!agent chat draft survives summary refresh re-renders');
+    assert.ok(api.yoagentChatHtml().includes('value="half typed question"'), 'YO!Agent chat draft survives summary refresh re-renders');
     api.setYoagentErrorForTest("Couldn't reach the YOmux server. Your question is still in the box; retry after the server is back.");
-    assert.ok(api.yoagentChatHtml().includes('data-yoagent-retry'), 'YO!agent network failures show a retry action without losing the draft');
+    assert.ok(api.yoagentChatHtml().includes('data-yoagent-retry'), 'YO!Agent network failures show a retry action without losing the draft');
     api.i18nSetCatalogForTest('yoagent-a', {
       'yoagent.test.error': 'Error A: {reason}',
       'yoagent.test.fallback': 'Fallback A: {reason}',
@@ -6563,11 +6570,11 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     api.setYoagentMessagesForTest([{role: 'assistant', content: '', content_key: 'yoagent.noAnswer', content_params: {}}]);
     api.setActiveLocaleForTest('yoagent-a');
     const descriptorStateHtmlA = api.yoagentChatHtml();
-    assert.ok(descriptorStateHtmlA.includes('Error A: offline') && descriptorStateHtmlA.includes('Fallback A: login') && descriptorStateHtmlA.includes('No answer A'), 'YO!agent error, fallback notice, and no-answer descriptors resolve in the first locale');
+    assert.ok(descriptorStateHtmlA.includes('Error A: offline') && descriptorStateHtmlA.includes('Fallback A: login') && descriptorStateHtmlA.includes('No answer A'), 'YO!Agent error, fallback notice, and no-answer descriptors resolve in the first locale');
     api.setActiveLocaleForTest('yoagent-b');
     const descriptorStateHtmlB = api.yoagentChatHtml();
-    assert.ok(descriptorStateHtmlB.includes('Error B: offline') && descriptorStateHtmlB.includes('Fallback B: login') && descriptorStateHtmlB.includes('No answer B'), 'the same YO!agent descriptor state relocalizes in the second locale');
-    assert.equal(/raw English (?:error|fallback)/.test(descriptorStateHtmlB), false, 'YO!agent descriptor state does not expose raw English fallbacks when the active catalog resolves them');
+    assert.ok(descriptorStateHtmlB.includes('Error B: offline') && descriptorStateHtmlB.includes('Fallback B: login') && descriptorStateHtmlB.includes('No answer B'), 'the same YO!Agent descriptor state relocalizes in the second locale');
+    assert.equal(/raw English (?:error|fallback)/.test(descriptorStateHtmlB), false, 'YO!Agent descriptor state does not expose raw English fallbacks when the active catalog resolves them');
     const relocalizedDisabledSummaryHtml = api.globalActivitySummaryHtml();
     assert.ok(relocalizedDisabledSummaryHtml.includes('data-activity-summary-disabled="true"'), 'the global summary remains disabled after locale changes');
     assert.equal(relocalizedDisabledSummaryHtml.includes('3 files changed (+9/-2)'), false, 'the disabled surface never revives injected file totals');
@@ -6578,7 +6585,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(api.sessionActivitySummary('alpha').local, "Codex session alpha is active in yolomux.dev. It has been working on editor fixes. It currently has 2 files changed (+8/-1).");
   });
 
-  await testAsync('YO!agent chat queue waits for pending target-agent waits before sending', async () => {
+  await testAsync('YO!Agent chat queue waits for pending target-agent waits before sending', async () => {
     const api = loadYomux('', ['alpha'], 'http:', 'Linux x86_64', 'admin', {
       bootstrapOverrides: {
         availableAgents: ['claude'],
@@ -7098,7 +7105,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const api = loadYomux('', ['codex-tex-url']);
     const rows = [
       'Open the TeX example (https://localhost:7111/?',
-      'layout=left&tabs=left:file%3A%2Fhome%2Fkeivenc%2Fdev%2Fyomux%2Fyo7111%2Fexamples%2Ftex%2Fpaper.',
+      'layout=left&tabs=left:file%3A%2Fhome%2Ffixture%2Fdev%2Fyomux%2Fyo7111%2Fexamples%2Ftex%2Fpaper.',
       'tex*) and choose Preview or Split.',
     ];
     const url = 'https://localhost:7111/?' + rows[1] + 'tex*';
@@ -8973,7 +8980,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
             pane_index: '0',
             target: '%11',
             pane_id: '%11',
-            current_path: '/home/keivenc/live-project',
+            current_path: '/home/tester/live-project',
             current_command: 'codex',
             mode: 'copy-mode',
             in_mode: true,
@@ -8995,7 +9002,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
             pane_index: '0',
             target: '%22',
             pane_id: '%22',
-            current_path: '/home/keivenc/old-project',
+            current_path: '/home/tester/old-project',
             current_command: 'claude',
           }],
         },
@@ -9010,7 +9017,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
         pane: '0',
         pane_target: '%22',
         agent_kind: 'claude',
-        cwd: '/home/keivenc/old-project',
+        cwd: '/home/tester/old-project',
         transcript: '/tmp/claude.jsonl',
         sort_ts: 999,
       }, {
@@ -9021,7 +9028,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
         pane: '0',
         pane_target: '%11',
         agent_kind: 'codex',
-        cwd: '/home/keivenc/project',
+        cwd: '/home/tester/project',
         transcript: '/tmp/codex.jsonl',
       }],
     });
@@ -9032,7 +9039,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(html.includes('signal-bell') && html.includes('signal-silence'), 'recent agents surface tmux bell and silence signal chips');
     assert.ok(html.includes('signal-presence') && html.includes('2 viewers'), 'recent agents surface tmux active-client presence');
     assert.ok(html.includes('signal-zoom') && html.includes('zoom'), 'recent agents surface tmux zoom state');
-    assert.ok(html.includes('/home/keivenc/live-project'), 'recent agents prefer live tmux pane_current_path');
+    assert.ok(html.includes('/home/tester/live-project'), 'recent agents prefer live tmux pane_current_path');
     assert.ok(html.includes('client-a') && html.includes('layout-host') && html.includes('visible-layout-host'), 'recent agent title includes tmux viewer and layout details');
     assert.ok(html.includes('copy-mode') && html.includes('read-only') && html.includes('sync'), 'recent agents surface pane mode/read-only/sync chips');
     assert.ok(html.includes('data-yomux-agent-restart="codex"'), 'dead agent row exposes the canonical restart attribute');
@@ -9040,7 +9047,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(html.includes('tmux'), 'recent agents prefer tmux recency text when window_activity is available');
   });
 
-  test('YO!agent shortcut creates and reuses a right pane', () => {
+  test('YO!Agent shortcut creates and reuses a right pane', () => {
     const api = loadYomux('', ['1', '2']);
     api.rememberFileExplorerOpenIntentForTest(false);
     const single = api.emptyLayoutSlots();
@@ -9054,7 +9061,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const hasPane = (panes, expected) => panes.some(pane => JSON.stringify(pane) === JSON.stringify(expected));
     assert.equal(serialized.tree.split, 'row', 'Cmd+Alt+B creates a right pane from a single-pane layout');
     assert.ok(hasPane(paneList(serialized), {tabs: ['1'], active: '1'}), 'single-pane shortcut keeps the tmux tab alone');
-    assert.ok(hasPane(paneList(serialized), {tabs: ['__yoagent__'], active: '__yoagent__'}), 'single-pane shortcut creates a separate YO!agent pane');
+    assert.ok(hasPane(paneList(serialized), {tabs: ['__yoagent__'], active: '__yoagent__'}), 'single-pane shortcut creates a separate YO!Agent pane');
 
     api.rememberFileExplorerOpenIntentForTest(true);
     const finderSingle = api.emptyLayoutSlots();
@@ -9068,7 +9075,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const finderSinglePanes = Object.values(serialized.panes).map(canonical);
     assert.ok(hasPane(finderSinglePanes, {tabs: ['1'], active: '1'}), 'Finder-docked single content pane keeps the tmux tab alone');
     assert.ok(hasPane(finderSinglePanes, {tabs: [api.finderItemId, api.differItemId, api.tabberItemId], active: api.finderItemId}), 'Finder-docked single content pane keeps the independent file-surface triplet together');
-    assert.ok(hasPane(finderSinglePanes, {tabs: ['__yoagent__'], active: '__yoagent__'}), 'Finder-docked single content pane creates a separate YO!agent pane');
+    assert.ok(hasPane(finderSinglePanes, {tabs: ['__yoagent__'], active: '__yoagent__'}), 'Finder-docked single content pane creates a separate YO!Agent pane');
 
     api.rememberFileExplorerOpenIntentForTest(false);
     const split = api.emptyLayoutSlots();
@@ -9080,8 +9087,8 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     api.openYoagentRightPane();
     serialized = api.serialize(api.currentSlots());
     const splitPanes = paneList(serialized);
-    assert.ok(hasPane(splitPanes, {tabs: ['2'], active: '2'}), `existing split removes YO!agent from the source pane: ${JSON.stringify(splitPanes)}`);
-    assert.ok(hasPane(splitPanes, {tabs: ['1', '__yoagent__'], active: '__yoagent__'}), `existing split places YO!agent into the right pane: ${JSON.stringify(splitPanes)}`);
+    assert.ok(hasPane(splitPanes, {tabs: ['2'], active: '2'}), `existing split removes YO!Agent from the source pane: ${JSON.stringify(splitPanes)}`);
+    assert.ok(hasPane(splitPanes, {tabs: ['1', '__yoagent__'], active: '__yoagent__'}), `existing split places YO!Agent into the right pane: ${JSON.stringify(splitPanes)}`);
   });
 
   test('file search deduplicates paths and symlink aliases', () => {
@@ -9280,20 +9287,23 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       assert.equal(css.includes('--inactive-pane-overlay-rgb: 124 82 88'), false, '#259: the earlier warm/red tint is gone (superseded by gray)');
       assert.equal(css.includes('--inactive-pane-overlay-alpha:'), false, 'the opacity slider has no theme-specific alpha cap');
       // #258 follow-up: editor toolbar placement is inherited from stable parent zones, not per-button order.
-      assert.ok(/\.file-editor-toolbar-left\s*\{[^}]*flex:\s*1 1 auto/.test(css), 'editor info bar: #/Differ/FROM-TO/path live in the shared left zone');
-      assert.ok(/\.file-editor-toolbar-center\s*\{[^}]*position:\s*absolute[\s\S]*left:\s*50%/.test(css), 'editor info bar: font-size controls live in the shared center zone');
+      assert.ok(/\.file-editor-toolbar-left\s*\{[^}]*flex:\s*1 1 auto[^}]*min-width:\s*0/.test(css), 'editor info bar: left controls can wrap while mode controls remain available');
+      assert.ok(/\.file-editor-toolbar-center\s*\{[^}]*position:\s*static[\s\S]*flex:\s*0 0 auto/.test(css), 'editor info bar: font-size controls live in the shared center zone without overlapping siblings');
       assert.ok(/\.file-editor-toolbar-right\s*\{[^}]*margin-inline-start:\s*auto[\s\S]*justify-content:\s*flex-end/.test(css), 'editor info bar: edit/preview/tools live in the shared right zone');
       assert.ok(/className:\s*'file-editor-path'[\s\S]*attributes:\s*\{dir:\s*'ltr'\}/.test(src), 'editor info bar: the file toolbar includes an absolute path text slot');
       assert.ok(/const pathNode = panel\.querySelector\('\.file-editor-path'\);[\s\S]*pathNode\.textContent = compactHomePath\(path\) \|\| path;[\s\S]*pathNode\.title = path;/.test(src), 'editor info bar: the file path slot shows a home-compacted path and titles the absolute path');
       assert.ok(/\.file-editor-path\s*\{[^}]*flex:\s*1 1 min\(42vw,\s*72ch\)[\s\S]*direction:\s*ltr/.test(css), 'editor info bar: absolute paths claim toolbar width and render left-to-right');
       assert.equal(/\.file-editor-(?:gutter|diff|diff-expand)-panel\s*\{[^}]*order:/.test(css), false, 'editor info bar: left buttons do not own placement with child order rules');
-      assert.ok(/\.file-editor-diff-ref-panel\s*\{[^}]*min-width:\s*max-content[^}]*overflow:\s*visible/.test(css), 'editor info bar: FROM/TO/reset is intrinsic-width and not clipped');
+      assert.ok(/\.file-editor-diff-ref-panel\s*\{[^}]*min-width:\s*max-content[^}]*overflow:\s*visible/.test(css), 'editor info bar: FROM/TO/reset keeps enough width to show full refs and is placed by the toolbar wrap owner');
+      assert.ok(/const toolbarZonesFit = \(\) => \[\.\.\.toolbar\.querySelectorAll\('\.file-editor-toolbar-zone'\)\][\s\S]*\.every\(zone => zone\.scrollWidth <= zone\.clientWidth \+ 1\)[\s\S]*const iconsFit = toolbar\.scrollWidth <= toolbar\.clientWidth \+ 1 && toolbarZonesFit\(\)/.test(src), 'editor info bar: wrap detection catches controls escaping a zone even when the whole toolbar has no overflow');
       assert.equal(css.includes('max-width: min(32vw, 190px)'), false, 'editor info bar: the old too-narrow 190px clipping cap is gone');
       assert.equal(/\.file-editor-diff-ref-panel \.diff-ref-controls\.compact \.diff-ref-input,[\s\S]*width:\s*38px/.test(css), false, 'editor info bar: compact diff refs are not hard-capped before the /HEAD suffix');
       assert.ok(/\.file-editor-diff-ref-panel \.diff-ref-controls\.compact \[data-diff-ref-from\]\s*\{\s*width:\s*clamp\(16ch, 18vw, 24ch\)/.test(css), 'editor info bar: compact FROM refs reserve the full /HEAD suffix');
       assert.ok(/\.file-editor-diff-ref-panel \.diff-ref-controls\.compact \[data-diff-ref-to\]\s*\{\s*width:\s*9ch/.test(css), 'editor info bar: compact TO refs retain a short-width control');
-      assert.ok(/\.file-editor-toolbar\s*\{[^}]*container-type:\s*inline-size/.test(css), 'editor info bar: FROM/TO/reset expansion keys off toolbar width, not the browser viewport');
-      assert.ok(/@container \(min-width: 900px\)\s*\{[\s\S]*\.file-editor-diff-ref-panel\s*\{[^}]*max-width:\s*min\(72vw,\s*620px\)/.test(css), 'editor info bar: the compact comparison panel remains bounded on desktop toolbars');
+      assert.ok(/\.file-editor-toolbar\s*\{[^}]*container-type:\s*inline-size[^}]*container-name:\s*file-editor-toolbar/.test(css), 'editor controls share a named toolbar-width container, independent of browser viewport width');
+      assert.ok(/@container file-editor-toolbar \(min-width: 900px\)\s*\{[\s\S]*\.file-editor-diff-ref-panel\s*\{[^}]*max-width:\s*min\(72vw,\s*620px\)/.test(css), 'the compact comparison panel remains bounded on desktop toolbars');
+      assert.ok(/\.file-editor-toolbar\.file-editor-toolbar-labels-fit \.file-editor-mode-label\s*\{\s*display:\s*inline/.test(css), 'TextEdit and ViewEdit labels expand together only when the complete toolbar fits');
+      assert.ok(/\.markdown-formatting-toolbar\s*\{[^}]*flex-wrap:\s*wrap/.test(css), 'Markdown and HTML formatting controls wrap inside their toolbar');
       assert.ok(/\.file-tab-parent\s*\{[^}]*text-overflow:\s*ellipsis/.test(css), 'duplicate file-tab parent suffix is styled as compact muted metadata');
       assert.ok(/\.preferences-setting-control\.setting-type-select,\s*\.preferences-setting-control\.setting-type-text\s*\{[^}]*justify-content:\s*start/.test(css), 'Preferences selects/text inputs are left-aligned from the shared inset');
       assert.ok(/\.preferences-setting-control\.setting-type-number input\[type="number"\]\s*\{[^}]*margin-inline-start:\s*var\(--preferences-control-left-indent\)/.test(css), 'Preferences number inputs are left-aligned from the shared inset');
@@ -9411,7 +9421,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       assert.ok(cat['pref.appearance.file_explorer_font_size.label'].includes('{name}'), `Phase 4: ${loc} preserves the {name} placeholder`);
       assert.ok(cat['yoagent.files'].includes('{count}') && cat['yoagent.files'].includes('{added}') && cat['yoagent.files'].includes('{removed}'), `Phase 4: ${loc} preserves count/added/removed placeholders`);
       assert.ok(cat['yoagent.updated.wrap'].includes('{rel}'), `Phase 4: ${loc} preserves the {rel} placeholder`);
-      assert.notEqual(cat['yoagent.prompt.answerLanguage'], en['yoagent.prompt.answerLanguage'], `Phase 4: ${loc} sets a localized YO!agent answer-language directive`);
+      assert.notEqual(cat['yoagent.prompt.answerLanguage'], en['yoagent.prompt.answerLanguage'], `Phase 4: ${loc} sets a localized YO!Agent answer-language directive`);
     }
   });
 
@@ -9462,7 +9472,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.equal(api.relativeTimeFormat(120), '2 minutes ago', 'Phase 3: en relative time is "2 minutes ago" via Intl');
     assert.equal(api.relativeTimeFormat(7200), '2 hours ago', 'Phase 3: hours via Intl');
     assert.equal(api.relativeTimeFormat(172800), '2 days ago', 'Phase 3: days via Intl');
-    assert.equal(api.compactRelativeTimeFormat(180), '3 min ago', 'YO!agent recent-agent chips use compact relative time');
+    assert.equal(api.compactRelativeTimeFormat(180), '3 min ago', 'YO!Agent recent-agent chips use compact relative time');
     const src = fs.readFileSync('static/yomux.js', 'utf8');
     assert.ok(/new Intl\.RelativeTimeFormat\(i18nActiveLocale/.test(src), 'Phase 3: relativeTimeFormat uses Intl.RelativeTimeFormat with the active locale');
     assert.ok(/t\('yoagent\.updated\.wrap', \{rel: relativeTimeFormat\(seconds\)\}\)/.test(src), 'Phase 3: the activity "last updated" line wraps the Intl relative time');
@@ -9780,10 +9790,10 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
       assert.equal(/\bago\b|hrs?|days?|min\b/i.test(api.sessionFileRelativeTimeText(1000, 217000)), false, `${locale} Finder/Differ compact Ago text does not leak English units`);
       assert.equal(api.editorModeLabel('edit'), catalog['editor.mode.textEdit'], `${locale} editor TextEdit mode label is localized`);
       assert.equal(api.editorModeLabel('preview'), catalog['editor.mode.viewEdit'], `${locale} editor ViewEdit mode label is localized`);
-      assert.equal(api.editorModeLabel('split'), catalog['editor.mode.split'], `${locale} editor Split View mode label is localized`);
+      assert.equal(api.editorModeLabel('split'), `${catalog['editor.mode.textEdit']} + ${catalog['editor.mode.viewEdit']}`, `${locale} both editor surfaces use their localized labels`);
       assert.notEqual(api.editorModeLabel('edit'), 'Edit', `${locale} editor TextEdit mode label does not use the retired Edit name`);
       assert.notEqual(api.editorModeLabel('preview'), 'Preview', `${locale} editor ViewEdit mode label does not use the retired Preview name`);
-      assert.notEqual(api.editorModeLabel('split'), 'Split view', `${locale} editor Split View mode label does not fall back to English`);
+      assert.notEqual(api.editorModeLabel('split'), 'Split view', `${locale} the combined editor surface label does not use the retired Split view name`);
       // The YOLO-toggle menu labels + the YOLO submenu header use the localized brand glyph (優/优 and
       // 優樂/优乐), not a Latin "YO"/"YOLO" (images #57 / #59).
       const glyph = locale === 'zh-Hant' ? '優' : '优';
@@ -9821,7 +9831,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
         'Reply in Markdown',
         'Default shape:',
         'Use the live AI agent activity',
-        'You are YO!agent',
+        'You are YO!Agent',
         ['autonomous command', 'sending tools'].join('-'),
       ]) {
         assert.equal(zhHtml.includes(englishLeak), false, `${locale}: no plain-English "${englishLeak}" leaks`);
@@ -9882,7 +9892,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const bootSrc = fs.readFileSync('static_src/js/yomux/99_terminal_boot.js', 'utf8');
     assert.ok(/installRuntimeIntervals\(\);\s*scheduleStartupHelperTip\(\);/.test(bootSrc), 'startup helper is scheduled after initial boot intervals');
     assert.ok(src.includes("if (location.protocol === 'file:') return;"), 'startup helper is skipped in file:// browser fixtures');
-    const settingsSrc = fs.readFileSync('yomux_lib/workspace/settings.py', 'utf8');
+    const settingsSrc = fs.readFileSync('tools/workspace/settings.py', 'utf8');
     assert.equal(serverSettingsSchema.DEFAULT_SETTINGS.general.startup_tips, true, 'Startup Tips setting defaults on server-side');
     assert.ok(settingsSrc.includes('"startup_helpers" in incoming'), 'legacy startup_helpers configs migrate to startup_tips');
   });
@@ -9910,7 +9920,7 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(sectionHtml('notifications').includes('data-setting-path="updates.notify_level"'), 'origin/main update notification threshold is in Notifications');
     assert.equal(sectionHtml('performance').includes('data-setting-path="general.reload_on_update_auto"'), false, 'server-version auto-reload no longer lives in Performance');
     assert.equal(sectionHtml('performance').includes('data-setting-path="updates.check_enabled"'), false, 'origin/main update check no longer lives in Performance');
-    assert.equal(sectionHtml('yoagent').includes('data-setting-path="yoagent.refresh_interval_seconds"'), false, 'YO!agent Preferences no longer exposes the background transcript-summary interval');
+    assert.equal(sectionHtml('yoagent').includes('data-setting-path="yoagent.refresh_interval_seconds"'), false, 'YO!Agent Preferences no longer exposes the background transcript-summary interval');
     const costHtml = sectionHtml('cost');
     assert.ok(costHtml.includes('data-setting-path="cost.openai_pricing_profile"'), 'YO!cost Preferences exposes the OpenAI/Codex pricing profile');
     assert.ok(costHtml.includes('data-setting-path="cost.anthropic_pricing_profile"'), 'YO!cost Preferences exposes the Anthropic/Claude pricing profile');
@@ -10074,14 +10084,14 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok(/[⟦⟧]/.test(enXA['common.openFile']) && !/^Open file$/.test(enXA['common.openFile']), '#121: menu keys are pseudo-localized in en-XA');
   });
 
-  test('command palette separates file Quick Open from mixed command search', () => {
+  test('Quick Open excludes pane tabs while matching menu commands', () => {
     const api = loadYomux('', ['1']);
     const prefsLabel = api.itemLabel(api.prefsItemId);
     api.setFileQuickOpenCandidatesForTest('/repo/app', [
       {name: 'notes.py', path: '/repo/app/notes.py', relative_path: 'notes.py'},
     ]);
     api.setCommandPaletteStateForTest('files', prefsLabel);
-    assert.ok(!api.commandPaletteItems().some(item => item.group === 'Tabs' && item.label === prefsLabel), 'Cmd-P stays file-only when a command/tab label matches the query');
+    assert.ok(!api.commandPaletteItems().some(item => item.group === 'Tabs' && item.label === prefsLabel), 'Cmd-P menu matches do not pull in pane-tab rows');
     api.setCommandPaletteStateForTest('command', 'notes');
     assert.ok(api.commandPaletteItems().some(item => item.category === 'file' && item.path === '/repo/app/notes.py'), 'DOIT.55: command-mode queries also blend matching file-index results');
     assert.equal(api.commandPaletteItems().some(item => item.group === 'File actions'), false, 'filename/command search never repeats the active file once per contextual terminal action');
@@ -10209,14 +10219,14 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     assert.ok([...selfTones].filter(([author]) => author !== 'keivenc').every(([, tone]) => tone !== 2), 'other visible people rotate through distinct theme tones without taking the self tone');
     assert.equal(api.chatYoagentQueryForTest('/yo summarize current tasks'), 'summarize current tasks');
     assert.equal(api.chatYoagentQueryForTest('plain message'), '');
-    assert.equal(api.chatMessageRequestsYoagentForTest({body: '/yo summarize current tasks', is_question: false}), true, 'slash commands request YO!agent independent of question classification');
+    assert.equal(api.chatMessageRequestsYoagentForTest({body: '/yo summarize current tasks', is_question: false}), true, 'slash commands request YO!Agent independent of question classification');
     assert.equal(api.chatMessageRequestsYoagentForTest({body: 'are you there?', is_question: true}), true, 'ordinary questions consume the server-authoritative classification');
-    assert.equal(api.chatMessageRequestsYoagentForTest({body: 'status update', is_question: false}), false, 'ordinary statements remain chat messages without invoking YO!agent');
+    assert.equal(api.chatMessageRequestsYoagentForTest({body: 'status update', is_question: false}), false, 'ordinary statements remain chat messages without invoking YO!Agent');
     const intro = api.chatIntroductionHtmlForTest();
-    assert.ok(intro.includes('YO!agent') && !intro.includes('YOmux') && intro.includes('`/yo &lt;query&gt;`') && intro.includes('ask me') && intro.includes('data-yoagent-markdown'), 'empty chat introduction speaks in YO!agent first person and marks the command as inline Markdown code');
+    assert.ok(intro.includes('YO!Agent') && !intro.includes('YOmux') && intro.includes('`/yo &lt;query&gt;`') && intro.includes('ask me') && intro.includes('data-yoagent-markdown'), 'empty chat introduction speaks in YO!Agent first person and marks the command as inline Markdown code');
     assert.equal(new Set(Array.from({length: 40}, (_, index) => api.chatIntroductionGreetingKeyForTest(`browser-${index}`))).size, 3, 'stable browser identities distribute the introduction across all localized greetings');
-    const agentMarkdown = api.chatMessageHtmlForTest({id: 11, created_at_utc: 1700000000, username: 'YO!agent', body: '| City | Temp |\n| --- | --- |\n| San Jose | 65°F |'});
-    assert.ok(agentMarkdown.includes('markdown-body') && agentMarkdown.includes('data-yoagent-markdown'), 'YO!chat marks YO!agent messages for the shared sanitized Markdown renderer');
+    const agentMarkdown = api.chatMessageHtmlForTest({id: 11, created_at_utc: 1700000000, username: 'YO!Agent', body: '| City | Temp |\n| --- | --- |\n| San Jose | 65°F |'});
+    assert.ok(agentMarkdown.includes('markdown-body') && agentMarkdown.includes('data-yoagent-markdown'), 'YO!chat marks YO!Agent messages for the shared sanitized Markdown renderer');
     assert.ok(!api.chatMessageHtmlForTest({id: 12, created_at_utc: 1700000000, username: 'alice', body: '**plain human text**'}).includes('data-yoagent-markdown'), 'human YO!chat messages remain escaped plain text');
     const mediaUrl = 'https://encrypted-tbn0.gstatic.com/images?q=fixture&amp;s=10';
     const mediaMessage = api.chatMessageHtmlForTest({id: 13, created_at_utc: nowSeconds, username: 'alice', body: `picture ${mediaUrl}`});
@@ -10250,26 +10260,26 @@ async function runEditorPreviewSuite({shardIndex = 0, shardCount = 1} = {}) {
     const agent = fs.readFileSync('static_src/js/yomux/81_yoagent_panel.js', 'utf8');
     const conversationCss = fs.readFileSync('static_src/css/yomux/50_terminal_file_tree.css', 'utf8');
     assert.ok(shared.includes('function conversationMessageShellHtml('));
-    assert.ok(agent.includes('return conversationMessageShellHtml({'), 'YO!agent routes through the shared message builder');
+    assert.ok(agent.includes('return conversationMessageShellHtml({'), 'YO!Agent routes through the shared message builder');
     assert.ok(chat.includes('return conversationMessageShellHtml({'), 'YO!chat routes through the shared message builder');
     assert.ok(chat.includes("script.src = '/static/emoji-data.js'"), 'emoji CLDR data is lazy-loaded only when the picker opens');
     assert.ok(chat.includes('data-chat-search-bar hidden'), 'history search starts hidden until the shared focusSearch action opens it');
     assert.ok(/\.chat-actions-bar\[hidden\]\s*\{[^}]*display:\s*none/.test(conversationCss), 'hidden search chrome remains visually absent despite the shared actions-bar flex display');
     assert.ok(/\.chat-history-sentry \+ \.yochat-introduction\s*\{[^}]*margin-block-start:\s*auto/.test(conversationCss), 'short initial history consumes empty space above the introduction so the first card sits by the composer');
     assert.ok(!chat.includes('data-chat-load-older'), 'older history has no visible button and is loaded by upward scrolling');
-    assert.ok(chat.includes("chatApiPost('/api/chat/yoagent'"), '/yo delegates through the dedicated server bridge to the existing YO!agent pipeline');
+    assert.ok(chat.includes("chatApiPost('/api/chat/yoagent'"), '/yo delegates through the dedicated server bridge to the existing YO!Agent pipeline');
     assert.ok(chat.includes("if (event.target.matches('[data-chat-input]')) setChatTyping(false);"), 'composer blur always clears typing, even when a draft remains');
     assert.ok(chat.includes('new IntersectionObserver(entries =>'), 'older history paging uses one gated sentry observer');
     assert.ok(chat.includes('if (!chatState.olderRequested || !entries.some(entry => entry.isIntersecting)) return;'), 'the sentry never transfers old bodies before explicit upward paging intent');
     assert.ok(chat.includes("scope.replace('request-controller', controller, value => value.abort());") && chat.includes("chatState.lifecycleScope?.dispose('chat-destroy');"), 'panel teardown disposes the shared owner and aborts stale read/search requests');
     assert.ok(chat.includes('const timelineBody = `${chatIntroductionHtml()}${messages.map('), 'the non-persisted YOmux introduction remains first even when the initial view contains messages');
-    assert.ok(chat.includes('function chatTypingParticipantNames()') && chat.includes('if (chatTypingParticipantNames().length) tones.push(STATE_KEY.working)'), 'human and YO!agent leases share one typing-presence and status owner');
-    assert.ok(chat.includes('renderConversationMessageMarkdown(panel);'), 'YO!chat routes YO!agent bodies through the same sanitized Markdown pass as YO!agent');
-    assert.ok(/chatMergeMessages\(\[payload\.message\]\);\s*renderChatPanel\(\{scrollBottom: chatState\.followTail\}\);\s*await chatAdvanceReadCursor/.test(chat), 'YO!agent replies paint before read-cursor I/O can delay them');
+    assert.ok(chat.includes('function chatTypingParticipantNames()') && chat.includes('if (chatTypingParticipantNames().length) tones.push(STATE_KEY.working)'), 'human and YO!Agent leases share one typing-presence and status owner');
+    assert.ok(chat.includes('renderConversationMessageMarkdown(panel);'), 'YO!chat routes YO!Agent bodies through the same sanitized Markdown pass as YO!Agent');
+    assert.ok(/chatMergeMessages\(\[payload\.message\]\);\s*renderChatPanel\(\{scrollBottom: chatState\.followTail\}\);\s*await chatAdvanceReadCursor/.test(chat), 'YO!Agent replies paint before read-cursor I/O can delay them');
     assert.ok(/chatMergeMessages\(\[payload\.message\]\);[\s\S]{0,180}renderChatPanel\(\{scrollBottom: true\}\);[\s\S]{0,180}await chatAdvanceReadCursor/.test(chat), 'committed self messages paint before read/bootstrap reconciliation');
     assert.ok(chat.includes("resetRuntimeInterval('chat-relative-times'") && chat.includes("clearRuntimeInterval('chat-relative-times')"), 'mounted chat ages repaint every five seconds through the shared runtime scheduler and stop on teardown');
     assert.ok(chat.includes('bindFileImagePreview(thumbnail, url'), 'external chat media hover reuses the shared bounded image-preview controller');
-    assert.ok(!chat.includes('yoagentPendingIds'), 'YO!agent typing has no divergent client-only pending source');
+    assert.ok(!chat.includes('yoagentPendingIds'), 'YO!Agent typing has no divergent client-only pending source');
     assert.ok(!chat.includes("body: t('chat.yoagent.thinking')"), '/yo no longer renders a fake thinking message bubble');
     assert.ok(chat.includes('function chatTimelineIsNearBottom(') && chat.includes('options.scrollBottom === true || chatState.followTail'), 'one follow-tail owner scrolls appended messages only while the reader is at the tail');
     assert.ok(chat.includes('function syncChatTailState(') && chat.includes('syncChatTailState(panel, timeline);'), 'render, scroll, resize, and click-to-bottom share one New messages visibility owner');

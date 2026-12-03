@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yomux_lib.search import file_index
+from tools.search import file_index
 
 
 def publish_snapshot(root, identity, name, tombstone=""):

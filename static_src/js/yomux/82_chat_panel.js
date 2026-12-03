@@ -263,7 +263,7 @@ function chatAuthorIdentity(message) {
 }
 
 function chatMessageIsYoagent(message) {
-  return chatAuthorIdentity(message) === 'YO!agent';
+  return chatAuthorIdentity(message) === 'YO!Agent';
 }
 
 function chatAuthorHash(identity) {
@@ -276,7 +276,7 @@ function chatAuthorHash(identity) {
 }
 
 function chatAuthorToneAssignments(messages) {
-  const authors = [...new Set((messages || []).map(chatAuthorIdentity).filter(identity => identity && identity !== 'YO!agent'))].sort();
+  const authors = [...new Set((messages || []).map(chatAuthorIdentity).filter(identity => identity && identity !== 'YO!Agent'))].sort();
   const used = new Set();
   const assignments = new Map();
   const selfAuthor = String(authUsername || '');

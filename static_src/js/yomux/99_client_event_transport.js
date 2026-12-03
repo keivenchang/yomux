@@ -70,7 +70,7 @@ function repairClientEventReadyChannels(channels, watchRootsForceOptions = {}) {
   if (channels.has('transcripts') && typeof refreshSessionMetadataAfterCurrent === 'function') refreshSessionMetadataAfterCurrent({refreshAuto: false, refreshActivity: false}).catch(error => console.warn('client-events ready transcript refresh failed', error));
   if (channels.has('activity') && typeof refreshActivitySummary === 'function') refreshActivitySummary({force: true}).catch(error => console.warn('client-events ready activity refresh failed', error));
   if (channels.has('events') && typeof refreshOpenEventLogs === 'function') refreshOpenEventLogs().catch(error => console.warn('client-events ready event-log refresh failed', error));
-  if (channels.has('yoagent') && typeof loadYoagentConversation === 'function') loadYoagentConversation({force: true, render: yoagentPanelIsActive(), scrollBottom: false}).catch(error => console.warn('client-events ready YO!agent refresh failed', error));
+  if (channels.has('yoagent') && typeof loadYoagentConversation === 'function') loadYoagentConversation({force: true, render: yoagentPanelIsActive(), scrollBottom: false}).catch(error => console.warn('client-events ready YO!Agent refresh failed', error));
 }
 
 function repairReadyEventLogRevisions(resources, envelope) {
@@ -102,10 +102,32 @@ function clientEventRepairChannels(resources = []) {
   return channels;
 }
 
-async function refreshTmuxSignalsSnapshot() {
-  const payload = await apiFetchJson(tmuxWindowSignalReadbackUrl(''));
-  applyTmuxSignalsPayload({data: payload});
-  return payload;
+// The browser's tmux signal inventory (pane alternate-screen state among it) has no server push,
+// so this global read is its only full producer. Concurrent callers share one read, and a call
+// that arrives mid-read gets one more read so an older response never lands last.
+const tmuxSignalsSnapshotRefresh = {promise: null, again: false, epoch: null};
+
+function refreshTmuxSignalsSnapshot() {
+  if (tmuxSignalsSnapshotRefresh.promise) {
+    tmuxSignalsSnapshotRefresh.again = true;
+    return tmuxSignalsSnapshotRefresh.promise;
+  }
+  const run = (async () => {
+    let payload;
+    do {
+      tmuxSignalsSnapshotRefresh.again = false;
+      const epoch = clientEventTransportState.resourceEpoch;
+      payload = await apiFetchJson(tmuxWindowSignalReadbackUrl(''));
+      if (applyTmuxSignalsPayload({data: payload})) tmuxSignalsSnapshotRefresh.epoch = epoch;
+    } while (tmuxSignalsSnapshotRefresh.again);
+    return payload;
+  })();
+  tmuxSignalsSnapshotRefresh.promise = run;
+  const release = () => {
+    if (tmuxSignalsSnapshotRefresh.promise === run) tmuxSignalsSnapshotRefresh.promise = null;
+  };
+  run.then(release, release);
+  return run;
 }
 
 function clientEventPatchResourceRevision(resource, envelope = {}) {
@@ -466,6 +488,33 @@ function tmuxSignalsPayloadWithPatch(data) {
   return applyClientEventKeyedPatch(tmuxSignalState, data, tmuxSignalWindowKey);
 }
 
+// A window-switch readback covers one session. Replace that session's records and keep every
+// other session's, so a switch in one terminal cannot erase another terminal's pane state.
+function tmuxSignalsPayloadWithSessionScope(data) {
+  const scope = String(data?.scope_session || '').trim();
+  const current = tmuxSignalState;
+  if (!scope || !current || typeof current !== 'object' || !Array.isArray(current.windows)) return data;
+  const sessionOf = record => String(record?.session || record?.session_name || '').trim();
+  const merged = field => [
+    ...(Array.isArray(current[field]) ? current[field] : []).filter(record => sessionOf(record) !== scope),
+    ...(Array.isArray(data[field]) ? data[field] : []),
+  ];
+  const windows = merged('windows');
+  const sessionRecords = {...(current.sessions && typeof current.sessions === 'object' ? current.sessions : {})};
+  delete sessionRecords[scope];
+  if (data.sessions?.[scope]) sessionRecords[scope] = data.sessions[scope];
+  const order = Array.isArray(current.session_order) ? current.session_order.slice() : [];
+  const sessionOrder = sessionRecords[scope] ? (order.includes(scope) ? order : [...order, scope]) : order.filter(name => name !== scope);
+  const clients = merged('clients');
+  const agents = merged('agents');
+  return {
+    ...current, ok: data.ok, errors: data.errors, windows, sessions: sessionRecords, session_order: sessionOrder,
+    clients, agents, orphan_panes: merged('orphan_panes'),
+    window_count: windows.length, client_count: clients.length, agent_count: agents.length,
+    pane_count: windows.reduce((count, windowRecord) => count + (Array.isArray(windowRecord?.panes) ? windowRecord.panes.length : 0), 0),
+  };
+}
+
 function recordTmuxSignalRemovedWindowLatencies(data) {
   if (!data || typeof data !== 'object') return;
   const removedWindowEventAt = Number(data.removed_window_event_at);
@@ -481,18 +530,30 @@ function recordTmuxSignalRemovedWindowLatencies(data) {
   }
 }
 
+function tmuxSignalWindowListSignature(snapshot) {
+  const windows = Array.isArray(snapshot?.windows) ? snapshot.windows : [];
+  return windows.map(item => [tmuxSignalWindowSession(item), item?.window_id, item?.window_index, item?.window_name, item?.active === true ? 1 : 0].join('\u001f')).join('\u001e');
+}
+
 function applyTmuxSignalsPayload(payload = {}) {
   const snapshot = tmuxSignalPayloadData(payload);
   // A producer can publish parsed rows alongside an error; those rows are not an inventory.
   if (!snapshot || typeof snapshot !== 'object' || snapshot.ok === false) return null;
+  // Override confirmation reads only what this response observed, never the merged inventory.
   const rawData = tmuxSignalsPayloadWithPatch(snapshot);
-  const data = tmuxSignalsPayloadWithWindowOverrides(rawData);
+  const data = tmuxSignalsPayloadWithWindowOverrides(tmuxSignalsPayloadWithSessionScope(rawData));
   if (!data || typeof data !== 'object') return null;
   recordTmuxSignalRemovedWindowLatencies(data);
+  const windowListBefore = tmuxSignalWindowListSignature(tmuxSignalState);
   tmuxSignalState = data;
   applyTmuxSignalActiveWindowsToTranscriptInfo(data);
   confirmTmuxWindowActiveOverridesFromRawSignals(rawData);
   reconcileTmuxWindowDirectTargetGuardsFromRawSignals(rawData);
+  // The Tabber lists windows and their names, so every producer of a snapshot (push event, gap
+  // repair, first read) redraws it, and only when that list actually changed.
+  if (tmuxSignalWindowListSignature(data) !== windowListBefore && typeof refreshTabberPanelsForTmuxWindowChange === 'function') {
+    refreshTabberPanelsForTmuxWindowChange();
+  }
   return data;
 }
 
@@ -665,6 +726,9 @@ function handleClientPushEventNowByType(type, payload = {}, envelope = {}, updat
   if (type === 'auto_approve_changed') {
     if (payload.refresh) {
       refreshAutoStatuses({force: true}).catch(error => console.warn('agent status refresh failed', error));
+      // The agent status tick is the server's live tmux observation; an agent that starts or exits
+      // flips its pane's alternate screen, which scroll routing reads from this inventory.
+      refreshTmuxSignalsSnapshot().catch(error => console.warn('tmux signal refresh failed', error));
       return;
     }
     if (payload.data) applyAutoApprovePayload(payload.data);
@@ -758,7 +822,7 @@ function handleClientPushEventNowByType(type, payload = {}, envelope = {}, updat
     return;
   }
   if (type === 'yoagent_conversation_changed') {
-    loadYoagentConversation({force: true, render: yoagentPanelIsActive(), scrollBottom: 'auto'}).catch(error => console.warn('YO!agent conversation refresh failed', error));
+    loadYoagentConversation({force: true, render: yoagentPanelIsActive(), scrollBottom: 'auto'}).catch(error => console.warn('YO!Agent conversation refresh failed', error));
     return;
   }
   if (type === 'yoagent_stream_delta') {
@@ -769,13 +833,13 @@ function handleClientPushEventNowByType(type, payload = {}, envelope = {}, updat
   }
   if (type === 'yoagent_jobs_changed') {
     if (typeof loadYoagentJobs === 'function') {
-      loadYoagentJobs({force: true, silent: true, render: yoagentPanelIsActive(), scrollBottom: false}).catch(error => console.warn('YO!agent jobs refresh failed', error));
+      loadYoagentJobs({force: true, silent: true, render: yoagentPanelIsActive(), scrollBottom: false}).catch(error => console.warn('YO!Agent jobs refresh failed', error));
     }
     maybeNotifyYoagentJob(payload.notification || {});
     return;
   }
   if (type === 'yoagent_skills_changed') {
-    refreshActivitySummary({force: true, render: yoagentPanelIsActive()}).catch(error => console.warn('YO!agent skills refresh failed', error));
+    refreshActivitySummary({force: true, render: yoagentPanelIsActive()}).catch(error => console.warn('YO!Agent skills refresh failed', error));
     return;
   }
   if (type === 'chat_messages_changed' || type === 'chat_typing_changed') {
@@ -1122,6 +1186,12 @@ function openClientEventStream(descriptor, options = {}) {
     recordSseDebugEvent('ready', envelope, event);
     if (isRecoveryReady && channels.has('files') && typeof drainFileExplorerFsBatchWithoutPush === 'function') {
       void drainFileExplorerFsBatchWithoutPush();
+    }
+    // No server event carries the tmux signal inventory. The first stream that demands status in
+    // each server generation reads it; an earlier stream without status demand (for example one
+    // opened before the page was visible) did not, and the same-epoch ready below repairs nothing.
+    if (channels.has('status') && tmuxSignalsSnapshotRefresh.epoch !== clientEventTransportState.resourceEpoch) {
+      refreshTmuxSignalsSnapshot().catch(error => console.warn('client-events ready tmux signal refresh failed', error));
     }
     if (freshEpoch) {
       const readyResources = Object.keys(envelope.resource_revisions || {});

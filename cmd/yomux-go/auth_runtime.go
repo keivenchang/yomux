@@ -331,17 +331,22 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	users := s.users()
 	if authUsersRequireSetup(users) {
-		s.writeNativeSetupAuth(w, r)
+		s.writeNativeSetupAuth(w, r, "")
 		return
 	}
 	if r.Method == http.MethodGet {
 		next := safeLoginNextValue(r.URL.Query().Get("next"))
-		s.writeNativeLogin(w, r, next, "")
+		s.writeNativeLogin(w, r, http.StatusOK, next, "")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 	if err := r.ParseForm(); err != nil {
-		jsonResponse(w, http.StatusBadRequest, typedError("invalid login request", "request.error.invalidForm", false))
+		if requestWantsHTML(r) {
+			w.Header().Set("Cache-Control", "no-store")
+			s.writeNativeLogin(w, r, http.StatusBadRequest, safeLoginNextValue(r.URL.Query().Get("next")), "Invalid username or password.")
+		} else {
+			jsonResponse(w, http.StatusBadRequest, typedError("invalid login request", "request.error.invalidForm", false))
+		}
 		return
 	}
 	username, password := r.FormValue("username"), r.FormValue("password")
@@ -358,11 +363,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusUnauthorized)
-	s.writeNativeLogin(w, r, r.FormValue("next"), "Invalid username or password.")
+	s.writeNativeLogin(w, r, http.StatusUnauthorized, r.FormValue("next"), "Invalid username or password.")
 }
 
-func (s *server) writeNativeLogin(w http.ResponseWriter, r *http.Request, next, message string) {
+func (s *server) writeNativeLogin(w http.ResponseWriter, r *http.Request, status int, next, message string) {
 	body, err := s.renderPreauthPage(r, false, next, message)
 	if err != nil {
 		slog.Error("login page unavailable", "error", err)
@@ -370,11 +374,15 @@ func (s *server) writeNativeLogin(w http.ResponseWriter, r *http.Request, next, 
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
 
-func (s *server) writeNativeSetupAuth(w http.ResponseWriter, r *http.Request) {
-	body, err := s.renderPreauthPage(r, true, "/", "")
+func (s *server) writeNativeSetupAuth(w http.ResponseWriter, r *http.Request, message string) {
+	// An expired or consumed code is replaced, and the new link goes only to the
+	// server terminal and log, never to the browser.
+	s.announceSetupCode(os.Stderr, time.Now())
+	body, err := s.renderPreauthPage(r, true, "/", message)
 	if err != nil {
 		slog.Error("authentication setup page unavailable", "error", err)
 		http.Error(w, "authentication setup page unavailable", http.StatusServiceUnavailable)
@@ -404,6 +412,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 type authState struct {
+	setupCodes  setupCodeState
 	authMu      sync.Mutex
 	authLimiter *authLimiter
 }

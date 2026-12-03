@@ -1256,6 +1256,7 @@ const gitDiffCommitTreeInteractionController = createSharedTreeInteractionContro
 function bindGitDiffCommitTree(tree) {
   bindScopedOnce(tree, 'git-diff-commit-tree', scope => {
     scope.ownEvent('click', tree, 'click', event => gitDiffCommitTreeInteractionController.handleClick(event, tree));
+    bindSharedTreeTouchTap(scope, tree, gitDiffCommitTreeInteractionController, '.git-diff-commit-row[data-path]');
     scope.ownEvent('keydown', tree, 'keydown', event => gitDiffCommitTreeInteractionController.handleKeydown(event, tree));
     scope.ownEvent('focusin', tree, 'focusin', event => {
       const row = event.target?.closest?.('.git-diff-commit-row[data-path]');
@@ -1464,6 +1465,7 @@ const gitDiffFileTreeInteractionController = createSharedTreeInteractionControll
 function bindGitDiffFileTree(tree) {
   bindScopedOnce(tree, 'git-diff-file-tree', scope => {
     scope.ownEvent('click', tree, 'click', event => gitDiffFileTreeInteractionController.handleClick(event, tree));
+    bindSharedTreeTouchTap(scope, tree, gitDiffFileTreeInteractionController, '.file-tree-row[data-path]');
     scope.ownEvent('keydown', tree, 'keydown', event => gitDiffFileTreeInteractionController.handleKeydown(event, tree));
     scope.ownEvent('focusin', tree, 'focusin', event => {
       const row = event.target?.closest?.('.file-tree-row[data-path]');
@@ -1573,6 +1575,12 @@ function gitDiffWorktreeStatusNode(item, state, details = null) {
     descriptionNode: gitDiffWorktreeStatusCountsNode(status),
   }, details.querySelector(':scope > .git-diff-worktree-summary'));
   summary.title = t('common.details');
+  bindScopedOnce(details, 'git-diff-worktree-touch', scope => bindTouchTapActivation(scope, details, '.git-diff-worktree-summary', (event, row) => {
+    if (row.parentElement !== details) return false;
+    event.preventDefault();
+    details.open = !details.open;
+    return true;
+  }));
   bindScopedOnce(details, 'git-diff-worktree-status', scope => scope.ownEvent('toggle', details, 'toggle', () => {
     if (gitDiffTabState.get(item) !== state) return;
     state.worktreeStatusExpanded = details.open;

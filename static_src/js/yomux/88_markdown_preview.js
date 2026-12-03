@@ -1207,6 +1207,15 @@ function markdownAutoFitSvg(src, width) {
   return !width && /\.svg$/i.test(splitMarkdownResourceUrl(src).path);
 }
 
+// Markdown pictures fit their column with height:auto, which ignores a height attribute. A written width
+// and height keep their own shape; a written height alone sets the height and lets the width follow.
+function applyMarkdownPictureSize(image) {
+  const width = pictureSizeAttribute(image.getAttribute('width')), height = pictureSizeAttribute(image.getAttribute('height'));
+  image.style.aspectRatio = width && height ? `${width} / ${height}` : '';
+  image.style.objectFit = width && height ? 'fill' : '';
+  image.style.height = height && !width ? `${height}px` : '';
+}
+
 function markdownPreviewImageTarget(src, markdownPath) {
   const raw = String(src || '').trim();
   if (!raw || !markdownPath) return null;
@@ -1220,6 +1229,19 @@ function markdownPreviewImageTarget(src, markdownPath) {
   if (!rawPath) return null;
   const resolved = joinAndNormalize(dirnameOf(markdownPath), safeDecodeURIComponent(rawPath));
   return {src: rawFileUrl(resolved), path: resolved, external: false};
+}
+
+function previewAssetPathFromSource(source, documentPath) {
+  const raw = String(source || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw, window.location.href);
+    if (url.pathname === '/api/fs/raw') return url.searchParams.get('path') || '';
+  } catch (_error) {
+    return '';
+  }
+  const target = markdownPreviewImageTarget(raw, documentPath);
+  return target && !target.external ? target.path : '';
 }
 
 function markdownImageUnavailableMessage(path) {
@@ -1245,6 +1267,7 @@ function prosemirrorPreviewImageSource(image, path, options = {}) {
   };
   return installRawFileMediaSource(image, target.path, {
     isCurrent: options.isCurrent,
+    result: options.result,
     onFailure: onImageFailure,
     onDecodeFailure: onImageFailure,
   }).then(result => {
@@ -1256,6 +1279,163 @@ function prosemirrorPreviewImageSource(image, path, options = {}) {
     return result.ok === true;
   });
 }
+
+function visiblePreviewAssetRefreshTargets() {
+  const imagesByPath = new Map();
+  const htmlDocuments = new Map();
+  const seenImages = new Set();
+  const addRoot = (root, path, isCurrent) => {
+    if (!root) return;
+    for (const fallback of root.querySelectorAll('.markdown-image-error[data-resolved-path]')) {
+      const image = root.ownerDocument.createElement('img');
+      image.className = 'markdown-preview-image';
+      image.dataset.originalSrc = fallback.dataset.resolvedPath;
+      for (const attribute of ['title', 'alt']) {
+        if (attribute in fallback.dataset) image.setAttribute(attribute, fallback.dataset[attribute]);
+      }
+      fallback.replaceWith(image);
+    }
+    for (const image of root.querySelectorAll('img.markdown-preview-image')) {
+      if (seenImages.has(image)) continue;
+      seenImages.add(image);
+      const target = markdownPreviewImageTarget(image.dataset.originalSrc || image.getAttribute('src') || '', path);
+      if (!target || target.external) continue;
+      const targets = imagesByPath.get(target.path) || [];
+      targets.push({image, path, root, isCurrent});
+      imagesByPath.set(target.path, targets);
+    }
+  };
+  for (const item of activePaneItems()) {
+    if (!isFileEditorItem(item)) continue;
+    const path = fileItemPath(item), panel = panelNodes.get(item);
+    if (!path || !panel) continue;
+    addRoot(panel._pmView?.dom || panel.querySelector('.file-editor-preview-pane-panel'), path, () => panel.isConnected);
+    const frame = typeof htmlEditorPreviewFrame === 'function' ? htmlEditorPreviewFrame(panel) : null;
+    if (frame?._htmlPreviewDocument) htmlDocuments.set(frame._htmlPreviewDocument, path);
+  }
+  for (const path of filePreviewPopouts.keys()) {
+    const record = filePreviewPopouts.get(path);
+    const popout = record?.window;
+    if (!popout || popout.closed) continue;
+    const root = popout.document.body;
+    const generation = record.previewGeneration;
+    addRoot(root, path, () => !popout.closed && popout.document.body === root
+      && filePreviewPopoutGenerationMatches(path, popout, generation));
+  }
+  return {imagesByPath, htmlDocuments};
+}
+
+const previewMediaScrollOwnerLeases = new WeakMap();
+
+function acquirePreviewMediaScrollOwner(owner) {
+  let lease = previewMediaScrollOwnerLeases.get(owner);
+  if (!lease) {
+    lease = {
+      references: 0,
+      scrollTop: owner.scrollTop,
+      anchorValue: owner.style.getPropertyValue('overflow-anchor'),
+      anchorPriority: owner.style.getPropertyPriority('overflow-anchor'),
+      onScroll: null,
+    };
+    lease.onScroll = () => { lease.scrollTop = owner.scrollTop; };
+    previewMediaScrollOwnerLeases.set(owner, lease);
+    owner.addEventListener('scroll', lease.onScroll, {passive: true});
+    owner.style.setProperty('overflow-anchor', 'none', 'important');
+  }
+  lease.references++;
+}
+
+function releasePreviewMediaScrollOwner(owner) {
+  const lease = previewMediaScrollOwnerLeases.get(owner);
+  if (!lease) return;
+  lease.references--;
+  if (lease.references > 0) return;
+  owner.removeEventListener('scroll', lease.onScroll);
+  if (owner.isConnected) owner.scrollTop = lease.scrollTop;
+  if (!lease.anchorValue) owner.style.removeProperty('overflow-anchor');
+  else owner.style.setProperty('overflow-anchor', lease.anchorValue, lease.anchorPriority);
+  previewMediaScrollOwnerLeases.delete(owner);
+}
+
+async function refreshVisibleFilePreviewAssets(paths = null) {
+  if (document.visibilityState === 'hidden') return;
+  const requested = paths === null ? null : new Set(paths);
+  const {imagesByPath, htmlDocuments} = visiblePreviewAssetRefreshTargets();
+  const refreshes = [];
+  const scrollOwners = new Set();
+  const protectPreviewScrollOwner = owner => {
+    if (!owner || scrollOwners.has(owner)) return;
+    scrollOwners.add(owner);
+    acquirePreviewMediaScrollOwner(owner);
+  };
+  for (const [document, path] of htmlDocuments) {
+    for (const assetPath of requested || visibleFileEditorPreviewAssetWatchFiles()) {
+      htmlPreviewRefreshAssetPath(document, path, assetPath);
+    }
+  }
+  for (const [assetPath, images] of imagesByPath) {
+    if (requested && !requested.has(assetPath)) continue;
+    refreshes.push((async () => {
+      const result = await fetchRawFileBlob(assetPath);
+      const results = await Promise.allSettled(images.map(({image, path, root, isCurrent}) => {
+        cancelPreviewDeferredWorkAfterUserScroll(image, 'markdown-image-failure');
+        protectPreviewScrollOwner(image.closest('.file-editor-preview-pane-panel'));
+        const generation = {};
+        image._markdownReloadGeneration = generation;
+        image._markdownAssetRefreshGeneration = generation;
+        const current = () => isCurrent() && root.contains(image) && image._markdownReloadGeneration === generation;
+        return (async () => {
+          try {
+            return await prosemirrorPreviewImageSource(image, path, {isCurrent: current, result});
+          } finally {
+            if (image._markdownAssetRefreshGeneration === generation) delete image._markdownAssetRefreshGeneration;
+          }
+        })();
+      }));
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    })());
+  }
+  try {
+    const results = await Promise.allSettled(refreshes);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const owner of scrollOwners) {
+      const lease = previewMediaScrollOwnerLeases.get(owner);
+      if (owner.isConnected && lease) owner.scrollTop = lease.scrollTop;
+    }
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  } finally {
+    for (const owner of scrollOwners) releasePreviewMediaScrollOwner(owner);
+  }
+}
+
+const visiblePreviewAssetRefreshDelayMs = 2500;
+const visiblePreviewAssetRefreshQueue = {paths: new Set(), timer: null};
+
+function scheduleVisiblePreviewAssetRefresh(changedPaths) {
+  if (document.visibilityState === 'hidden' || !Array.isArray(changedPaths)) return;
+  const watched = new Set(visibleFileEditorPreviewAssetWatchFiles());
+  for (const path of changedPaths) {
+    const normalized = normalizeDirectoryPath(String(path || ''));
+    if (watched.has(normalized)) visiblePreviewAssetRefreshQueue.paths.add(normalized);
+  }
+  if (!visiblePreviewAssetRefreshQueue.paths.size) return;
+  if (visiblePreviewAssetRefreshQueue.timer !== null) clearTimeout(visiblePreviewAssetRefreshQueue.timer);
+  visiblePreviewAssetRefreshQueue.timer = setTimeout(() => {
+    visiblePreviewAssetRefreshQueue.timer = null;
+    const paths = Array.from(visiblePreviewAssetRefreshQueue.paths);
+    visiblePreviewAssetRefreshQueue.paths.clear();
+    refreshVisibleFilePreviewAssets(paths).catch(error => console.warn('filesystem preview media refresh failed', error));
+  }, visiblePreviewAssetRefreshDelayMs);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    refreshVisibleFilePreviewAssets().catch(error => console.warn('visible preview media reconciliation failed', error));
+  }
+});
 
 async function refreshOpenMarkdownImages(path) {
   if (previewKindForPath(path) !== 'markdown') return;
@@ -1334,9 +1514,10 @@ function rewriteMarkdownPreviewImages(root, markdownPath, options = {}) {
     img.classList.add('markdown-preview-image');
     const parent = img.parentElement;
     if (parent?.tagName === 'P' && parent.parentNode === root && parent.childElementCount === 1 &&
-        !parent.textContent.trim() && markdownAutoFitSvg(original, img.getAttribute('width'))) {
+        !parent.textContent.trim() && markdownAutoFitSvg(original, img.getAttribute('width') || img.getAttribute('height'))) {
       parent.classList.add('markdown-fit-svg');
     }
+    applyMarkdownPictureSize(img);
     img.dataset.originalSrc = original;
     if (target.path) img.dataset.resolvedPath = target.path;
     if (!img.getAttribute('alt') && target.path) img.setAttribute('alt', basenameOf(target.path));

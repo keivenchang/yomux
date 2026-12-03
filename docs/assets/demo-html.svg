@@ -1,0 +1,341 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="350" viewBox="0 0 720 350" role="img" aria-labelledby="title desc">
+  <title id="title">Codex edits an HTML page, then you type on it; source and page stay in sync</title>
+  <desc id="desc">On the left, after an earlier turn that created cafe.html, a prompt typed in the Codex input box at the bottom reads Generate a tea time image after Tea Time and then add tea related menus to cafe.html. Codex generates tea-time.png and edits cafe.html; its five new green diff lines arrive one after another. The img line flows over into the source and the page, and a drawn tea-time picture of a teapot and a cup appears right after Tea Time, highlighted. Then the four tea lines flow over, and Green tea, Matcha latte, Boba milk tea, and Earl Grey appear under Coffee, highlighted, in both the HTML source and the rendered page. Then the caret types See you soon! on the page, and the text appears inside the paragraph tag in the source.</desc>
+  <style>
+    svg { --cycle: 21.85s; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .mono { font-family: ui-monospace, monospace; }
+    .typed1, .typed2, .typed3, .typed4 { clip-path: inset(-4px 100% -4px 0); }
+    .typed-b, .typed-b-page { clip-path: inset(-4px 100% -4px 0); }
+    .working { opacity: 1; }
+    .tool, .done, .dl, .row, .you, .sent, .gen { opacity: 0; }
+    .idle { opacity: 0; }
+    .rest-src { transform: translateY(-80px); }
+    .rest-page { transform: translateY(-80px); }
+    .close-b, .src-caret, .page-caret { transform: translateX(0); }
+    .caret-typed1, .caret-typed2, .caret-typed3, .caret-typed4 { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .caret-typed1 { animation: caret-typed1 var(--cycle) steps(25, end) infinite; }
+      .caret-typed2 { animation: caret-typed2 var(--cycle) steps(23, end) infinite; }
+      .typed1 { animation: type1 var(--cycle) steps(25, end) infinite; }
+      .caret-typed3 { animation: caret-typed3 var(--cycle) steps(24, end) infinite; }
+      .caret-typed4 { animation: caret-typed4 var(--cycle) steps(9, end) infinite; }
+      .typed3 { animation: type3 var(--cycle) steps(24, end) infinite; }
+      .typed4 { animation: type4 var(--cycle) steps(9, end) infinite; }
+      .dli { animation: dli var(--cycle) ease-out infinite; }
+      .gen { animation: gen var(--cycle) step-end infinite; }
+      .cscroll { animation: cscroll var(--cycle) ease-out infinite; }
+      .wmove { animation: wmove var(--cycle) step-end infinite; }
+      .shift-src { animation: shift-src var(--cycle) linear infinite; }
+      .shift-page { animation: shift-page var(--cycle) linear infinite; }
+      .rowi { animation: rowi var(--cycle) ease-out infinite; }
+      .flow-si { animation: flow-si var(--cycle) ease-in infinite; }
+      .flow-pi { animation: flow-pi var(--cycle) ease-in infinite; }
+      .cx-s3 { animation: cx-s3 var(--cycle) step-end infinite; }
+
+      .typed2 { animation: type2 var(--cycle) steps(23, end) infinite; }
+      .working { animation: working var(--cycle) step-end infinite; }
+      .spin { animation: spin 1s linear infinite; transform-origin: 34px 142px; }
+      .tool { animation: edit var(--cycle) step-end infinite; }
+      .dl0 { animation: dl0 var(--cycle) ease-out infinite; }
+      .dl1 { animation: dl1 var(--cycle) ease-out infinite; }
+      .dl2 { animation: dl2 var(--cycle) ease-out infinite; }
+      .dl3 { animation: dl3 var(--cycle) ease-out infinite; }
+      .row0 { animation: row0 var(--cycle) ease-out infinite; }
+      .row1 { animation: row1 var(--cycle) ease-out infinite; }
+      .row2 { animation: row2 var(--cycle) ease-out infinite; }
+      .row3 { animation: row3 var(--cycle) ease-out infinite; }
+      .done { animation: done var(--cycle) step-end infinite; }
+      .sent, .idle { animation: sent var(--cycle) step-end infinite; }
+      .draft { animation: draft var(--cycle) step-end infinite; }
+      .rest-src { animation: rest-src var(--cycle) linear infinite; }
+      .rest-page { animation: rest-page var(--cycle) linear infinite; }
+      .you { animation: you var(--cycle) step-end infinite; }
+      .typed-b { animation: type-b var(--cycle) steps(13, end) infinite; }
+      .close-b, .src-caret { animation: move-src var(--cycle) steps(13, end) infinite; }
+      .page-caret { animation: move-page var(--cycle) step-end infinite; }
+      .typed-b-page { animation: type-b-page var(--cycle) step-end infinite; }
+      .blink { animation: blink 1.2s step-end infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .typed1, .typed2, .typed3, .typed4, .typed-b, .typed-b-page { clip-path: none; }
+      .working { opacity: 0; }
+      .tool, .done, .dl, .row, .you, .sent, .idle, .gen { opacity: 1; }
+      .cscroll { transform: translateY(-56px); }
+      .shift-src { transform: translateY(20px); }
+      .shift-page { transform: translateY(34px); }
+      .draft { opacity: 0; }
+      .rest-src, .rest-page { transform: none; }
+      .close-b, .src-caret { transform: translateX(86px); }
+      .page-caret { transform: translateX(86.1px); }
+    }
+    /* Click the Codex input at 1s, the 81-character prompt is typed 1.2-6.06s over four lines and sent at 6.15s, Codex works from 6.43s and prints "Generated tea-time.png" at 8.81s,
+       the five green diff lines arrive 200 ms apart 10.41-11.41s, the img line flows into the source and page 11.51-12.26s (the tea-time picture lands), the four tea lines flow in 12.61-13.96s,
+       done at 13.87s, you click the page at 14.85s and type 15.83-18.91s, hold to 21.85s. */
+    
+    
+    /* The prompt is typed in the input box at the bottom, wrapping onto four lines, and moves into the transcript when sent at 6.15s. */
+    @keyframes sent { 0% { opacity: 0; } 28.146%, 100% { opacity: 1; } }
+    @keyframes draft { 0% { opacity: 1; } 28.146%, 100% { opacity: 0; } }
+    @keyframes working { 0% { opacity: 0; } 29.428% { opacity: 1; } 47.643%, 100% { opacity: 0; } }
+    @keyframes edit { 0% { opacity: 0; } 47.643%, 100% { opacity: 1; } }
+    @keyframes done { 0% { opacity: 0; } 63.478%, 100% { opacity: 1; } }
+    @keyframes rest-src { 0%, 60.457% { transform: translateY(-80px); } 63.204%, 100% { transform: translateY(0); } }
+    @keyframes rest-page { 0%, 60.457% { transform: translateY(-80px); } 63.204%, 100% { transform: translateY(0); } }
+    @keyframes you { 0% { opacity: 0; } 67.964%, 100% { opacity: 1; } }
+    @keyframes type-b-page { 0%, 72.448% { clip-path: inset(-4px 86.6px -4px 0); } 73.531% { clip-path: inset(-4px 77.5px -4px 0); } 74.614% { clip-path: inset(-4px 70.1px -4px 0); } 75.703% { clip-path: inset(-4px 62.8px -4px 0); } 76.786% { clip-path: inset(-4px 59.4px -4px 0); } 77.869% { clip-path: inset(-4px 52.8px -4px 0); } 78.952% { clip-path: inset(-4px 44.9px -4px 0); } 80.041% { clip-path: inset(-4px 36.9px -4px 0); } 81.124% { clip-path: inset(-4px 33.5px -4px 0); } 82.207% { clip-path: inset(-4px 27.3px -4px 0); } 83.290% { clip-path: inset(-4px 19.4px -4px 0); } 84.379% { clip-path: inset(-4px 11.5px -4px 0); } 85.462% { clip-path: inset(-4px 3.5px -4px 0); } 86.545%, 100% { clip-path: inset(-4px 0.0px -4px 0); } }
+    @keyframes type-b { 0%, 72.448% { clip-path: inset(-4px 100% -4px 0); } 86.545%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes move-src { 0%, 72.448% { transform: translateX(0); } 86.545%, 100% { transform: translateX(86px); } }
+    @keyframes move-page { 0%, 72.448% { transform: translateX(0); } 73.531% { transform: translateX(8.6px); } 74.614% { transform: translateX(16.0px); } 75.703% { transform: translateX(23.3px); } 76.786% { transform: translateX(26.7px); } 77.869% { transform: translateX(33.3px); } 78.952% { transform: translateX(41.2px); } 80.041% { transform: translateX(49.2px); } 81.124% { transform: translateX(52.6px); } 82.207% { transform: translateX(58.8px); } 83.290% { transform: translateX(66.7px); } 84.379% { transform: translateX(74.6px); } 85.462% { transform: translateX(82.6px); } 86.545%, 100% { transform: translateX(86.1px); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes blink { 50% { opacity: 0; } }
+    
+    
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
+
+    .act-a { opacity: 1; } .act-b { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .act-a { animation: act-a var(--cycle) step-end infinite; }
+      .act-b { animation: act-b var(--cycle) step-end infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) { .act-a { opacity: 0; } .act-b { opacity: 1; } }
+    /* Focus moves from the Codex pane to the page when you click it at 14.85s. */
+    @keyframes act-a { 0% { opacity: 1; } 67.964%, 100% { opacity: 0; } }
+    @keyframes act-b { 0% { opacity: 0; } 67.964%, 100% { opacity: 1; } }
+    /* 12.61-13.96s: the four tea lines flow from Codex's diff into TextEdit and ViewEdit, 150 ms apart, and each row fades in as its line lands; the img line flows first at 11.51s. */
+    .flow { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .flow-s0 { animation: flow-s0 var(--cycle) ease-in infinite; }
+      .flow-p0 { animation: flow-p0 var(--cycle) ease-in infinite; }
+      .flow-s1 { animation: flow-s1 var(--cycle) ease-in infinite; }
+      .flow-p1 { animation: flow-p1 var(--cycle) ease-in infinite; }
+      .flow-s2 { animation: flow-s2 var(--cycle) ease-in infinite; }
+      .flow-p2 { animation: flow-p2 var(--cycle) ease-in infinite; }
+      .flow-s3 { animation: flow-s3 var(--cycle) ease-in infinite; }
+      .flow-p3 { animation: flow-p3 var(--cycle) ease-in infinite; }
+    }
+    @keyframes flow-s0 { 0%, 57.707% { opacity: 0; transform: translate(0, 0); } 57.712% { opacity: 0.9; transform: translate(0, 0); } 61.144% { opacity: 0.9; transform: translate(224px, 12px); } 61.149%, 100% { opacity: 0; transform: translate(224px, 12px); } }
+    @keyframes flow-p0 { 0%, 57.707% { opacity: 0; transform: translate(0, 0); } 57.712% { opacity: 0.9; transform: translate(0, 0); } 61.144% { opacity: 0.9; transform: translate(428px, 20px); } 61.149%, 100% { opacity: 0; transform: translate(428px, 20px); } }
+    @keyframes flow-s1 { 0%, 58.394% { opacity: 0; transform: translate(0, 0); } 58.398% { opacity: 0.9; transform: translate(0, 0); } 61.831% { opacity: 0.9; transform: translate(224px, 18px); } 61.835%, 100% { opacity: 0; transform: translate(224px, 18px); } }
+    @keyframes flow-p1 { 0%, 58.394% { opacity: 0; transform: translate(0, 0); } 58.398% { opacity: 0.9; transform: translate(0, 0); } 61.831% { opacity: 0.9; transform: translate(428px, 26px); } 61.835%, 100% { opacity: 0; transform: translate(428px, 26px); } }
+    @keyframes flow-s2 { 0%, 59.080% { opacity: 0; transform: translate(0, 0); } 59.085% { opacity: 0.9; transform: translate(0, 0); } 62.517% { opacity: 0.9; transform: translate(224px, 24px); } 62.522%, 100% { opacity: 0; transform: translate(224px, 24px); } }
+    @keyframes flow-p2 { 0%, 59.080% { opacity: 0; transform: translate(0, 0); } 59.085% { opacity: 0.9; transform: translate(0, 0); } 62.517% { opacity: 0.9; transform: translate(428px, 32px); } 62.522%, 100% { opacity: 0; transform: translate(428px, 32px); } }
+    @keyframes flow-s3 { 0%, 59.767% { opacity: 0; transform: translate(0, 0); } 59.771% { opacity: 0.9; transform: translate(0, 0); } 63.204% { opacity: 0.9; transform: translate(224px, 30px); } 63.208%, 100% { opacity: 0; transform: translate(224px, 30px); } }
+    @keyframes flow-p3 { 0%, 59.767% { opacity: 0; transform: translate(0, 0); } 59.771% { opacity: 0.9; transform: translate(0, 0); } 63.204% { opacity: 0.9; transform: translate(428px, 38px); } 63.208%, 100% { opacity: 0; transform: translate(428px, 38px); } }
+    .cx-s1, .cx-s2, .cx-s3, .cx-dot-b { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .cx-s0 { animation: cx-s0 var(--cycle) step-end infinite; }
+      .cx-s1 { animation: cx-s1 var(--cycle) step-end infinite; }
+      .cx-s2 { animation: cx-s2 var(--cycle) step-end infinite; }
+      .cx-dot-a { animation: cx-dot 1s step-end infinite; }
+      .cx-dot-b { animation: cx-dot 1s step-end infinite -0.5s; }
+    }
+    @keyframes cx-s0 { 0% { opacity: 1; } 34.002%, 100% { opacity: 0; } }
+    @keyframes cx-s1 { 0% { opacity: 0; } 34.002% { opacity: 1; } 38.584%, 100% { opacity: 0; } }
+    
+    @keyframes cx-dot { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    /* The pointer clicks the Codex input before typing the prompt, and clicks the page before typing on it. */
+    .hptr, .hring { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .hptr { animation: hptr var(--cycle) ease-in-out infinite; }
+      .hring { animation: hring var(--cycle) ease-out infinite; }
+    }
+    @keyframes hptr { 0% { opacity: 0; transform: translate(300px, 200px); } 1.371% { opacity: 1; transform: translate(260px, 240px); } 4.120% { opacity: 1; transform: translate(130px, 286px); } 5.036% { opacity: 1; transform: translate(130px, 286px); } 6.865% { opacity: 0; transform: translate(150px, 300px); } 64.305% { opacity: 0; transform: translate(330px, 284px); } 65.215% { opacity: 1; transform: translate(330px, 284px); } 67.508% { opacity: 1; transform: translate(494px, 302px); } 68.418% { opacity: 1; transform: translate(494px, 302px); } 70.251% { opacity: 0; transform: translate(510px, 316px); } 100% { opacity: 0; transform: translate(510px, 316px); } }
+    @keyframes hring { 0% { opacity: 0; transform: translate(130px, 286px) scale(0.3); } 4.350% { opacity: 0; transform: translate(130px, 286px) scale(0.3); } 4.575% { opacity: 0.9; transform: translate(130px, 286px) scale(0.6); } 5.950% { opacity: 0; transform: translate(130px, 286px) scale(1.4); } 67.732% { opacity: 0; transform: translate(494px, 302px) scale(0.3); } 67.964% { opacity: 0.9; transform: translate(494px, 302px) scale(0.6); } 69.335% { opacity: 0; transform: translate(494px, 302px) scale(1.4); } 100% { opacity: 0; transform: translate(494px, 302px) scale(1.4); } }
+    /* Codex's header mark: green done dot while idle, blue spinner from when the prompt is sent (6.15s) until it is done (13.87s). */
+    .cx-run { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .cx-idle { animation: cx-idle var(--cycle) step-end infinite; }
+      .cx-run { animation: cx-run var(--cycle) step-end infinite; }
+    }
+    @keyframes cx-idle { 0% { opacity: 1; } 28.146% { opacity: 0; } 63.478%, 100% { opacity: 1; } }
+    @keyframes cx-run { 0% { opacity: 0; } 28.146% { opacity: 1; } 63.478%, 100% { opacity: 0; } }
+    /* Agent status marks follow the app: working is a blue ring with a rotating arc, done is a solid green dot. */
+    .st-spin { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) { .st-spin { animation: st-spin 0.9s linear infinite; } }
+    @keyframes st-spin { to { transform: rotate(360deg); } }
+    
+    
+    
+    
+    @keyframes row0 { 0%, 60.457% { opacity: 0; transform: translateY(-6px); } 61.144%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes row1 { 0%, 61.144% { opacity: 0; transform: translateY(-6px); } 61.831%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes row2 { 0%, 61.831% { opacity: 0; transform: translateY(-6px); } 62.517%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes row3 { 0%, 62.517% { opacity: 0; transform: translateY(-6px); } 63.204%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes type1 { 0%, 5.492% { clip-path: inset(-4px 100% -4px 0); } 12.357%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes caret-type1 { 0%, 5.487% { opacity: 0; transform: translateX(0); } 5.492% { opacity: 1; transform: translateX(0); } 12.357% { opacity: 1; transform: translateX(180.6px); } 12.362%, 100% { opacity: 0; transform: translateX(180.6px); } }
+    @keyframes type2 { 0%, 12.357% { clip-path: inset(-4px 100% -4px 0); } 18.673%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes caret-type2 { 0%, 12.352% { opacity: 0; transform: translateX(0); } 12.357% { opacity: 1; transform: translateX(0); } 18.673% { opacity: 1; transform: translateX(166.2px); } 18.677%, 100% { opacity: 0; transform: translateX(166.2px); } }
+    @keyframes type3 { 0%, 18.673% { clip-path: inset(-4px 100% -4px 0); } 25.263%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes caret-type3 { 0%, 18.668% { opacity: 0; transform: translateX(0); } 18.673% { opacity: 1; transform: translateX(0); } 25.263% { opacity: 1; transform: translateX(173.4px); } 25.268%, 100% { opacity: 0; transform: translateX(173.4px); } }
+    @keyframes type4 { 0%, 25.263% { clip-path: inset(-4px 100% -4px 0); } 27.735%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes caret-type4 { 0%, 25.259% { opacity: 0; transform: translateX(0); } 25.263% { opacity: 1; transform: translateX(0); } 27.735% { opacity: 1; transform: translateX(65.0px); } 27.739%, 100% { opacity: 0; transform: translateX(65.0px); } }
+    @keyframes dli { 0%, 47.643% { opacity: 0; transform: translateX(-6px); } 48.558%, 100% { opacity: 1; transform: translateX(0); } }
+    @keyframes dl0 { 0%, 48.558% { opacity: 0; transform: translateX(-6px); } 49.474%, 100% { opacity: 1; transform: translateX(0); } }
+    @keyframes dl1 { 0%, 49.474% { opacity: 0; transform: translateX(-6px); } 50.389%, 100% { opacity: 1; transform: translateX(0); } }
+    @keyframes dl2 { 0%, 50.389% { opacity: 0; transform: translateX(-6px); } 51.304%, 100% { opacity: 1; transform: translateX(0); } }
+    @keyframes dl3 { 0%, 51.304% { opacity: 0; transform: translateX(-6px); } 52.220%, 100% { opacity: 1; transform: translateX(0); } }
+    @keyframes cx-s2 { 0% { opacity: 0; } 38.581% { opacity: 1; } 43.158%, 100% { opacity: 0; } }
+    @keyframes cx-s3 { 0% { opacity: 0; } 43.158%, 100% { opacity: 1; } }
+    @keyframes wmove { 0.000% { transform: translateY(0); } 40.320% { transform: translateY(16px); } }
+    @keyframes gen { 0%, 40.320% { opacity: 0; } 40.325%, 100% { opacity: 1; } }
+    @keyframes cscroll { 0%, 47.643% { transform: translateY(0); } 48.787%, 100% { transform: translateY(-56px); } }
+    @keyframes shift-src { 0%, 52.677% { transform: translateY(0); } 56.110%, 100% { transform: translateY(20px); } }
+    @keyframes shift-page { 0%, 52.677% { transform: translateY(0); } 56.110%, 100% { transform: translateY(34px); } }
+    @keyframes rowi { 0%, 55.423% { opacity: 0; transform: translateY(-6px); } 56.110%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes flow-si { 0%, 52.673% { opacity: 0; transform: translate(0, 0); } 52.677% { opacity: 0.9; transform: translate(0, 0); } 56.110% { opacity: 0.9; transform: translate(211px, -56px); } 56.114%, 100% { opacity: 0; transform: translate(211px, -56px); } }
+    @keyframes flow-pi { 0%, 52.673% { opacity: 0; transform: translate(0, 0); } 52.677% { opacity: 0.9; transform: translate(0, 0); } 56.110% { opacity: 0.9; transform: translate(414px, -48px); } 56.114%, 100% { opacity: 0; transform: translate(414px, -48px); } }
+  </style>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="350" rx="12" fill="url(#yc-bg)"/>
+  <!-- Codex terminal column -->
+  <path class="yc-tab-active" d="M14 36V19a7 7 0 0 1 7 -7h108a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="24" y="28">Codex/tmux</text><path class="yc-ctl" stroke="#40551d" d="M104 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect x="14" y="36" width="224" height="282" rx="8" fill="#181e27" stroke="#354150"/>
+  <g class="cx-idle"><circle cx="30.5" cy="50" r="4.5" fill="#52d273" aria-label="Done"/></g><g class="cx-run"><g class="st-spin" aria-label="Working"><circle cx="30.5" cy="50" r="4" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M27.67 52.83A4 4 0 0 1 33.33 47.17" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g><text x="42" y="54" font-size="12.5" font-weight="700" fill="#bdcefa">Codex</text><path d="M14 64h224" stroke="#354150"/>
+  <defs><clipPath id="cx-clip"><rect x="12" y="43" width="224" height="203"/></clipPath></defs>
+  <g transform="translate(2 22)">
+  <g clip-path="url(#cx-clip)"><g class="cscroll">
+  <g class="mono" font-size="12">
+    <text x="24" y="58" fill="#8998ad">~/cafe</text>
+    <text x="24" y="76" fill="#8998ad">•</text>
+    <text x="40" y="76" fill="#8998ad">Created cafe.html with</text>
+    <text x="40" y="92" fill="#8998ad">a Coffee menu.</text>
+    <g class="sent"><text x="24" y="108" fill="#edf1f7" font-weight="700">›</text>
+    <text x="40" y="108" fill="#edf1f7">Generate a tea time image</text>
+    <text x="40" y="124" fill="#edf1f7">after Tea Time and then</text>
+    <text x="40" y="140" fill="#edf1f7">add tea related menus to</text>
+    <text x="40" y="156" fill="#edf1f7">cafe.html</text></g>
+    <g class="gen">
+      <text x="24" y="178" fill="#a8e312">•</text>
+      <text x="40" y="178" fill="#cad6e6">Generated tea-time.png</text>
+    </g>
+    <g class="tool">
+      <text x="24" y="194" fill="#a8e312">•</text>
+      <text x="40" y="194" fill="#cad6e6">Edited cafe.html (+5)</text>
+      <g fill="#bde991" font-size="11">
+        <text class="dl dli" x="40" y="208">+ &lt;img src="tea-time.png"&gt;</text>
+        <text class="dl dl0" x="40" y="222">+ &lt;li&gt;Green tea&lt;/li&gt;</text>
+        <text class="dl dl1" x="40" y="236">+ &lt;li&gt;Matcha latte&lt;/li&gt;</text>
+        <text class="dl dl2" x="40" y="250">+ &lt;li&gt;Boba milk tea&lt;/li&gt;</text>
+        <text class="dl dl3" x="40" y="264">+ &lt;li&gt;Earl Grey&lt;/li&gt;</text>
+      </g>
+    </g>
+    <g class="done">
+      <text x="24" y="286" fill="#a8e312">•</text>
+      <text x="40" y="286" fill="#edf1f7">Added image and tea menus.</text>
+    </g>
+  </g>
+  </g></g>
+  <!-- Codex's status line: the dot alternates solid and hollow, and the seconds count up; it drops a line once the image line is printed. -->
+  <g class="working mono" font-size="10.5"><g class="wmove">
+    <text class="cx-dot-a" x="24" y="178" fill="#edf1f7">•</text><text class="cx-dot-b" x="24" y="178" fill="#edf1f7">◦</text>
+    <g class="cx-s0"><text x="38" y="178" fill="#8998ad">Working (0s • <tspan fill="#edf1f7">esc</tspan> to interrupt)</text></g><g class="cx-s1"><text x="38" y="178" fill="#8998ad">Working (1s • <tspan fill="#edf1f7">esc</tspan> to interrupt)</text></g><g class="cx-s2"><text x="38" y="178" fill="#8998ad">Working (2s • <tspan fill="#edf1f7">esc</tspan> to interrupt)</text></g><g class="cx-s3"><text x="38" y="178" fill="#8998ad">Working (3s • <tspan fill="#edf1f7">esc</tspan> to interrupt)</text></g>
+  </g></g>
+  <g class="idle"><rect x="24" y="250" width="208" height="36" rx="4" fill="#1b222d"/>
+  <text x="32" y="264" font-size="12" fill="#8998ad" class="mono">›</text>
+  <rect class="blink" x="44" y="254" width="2" height="13" fill="#edf1f7"/></g>
+  <g class="draft mono" font-size="12">
+    <rect x="24" y="218" width="208" height="68" rx="4" fill="#1b222d"/>
+    <text x="32" y="232" fill="#8998ad">›</text>
+    <text x="44" y="232" fill="#edf1f7" class="typed1">Generate a tea time image</text>
+    <text x="44" y="248" fill="#edf1f7" class="typed2">after Tea Time and then</text>
+    <text x="44" y="264" fill="#edf1f7" class="typed3">add tea related menus to</text>
+    <text x="44" y="280" fill="#edf1f7" class="typed4">cafe.html</text>
+    <rect class="caret-typed1" x="44" y="221" width="2" height="13" fill="#edf1f7"/>
+    <rect class="caret-typed2" x="44" y="237" width="2" height="13" fill="#edf1f7"/>
+    <rect class="caret-typed3" x="44" y="253" width="2" height="13" fill="#edf1f7"/>
+    <rect class="caret-typed4" x="44" y="269" width="2" height="13" fill="#edf1f7"/>
+  </g>
+  </g>
+  <path class="yc-sep" d="M246 14V318"/>
+  <!-- cafe.html in Split: TextEdit left, ViewEdit right -->
+  <path class="yc-tab-active" d="M254 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="264" y="28">cafe.html</text><path class="yc-ctl" stroke="#40551d" d="M337 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect x="254" y="36" width="452" height="282" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="266" y="54" font-size="12" font-weight="700" fill="#cad6e6">cafe.html</text>
+  <g font-size="10.5" font-weight="700">
+    <rect x="556" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <path d="M559 41H624V61H559a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <path d="M624 41H693a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H624z" fill="#a8e312"/>
+    <rect x="623.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#11161d">TextEdit</text>
+    <g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="645" y="55" fill="#11161d">ViewEdit</text>
+    <rect x="556.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
+  </g>
+  <path d="M254 64h452" stroke="#354150"/>
+  <path d="M480 64H706V310a8 8 0 0 1 -8 8H480Z" fill="#f4f6fa"/>
+  <line x1="480" y1="64" x2="480" y2="318" stroke="#3a4759"/>
+  <text x="264" y="80" font-size="10" font-weight="700" fill="#8998ad">TextEdit</text>
+  <text x="490" y="80" font-size="10" font-weight="700" fill="#5b6778">ViewEdit</text>
+  <g transform="translate(2 34)">
+  <g class="mono" font-size="11">
+    <text x="264" y="70"><tspan fill="#9db7f9">&lt;h1&gt;</tspan><tspan fill="#edf1f7">Tea Time</tspan><tspan fill="#9db7f9">&lt;/h1&gt;</tspan></text>
+    <g class="row rowi"><rect x="258" y="79" width="212" height="20" fill="#304530"/><text x="264" y="92" xml:space="preserve"><tspan fill="#9db7f9">&lt;img src=</tspan><tspan fill="#edf1f7">"tea-time.png"</tspan><tspan fill="#9db7f9">&gt;</tspan></text></g>
+    <g class="shift-src">
+    <text x="264" y="92"><tspan fill="#9db7f9">&lt;p&gt;</tspan><tspan fill="#cad6e6">Fresh cups all day.</tspan><tspan fill="#9db7f9">&lt;/p&gt;</tspan></text>
+    <text x="264" y="114" fill="#9db7f9">&lt;ul&gt;</text>
+    <text x="264" y="134" xml:space="preserve"><tspan fill="#9db7f9">  &lt;li&gt;</tspan><tspan fill="#cad6e6">Coffee</tspan><tspan fill="#9db7f9">&lt;/li&gt;</tspan></text>
+    <g class="row row0"><rect x="258" y="141" width="212" height="20" fill="#304530"/><text x="264" y="154" xml:space="preserve"><tspan fill="#9db7f9">  &lt;li&gt;</tspan><tspan fill="#edf1f7">Green tea</tspan><tspan fill="#9db7f9">&lt;/li&gt;</tspan></text></g>
+    <g class="row row1"><rect x="258" y="161" width="212" height="20" fill="#304530"/><text x="264" y="174" xml:space="preserve"><tspan fill="#9db7f9">  &lt;li&gt;</tspan><tspan fill="#edf1f7">Matcha latte</tspan><tspan fill="#9db7f9">&lt;/li&gt;</tspan></text></g>
+    <g class="row row2"><rect x="258" y="181" width="212" height="20" fill="#304530"/><text x="264" y="194" xml:space="preserve"><tspan fill="#9db7f9">  &lt;li&gt;</tspan><tspan fill="#edf1f7">Boba milk tea</tspan><tspan fill="#9db7f9">&lt;/li&gt;</tspan></text></g>
+    <g class="row row3"><rect x="258" y="201" width="212" height="18" fill="#304530"/><text x="264" y="214" xml:space="preserve"><tspan fill="#9db7f9">  &lt;li&gt;</tspan><tspan fill="#edf1f7">Earl Grey</tspan><tspan fill="#9db7f9">&lt;/li&gt;</tspan></text></g>
+    <g class="rest-src">
+      <text x="264" y="234" fill="#9db7f9">&lt;/ul&gt;</text>
+      <text x="264" y="256" fill="#9db7f9">&lt;p&gt;</text>
+      <text x="284" y="256" fill="#edf1f7" class="typed-b">See you soon!</text>
+      <text x="284" y="256" fill="#9db7f9" class="close-b">&lt;/p&gt;</text>
+      <g class="you"><g class="src-caret"><rect x="283" y="245" width="2" height="14" fill="#8998ad"/></g></g>
+        </g>
+    </g>
+    <text class="flow flow-s0" x="53" y="162" fill="#bde991" xml:space="preserve"><tspan fill="#9db7f9">&lt;li&gt;</tspan>Green tea<tspan fill="#9db7f9">&lt;/li&gt;</tspan></text>
+    <text class="flow flow-s1" x="53" y="176" fill="#bde991" xml:space="preserve"><tspan fill="#9db7f9">&lt;li&gt;</tspan>Matcha latte<tspan fill="#9db7f9">&lt;/li&gt;</tspan></text>
+    <text class="flow flow-s2" x="53" y="190" fill="#bde991" xml:space="preserve"><tspan fill="#9db7f9">&lt;li&gt;</tspan>Boba milk tea<tspan fill="#9db7f9">&lt;/li&gt;</tspan></text>
+    <text class="flow flow-s3" x="53" y="204" fill="#bde991" xml:space="preserve"><tspan fill="#9db7f9">&lt;li&gt;</tspan>Earl Grey<tspan fill="#9db7f9">&lt;/li&gt;</tspan></text>
+    <text class="flow flow-si" x="53" y="148" fill="#bde991" xml:space="preserve"><tspan fill="#9db7f9">&lt;img src=</tspan>"tea-time.png"<tspan fill="#9db7f9">&gt;</tspan></text>
+  </g>
+  </g>
+  <g transform="translate(-4 34)">
+  <g fill="#1b222d">
+    <text x="496" y="74" font-size="20" font-weight="700">Tea Time</text>
+    <g class="row rowi"><g transform="translate(494 82)"><rect width="108" height="34" fill="#d9f0b8"/>
+      <path d="M26 10q-3-3 0-6M33 10q-3-3 0-6M81 12q-3-3 0-6M88 12q-3-3 0-6" fill="none" stroke="#7c8f5a" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M15 18q-8 0-7 6q1 4 7 3" fill="none" stroke="#a65f2a" stroke-width="2"/>
+      <path d="M45 18q8-1 10-7l2 1q-1 9-10 11z" fill="#c4793a"/>
+      <path d="M14 20q0-8 12-8h8q12 0 12 8q0 9-10 9h-12q-10 0-10-9z" fill="#c4793a"/>
+      <rect x="24" y="10" width="12" height="3" rx="1.5" fill="#a65f2a"/><circle cx="30" cy="9.5" r="1.6" fill="#a65f2a"/>
+      <ellipse cx="82" cy="30" rx="16" ry="2.2" fill="#e6c690"/>
+      <path d="M94 17q8 0 6 5q-1 3-6 3" fill="none" stroke="#a65f2a" stroke-width="1.8"/>
+      <path d="M70 15h24q0 14-12 14t-12-14z" fill="#fff6e0" stroke="#a65f2a" stroke-width="1.2"/>
+    </g></g>
+    <g class="shift-page">
+    <text x="496" y="102" font-size="13">Fresh cups all day.</text>
+    <circle cx="504" cy="123" r="2.5"/><text x="514" y="128" font-size="13">Coffee</text>
+    <g class="row row0"><rect x="494" y="133" width="108" height="20" fill="#d9f0b8"/><circle cx="504" cy="143" r="2.5"/><text x="514" y="148" font-size="13">Green tea</text></g>
+    <g class="row row1"><rect x="494" y="153" width="108" height="20" fill="#d9f0b8"/><circle cx="504" cy="163" r="2.5"/><text x="514" y="168" font-size="13">Matcha latte</text></g>
+    <g class="row row2"><rect x="494" y="173" width="108" height="20" fill="#d9f0b8"/><circle cx="504" cy="183" r="2.5"/><text x="514" y="188" font-size="13">Boba milk tea</text></g>
+    <g class="row row3"><rect x="494" y="193" width="108" height="20" fill="#d9f0b8"/><circle cx="504" cy="203" r="2.5"/><text x="514" y="208" font-size="13">Earl Grey</text></g>
+    <g class="rest-page">
+      <text x="496" y="240" font-size="13" class="typed-b-page">See you soon!</text>
+      <g class="you"><g class="page-caret"><rect class="blink" x="496" y="229.5" width="2" height="15" fill="#3d7a00"/></g></g>
+    </g>
+    </g>
+    <text class="flow flow-p0" x="86" y="162" font-size="13" fill="#3d7a00">Green tea</text>
+    <text class="flow flow-p1" x="86" y="176" font-size="13" fill="#3d7a00">Matcha latte</text>
+    <text class="flow flow-p2" x="86" y="190" font-size="13" fill="#3d7a00">Boba milk tea</text>
+    <text class="flow flow-p3" x="86" y="204" font-size="13" fill="#3d7a00">Earl Grey</text>
+    <text class="flow flow-pi" x="86" y="148" font-size="13" fill="#3d7a00">tea-time.png</text>
+  </g>
+  </g>
+  <!-- Focus outline: the column you are working in -->
+  <g class="act-a"><rect class="yc-active-pane" x="11" y="9" width="230" height="312" rx="10"/></g>
+  <g class="act-b"><rect class="yc-active-pane" x="251" y="9" width="458" height="312" rx="10"/></g>
+  <text x="360" y="338" font-size="12" fill="#8998ad" text-anchor="middle">Ask Codex to change the page, or type on it yourself; source and page stay in sync.</text>
+  <circle class="hring" cx="0" cy="0" r="10" fill="none" stroke="#b6e68a" stroke-width="2"/>
+  <path class="hptr" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
+</svg>

@@ -58,7 +58,7 @@ type nativeYOAgent struct {
 
 func newNativeYOAgent(store *yoagent.Store, root, configDir string, settings nativeAgentSettings, publish func(string, map[string]any) error) (*nativeYOAgent, error) {
 	if store == nil || strings.TrimSpace(root) == "" || strings.TrimSpace(configDir) == "" || settings == nil || publish == nil {
-		return nil, errors.New("YO!agent requires state, product and config roots, settings, and an event owner")
+		return nil, errors.New("YO!Agent requires state, product and config roots, settings, and an event owner")
 	}
 	return &nativeYOAgent{store: store, root: root, configDir: configDir, run: runNativeAgent, settings: settings, publish: publish, active: map[string]context.CancelFunc{}}, nil
 }
@@ -87,12 +87,12 @@ func (agent *nativeYOAgent) register(ctx context.Context, requestID string) (con
 	if agent.resetting {
 		agent.mu.Unlock()
 		cancel()
-		return nil, nil, &chat.Error{Code: "conflict", Status: 409, Message: "YO!agent conversation is being reset"}
+		return nil, nil, &chat.Error{Code: "conflict", Status: 409, Message: "YO!Agent conversation is being reset"}
 	}
 	if _, exists := agent.active[requestID]; exists {
 		agent.mu.Unlock()
 		cancel()
-		return nil, nil, &chat.Error{Code: "conflict", Status: 409, Message: "YO!agent request is already active"}
+		return nil, nil, &chat.Error{Code: "conflict", Status: 409, Message: "YO!Agent request is already active"}
 	}
 	agent.active[requestID] = cancel
 	agent.mu.Unlock()
@@ -177,7 +177,7 @@ func nativeAgentPrompt(messages []yoagent.Message, question, locale string, sett
 		nativeAgentLocalized(settings["format"], locale),
 	}
 	if len(contextLines) > 0 {
-		parts = append(parts, "YO!agent skills and context:\n"+strings.Join(contextLines, "\n"))
+		parts = append(parts, "YO!Agent skills and context:\n"+strings.Join(contextLines, "\n"))
 	}
 	if locale != "" && locale != "en" && locale != "system" && locale != "en-XA" {
 		parts = append(parts, "Answer in the user's selected language: "+locale+".")
@@ -219,13 +219,13 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	defer agent.lifecycle.RUnlock()
 	question = strings.TrimSpace(question)
 	if question == "" {
-		return "", nil, &chat.Error{Code: "invalid", Status: 400, Message: "YO!agent message is required"}
+		return "", nil, &chat.Error{Code: "invalid", Status: 400, Message: "YO!Agent message is required"}
 	}
 	if len(question) > 4000 {
-		return "", nil, &chat.Error{Code: "invalid", Status: 400, Message: "YO!agent message is too long"}
+		return "", nil, &chat.Error{Code: "invalid", Status: 400, Message: "YO!Agent message is too long"}
 	}
 	if accessRole != "admin" && accessRole != "readonly" {
-		return "", nil, &chat.Error{Code: "forbidden", Status: 403, Message: "YO!agent access denied"}
+		return "", nil, &chat.Error{Code: "forbidden", Status: 403, Message: "YO!Agent access denied"}
 	}
 	requestID = nativeAgentRequestID(requestID)
 	streamID = nativeAgentRequestID(streamID)
@@ -244,7 +244,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	defer agent.providerMu.Unlock()
 	if err := agent.publishStream(streamID, "", "", "started", false, false, false); err != nil {
-		return "", nil, fmt.Errorf("publish YO!agent stream start: %w", err)
+		return "", nil, fmt.Errorf("publish YO!Agent stream start: %w", err)
 	}
 	defer func() {
 		if resultErr != nil {
@@ -257,7 +257,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 		return "", nil, err
 	}
 	for _, issue := range issues {
-		slog.Warn("YO!agent conversation record skipped before provider request", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
+		slog.Warn("YO!Agent conversation record skipped before provider request", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
 	}
 	message, err := agent.store.AppendMessage(requestCtx, map[string]any{"role": "user", "content": question})
 	if err != nil {
@@ -270,10 +270,10 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	skillSnapshot, err := yoagent.LoadSkillSnapshot(agent.root, agent.configDir)
 	if err != nil {
-		return "", nil, fmt.Errorf("load YO!agent skills and context: %w", err)
+		return "", nil, fmt.Errorf("load YO!Agent skills and context: %w", err)
 	}
 	for _, issue := range skillSnapshot.Errors {
-		slog.Warn("YO!agent skill or context file skipped", "reason", issue)
+		slog.Warn("YO!Agent skill or context file skipped", "reason", issue)
 	}
 	backend := strings.ToLower(nativeAgentStringSetting(config, "backend", "auto"))
 	if backend == "auto" {
@@ -284,7 +284,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 			}
 		}
 		if backend == "auto" {
-			return "", nil, errors.New("YO!agent has no installed CLI backend; install and authenticate Codex or Claude Code")
+			return "", nil, errors.New("YO!Agent has no installed CLI backend; install and authenticate Codex or Claude Code")
 		}
 	}
 	intent := (*yoagent.ModelIntent)(nil)
@@ -302,10 +302,10 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	cliSessions, sessionIssues, err := agent.store.LoadCLISessions(requestCtx, float64(time.Now().UnixNano())/1e9, yoagent.ManagedBackends())
 	if err != nil {
-		return "", nil, fmt.Errorf("load YO!agent CLI resume state: %w", err)
+		return "", nil, fmt.Errorf("load YO!Agent CLI resume state: %w", err)
 	}
 	for _, issue := range sessionIssues {
-		slog.Warn("YO!agent CLI resume record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
+		slog.Warn("YO!Agent CLI resume record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
 	}
 	resumeState := cliSessions[backend]
 	resume := resumeState.SessionID != ""
@@ -315,7 +315,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	streamAnswer := func(content string) error {
 		if utf8.RuneCountInString(content) > yoagent.ContentLimit {
-			return errors.New("YO!agent response exceeds the conversation content limit")
+			return errors.New("YO!Agent response exceeds the conversation content limit")
 		}
 		return agent.publishStream(streamID, content, backend, "streaming", false, false, false)
 	}
@@ -331,7 +331,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		return "", status, errors.New("YO!agent backend returned an empty answer")
+		return "", status, errors.New("YO!Agent backend returned an empty answer")
 	}
 	if structuredIntent {
 		delete(status, "session_id")
@@ -346,14 +346,14 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 			status["structured_job"] = false
 		} else {
 			payload["locale"] = locale
-			job, buildErr := yoagent.BuildJob(payload, knownSessions, "YO!agent", time.Now())
+			job, buildErr := yoagent.BuildJob(payload, knownSessions, "YO!Agent", time.Now())
 			if buildErr != nil {
 				answer = "I could not validate a safe action plan, so nothing was scheduled or sent."
 				status["structured_job"], status["plan_error"] = false, buildErr.Error()
 			} else {
 				created, inserted, createErr := agent.store.CreateJob(requestCtx, job)
 				if createErr != nil {
-					return "", status, fmt.Errorf("persist YO!agent model-intent job: %w", createErr)
+					return "", status, fmt.Errorf("persist YO!Agent model-intent job: %w", createErr)
 				}
 				public, publicErr := yoagent.PublicJob(created)
 				if publicErr != nil {
@@ -362,7 +362,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 				status["job"], status["duplicate"], status["structured_job"] = public, !inserted, true
 				answer = nativeAgentJobAnswer(public)
 				if err := agent.publish("yoagent_jobs_changed", map[string]any{"reason": "yoagent_job_created", "job": public}); err != nil {
-					return "", status, fmt.Errorf("publish YO!agent model-intent job: %w", err)
+					return "", status, fmt.Errorf("publish YO!Agent model-intent job: %w", err)
 				}
 			}
 		}
@@ -373,7 +373,7 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 			UpdatedTS: float64(time.Now().UnixNano()) / 1e9,
 		}
 		if err := agent.store.SaveCLISessions(requestCtx, cliSessions, yoagent.ManagedBackends()); err != nil {
-			return "", status, fmt.Errorf("persist YO!agent CLI resume state: %w", err)
+			return "", status, fmt.Errorf("persist YO!Agent CLI resume state: %w", err)
 		}
 	}
 	savedAnswer, err := agent.store.AppendMessage(requestCtx, map[string]any{"role": "assistant", "content": answer})
@@ -382,14 +382,14 @@ func (agent *nativeYOAgent) AnswerWithSessions(ctx context.Context, question, lo
 	}
 	savedContent, ok := savedAnswer["content"].(string)
 	if !ok {
-		return "", status, errors.New("YO!agent conversation store returned an invalid assistant message")
+		return "", status, errors.New("YO!Agent conversation store returned an invalid assistant message")
 	}
 	answer = savedContent
 	if err := agent.publishStream(streamID, answer, backend, "done", true, false, false); err != nil {
-		return "", status, fmt.Errorf("publish YO!agent stream completion: %w", err)
+		return "", status, fmt.Errorf("publish YO!Agent stream completion: %w", err)
 	}
 	if err := agent.publish("yoagent_conversation_changed", map[string]any{"reason": "yoagent_chat"}); err != nil {
-		return "", status, fmt.Errorf("publish YO!agent conversation change: %w", err)
+		return "", status, fmt.Errorf("publish YO!Agent conversation change: %w", err)
 	}
 	return answer, status, nil
 }
@@ -414,7 +414,7 @@ func nativeAgentJobAnswer(job map[string]any) string {
 func runNativeAgent(ctx context.Context, root string, settings map[string]any, backend, sessionID string, resume bool, prompt string, emit func(string) error) (resultStatus map[string]any, resultAnswer string, resultErr error) {
 	path, err := nativeCommandPath(backend)
 	if err != nil {
-		return map[string]any{"backend": backend}, "", fmt.Errorf("YO!agent backend %s unavailable: %w", backend, err)
+		return map[string]any{"backend": backend}, "", fmt.Errorf("YO!Agent backend %s unavailable: %w", backend, err)
 	}
 	intentSchema := settingsObject(settings["_yoagent_model_intent_schema"])
 	structuredIntent := intentSchema != nil
@@ -423,11 +423,11 @@ func runNativeAgent(ctx context.Context, root string, settings map[string]any, b
 	if structuredIntent {
 		schemaPath, err = writeNativeAgentSchema(intentSchema)
 		if err != nil {
-			return map[string]any{"backend": backend}, "", fmt.Errorf("prepare YO!agent model-intent schema: %w", err)
+			return map[string]any{"backend": backend}, "", fmt.Errorf("prepare YO!Agent model-intent schema: %w", err)
 		}
 		defer func() {
 			if cleanupErr := os.RemoveAll(filepath.Dir(schemaPath)); cleanupErr != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("remove YO!agent model-intent schema: %w", cleanupErr))
+				resultErr = errors.Join(resultErr, fmt.Errorf("remove YO!Agent model-intent schema: %w", cleanupErr))
 			}
 		}()
 	}
@@ -480,12 +480,12 @@ func runNativeAgent(ctx context.Context, root string, settings map[string]any, b
 		if structuredIntent {
 			encodedSchema, encodeErr := json.Marshal(intentSchema)
 			if encodeErr != nil {
-				return map[string]any{"backend": backend}, "", fmt.Errorf("encode YO!agent model-intent schema: %w", encodeErr)
+				return map[string]any{"backend": backend}, "", fmt.Errorf("encode YO!Agent model-intent schema: %w", encodeErr)
 			}
 			args = append(args, "--tools", "", "--json-schema", string(encodedSchema))
 		}
 	default:
-		return nil, "", fmt.Errorf("unsupported YO!agent backend %q", backend)
+		return nil, "", fmt.Errorf("unsupported YO!Agent backend %q", backend)
 	}
 	command := exec.CommandContext(ctx, path, args...)
 	command.SysProcAttr = nativeAgentProcessAttributes()
@@ -499,18 +499,18 @@ func runNativeAgent(ctx context.Context, root string, settings map[string]any, b
 		environment, err = nativeRuntimeEnvironment(nil)
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("prepare YO!agent environment: %w", err)
+		return nil, "", fmt.Errorf("prepare YO!Agent environment: %w", err)
 	}
 	command.Env = environment
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		return map[string]any{"backend": backend}, "", fmt.Errorf("open YO!agent output stream: %w", err)
+		return map[string]any{"backend": backend}, "", fmt.Errorf("open YO!Agent output stream: %w", err)
 	}
 	stderr := nativeCommandBuffer{limit: nativeAgentOutputLimit}
 	command.Stderr = &stderr
 	command.WaitDelay = 250 * time.Millisecond
 	if err := command.Start(); err != nil {
-		return map[string]any{"backend": backend}, "", fmt.Errorf("start YO!agent %s: %w", backend, err)
+		return map[string]any{"backend": backend}, "", fmt.Errorf("start YO!Agent %s: %w", backend, err)
 	}
 	var answer strings.Builder
 	var capturedSessionID string
@@ -530,11 +530,11 @@ func runNativeAgent(ctx context.Context, root string, settings map[string]any, b
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		streamErr = errors.Join(streamErr, fmt.Errorf("read YO!agent output stream: %w", err))
+		streamErr = errors.Join(streamErr, fmt.Errorf("read YO!Agent output stream: %w", err))
 	}
 	if streamErr != nil {
 		if killErr := stopNativeAgentProcess(command); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-			streamErr = errors.Join(streamErr, fmt.Errorf("stop YO!agent after output failure: %w", killErr))
+			streamErr = errors.Join(streamErr, fmt.Errorf("stop YO!Agent after output failure: %w", killErr))
 		}
 	}
 	runErr := errors.Join(command.Wait(), stderr.err, streamErr, ctx.Err())
@@ -543,7 +543,7 @@ func runNativeAgent(ctx context.Context, root string, settings map[string]any, b
 		if detail == "" {
 			detail = runErr.Error()
 		}
-		return map[string]any{"backend": backend, "error": detail}, "", fmt.Errorf("run YO!agent %s: %s: %w", backend, detail, runErr)
+		return map[string]any{"backend": backend, "error": detail}, "", fmt.Errorf("run YO!Agent %s: %s: %w", backend, detail, runErr)
 	}
 	transport := "claude-print"
 	if backend == "codex" {
@@ -585,7 +585,7 @@ func writeNativeAgentSchema(schema map[string]any) (path string, resultErr error
 func consumeNativeAgentEvent(backend string, raw []byte, answer *strings.Builder, sessionID *string, emit func(string) error) error {
 	var event map[string]any
 	if err := json.Unmarshal(raw, &event); err != nil {
-		return fmt.Errorf("decode %s YO!agent stream event: %w", backend, err)
+		return fmt.Errorf("decode %s YO!Agent stream event: %w", backend, err)
 	}
 	eventType, _ := event["type"].(string)
 	if value := nativeAgentEventSessionID(event); value != "" && *sessionID == "" {
@@ -604,31 +604,31 @@ func consumeNativeAgentEvent(backend string, raw []byte, answer *strings.Builder
 			if text, ok := delta["text"].(string); ok && text != "" {
 				answer.WriteString(text)
 				if utf8.RuneCountInString(answer.String()) > yoagent.ContentLimit {
-					return errors.New("Claude YO!agent response exceeds the conversation content limit")
+					return errors.New("Claude YO!Agent response exceeds the conversation content limit")
 				}
 				return emit(answer.String())
 			}
 		}
 		if eventType == "result" {
 			if isError, _ := event["is_error"].(bool); isError {
-				return errors.New("Claude YO!agent response reports an error")
+				return errors.New("Claude YO!Agent response reports an error")
 			}
 			result, hasResult := event["result"].(string)
 			// Claude returns schema-constrained plans separately from display prose.
 			// Preserve that JSON as the planner input instead of an empty result.
 			if structured := event["structured_output"]; structured != nil {
 				if _, ok := structured.(map[string]any); !ok {
-					return errors.New("Claude YO!agent structured output must be an object")
+					return errors.New("Claude YO!Agent structured output must be an object")
 				}
 				encoded, err := json.Marshal(structured)
 				if err != nil {
-					return fmt.Errorf("encode Claude YO!agent structured output: %w", err)
+					return fmt.Errorf("encode Claude YO!Agent structured output: %w", err)
 				}
 				result, hasResult = string(encoded), true
 			}
 			if hasResult && result != answer.String() {
 				if utf8.RuneCountInString(result) > yoagent.ContentLimit {
-					return errors.New("Claude YO!agent response exceeds the conversation content limit")
+					return errors.New("Claude YO!Agent response exceeds the conversation content limit")
 				}
 				answer.Reset()
 				answer.WriteString(result)
@@ -641,7 +641,7 @@ func consumeNativeAgentEvent(backend string, raw []byte, answer *strings.Builder
 		if delta, ok := event["delta"].(string); ok && delta != "" {
 			answer.WriteString(delta)
 			if utf8.RuneCountInString(answer.String()) > yoagent.ContentLimit {
-				return errors.New("Codex YO!agent response exceeds the conversation content limit")
+				return errors.New("Codex YO!Agent response exceeds the conversation content limit")
 			}
 			return emit(answer.String())
 		}
@@ -650,7 +650,7 @@ func consumeNativeAgentEvent(backend string, raw []byte, answer *strings.Builder
 		if item := settingsObject(event["item"]); item["type"] == "agent_message" {
 			if text, ok := item["text"].(string); ok && text != answer.String() {
 				if utf8.RuneCountInString(text) > yoagent.ContentLimit {
-					return errors.New("Codex YO!agent response exceeds the conversation content limit")
+					return errors.New("Codex YO!Agent response exceeds the conversation content limit")
 				}
 				answer.Reset()
 				answer.WriteString(text)
@@ -661,7 +661,7 @@ func consumeNativeAgentEvent(backend string, raw []byte, answer *strings.Builder
 	if eventType == "error" || eventType == "turn.failed" {
 		message, _ := event["message"].(string)
 		if message == "" {
-			message = "Codex YO!agent request failed"
+			message = "Codex YO!Agent request failed"
 		}
 		return errors.New(message)
 	}

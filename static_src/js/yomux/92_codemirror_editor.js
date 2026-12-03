@@ -42,6 +42,8 @@ function destroyCodeMirrorPanel(panel, {invalidateEnsure = true} = {}) {
 }
 
 function destroyFileEditorPanel(panel) {
+  panel?._fileEditorToolbarResizeObserver?.disconnect?.();
+  if (panel) panel._fileEditorToolbarResizeObserver = null;
   removeHtmlEditorMobileAccessory(panel);
   const preview = panel?.querySelector?.('.file-editor-preview-pane-panel');
   if (preview) releasePreviewSurfaceResources(preview);
@@ -1650,10 +1652,11 @@ function scheduleHtmlViewEditLoadRetry(panel, pane, attempt) {
     delete pane._htmlViewEditLoadRetries;
     return;
   }
-  const retries = Number(pane._htmlViewEditLoadRetries || 0);
+  const previous = pane._htmlViewEditLoadRetries;
+  const retries = previous?.path === attempt.path && previous.mode === attempt.mode ? previous.count : 0;
   if (retries >= htmlViewEditLoadRetryDelaysMs.length) return;
   const delay = htmlViewEditLoadRetryDelaysMs[retries];
-  pane._htmlViewEditLoadRetries = retries + 1;
+  pane._htmlViewEditLoadRetries = {path: attempt.path, mode: attempt.mode, count: retries + 1};
   recordJsDebugEvent('editor', {category: 'editor', ok: false,
     message: `ViewEdit editor load failed for ${attempt.path}; retry ${retries + 1} in ${delay / 1000}s`});
   setTimeout(() => {
@@ -1943,6 +1946,37 @@ function updateFileEditorToolbarSeparators(panel) {
   setFileEditorToolbarSeparator(panel, 'theme', reload && save);
   const toolbar = panel?.querySelector?.('.file-editor-toolbar');
   if (toolbar) toolbar.hidden = !(theme || mode || tools || reload || save);
+  updateFileEditorToolbarModeLabels(panel, toolbar);
+}
+
+function updateFileEditorToolbarModeLabels(panel, toolbar = panel?.querySelector?.('.file-editor-toolbar')) {
+  if (!panel || !toolbar) return;
+  if (window.ResizeObserver && !panel._fileEditorToolbarResizeObserver) {
+    let frame = 0;
+    panel._fileEditorToolbarResizeObserver = new ResizeObserver(() => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        updateFileEditorToolbarModeLabels(panel, toolbar);
+      });
+    });
+    panel._fileEditorToolbarResizeObserver.observe(toolbar);
+  }
+  if (toolbar.hidden || !toolbar.isConnected || toolbar.clientWidth === 0) return;
+  // Measure icon-only and labeled candidates independently before enabling control wrapping.
+  toolbar.classList.add('file-editor-toolbar-measuring-single-row');
+  toolbar.classList.remove('file-editor-toolbar-wrap-controls');
+  toolbar.classList.remove('file-editor-toolbar-labels-fit');
+  const toolbarZonesFit = () => [...toolbar.querySelectorAll('.file-editor-toolbar-zone')]
+    .every(zone => zone.scrollWidth <= zone.clientWidth + 1);
+  const iconsFit = toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarZonesFit();
+  const pathNode = toolbar.querySelector('.file-editor-path');
+  const pathFits = () => !pathNode || pathNode.scrollWidth <= pathNode.clientWidth + 1;
+  toolbar.classList.add('file-editor-toolbar-labels-fit');
+  const labelsFit = toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarZonesFit() && pathFits();
+  toolbar.classList.toggle('file-editor-toolbar-labels-fit', labelsFit);
+  toolbar.classList.toggle('file-editor-toolbar-wrap-controls', !iconsFit);
+  toolbar.classList.remove('file-editor-toolbar-measuring-single-row');
 }
 
 function setFileEditorPanelStatus(panel, message, level) {
@@ -2524,11 +2558,17 @@ function setFileEditorScrollSyncGuard(...panels) {
   setFileEditorScrollSyncGuardForSource('', ...panels);
 }
 
-function revealSplitEditorSourceSelection(panel, from, to) {
+// clientTop is the selected object's top on screen; TextEdit puts the source line level with it,
+// the same way a ViewEdit text caret is mirrored.
+function revealSplitEditorSourceSelection(panel, from, to, clientTop = null) {
   const view = panel._cmView;
   if (!view || fileEditorPanelMode(panel) !== 'split') return;
   setFileEditorScrollSyncGuardForSource('preview', panel);
-  const effect = panel._cmApi.EditorView.scrollIntoView(from);
+  const scroller = view.scrollDOM;
+  const yMargin = Number.isFinite(clientTop) && elementCanScroll(scroller)
+    ? Math.min(Math.max(0, scroller.clientHeight - view.defaultLineHeight), Math.max(0, clientTop - scroller.getBoundingClientRect().top))
+    : null;
+  const effect = panel._cmApi.EditorView.scrollIntoView(from, yMargin === null ? undefined : {y: 'start', yMargin});
   view.dispatch({selection: {anchor: from, head: to}, effects: effect});
 }
 

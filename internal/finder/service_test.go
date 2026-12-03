@@ -4226,12 +4226,87 @@ func TestUploadUsesEditorDirectoryAndSanitizesNames(t *testing.T) {
 	files := payload["files"].([]any)
 	saved := files[0].(map[string]any)
 	savedName, _ := saved["saved_name"].(string)
-	if len(savedName) != len("20260912-001-paste image.png") || saved["relative_path"] != "note/"+savedName || saved["size"] != 5 {
+	if savedName != "paste image.png" || saved["alt_name"] != "paste image" || saved["relative_path"] != "note/"+savedName || saved["size"] != 5 {
 		t.Fatalf("upload file = %#v", saved)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "note", savedName))
 	if err != nil || string(data) != "image" {
 		t.Fatalf("uploaded bytes = %q, error = %v", data, err)
+	}
+}
+
+func TestEditorImageUploadPreservesNamedFilesAndNumbersGenericImages(t *testing.T) {
+	service, root := newTestService(t, nil)
+	targetDir := filepath.Join(root, "note")
+	if err := os.Mkdir(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"img1.png": "one", "img3.gif": "three", "matcha.png": "existing"} {
+		if err := os.WriteFile(filepath.Join(targetDir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	payload, finderErr := service.Upload(context.Background(), "session", "user", filepath.Join(root, "note.md"), "", []UploadFile{
+		{Name: "matcha.png", Data: []byte("named")},
+		{Name: "image.png", Data: []byte("clipboard")},
+	})
+	if finderErr != nil {
+		t.Fatalf("editor image upload = %#v, error = %v", payload, finderErr)
+	}
+	files := payload["files"].([]any)
+	named := files[0].(map[string]any)
+	if named["saved_name"] != "matcha-2.png" || named["alt_name"] != "matcha" {
+		t.Fatalf("named collision upload = %#v", named)
+	}
+	generic := files[1].(map[string]any)
+	if generic["saved_name"] != "img4.png" || generic["alt_name"] != "img4" {
+		t.Fatalf("generic image upload = %#v", generic)
+	}
+	for _, item := range files {
+		entry := item.(map[string]any)
+		data, err := os.ReadFile(entry["path"].(string))
+		if err != nil || len(data) == 0 {
+			t.Fatalf("uploaded image %q has no bytes: %v", entry["path"], err)
+		}
+	}
+}
+
+func TestConcurrentEditorImageUploadsReserveDistinctNames(t *testing.T) {
+	service, root := newTestService(t, nil)
+	const uploads = 8
+	for _, original := range []string{"matcha.png", "image.png"} {
+		var wait sync.WaitGroup
+		names := make(chan string, uploads)
+		errorsFound := make(chan error, uploads)
+		for index := 0; index < uploads; index++ {
+			wait.Add(1)
+			go func(index int) {
+				defer wait.Done()
+				payload, finderErr := service.Upload(context.Background(), "session", "user", filepath.Join(root, "note.md"), "", []UploadFile{{Name: original, Data: []byte(fmt.Sprintf("image-%d", index))}})
+				if finderErr != nil {
+					errorsFound <- finderErr
+					return
+				}
+				entry := payload["files"].([]any)[0].(map[string]any)
+				names <- entry["saved_name"].(string)
+			}(index)
+		}
+		wait.Wait()
+		close(names)
+		close(errorsFound)
+		for err := range errorsFound {
+			t.Fatalf("concurrent %s upload = %v", original, err)
+		}
+		seen := make(map[string]struct{}, uploads)
+		for name := range names {
+			if _, exists := seen[name]; exists {
+				t.Fatalf("concurrent %s uploads reused %q", original, name)
+			}
+			seen[name] = struct{}{}
+		}
+		if len(seen) != uploads {
+			t.Fatalf("concurrent %s uploads saved %d names, want %d", original, len(seen), uploads)
+		}
 	}
 }
 
@@ -4261,6 +4336,29 @@ func TestUploadUsesAuthorizedBaseDirectoryAndRejectsPythonFileLimitBeforeWriting
 	}
 	if _, finderErr := service.Upload(context.Background(), "session", "user", "", baseDir, files); finderErr == nil || finderErr.Status != 413 || finderErr.Code != "too_many_files" {
 		t.Fatalf("too many upload files = %#v, want 413 too_many_files", finderErr)
+	}
+}
+
+func TestUploadExactKeepsChosenNameAndNeverReplaces(t *testing.T) {
+	service, root := newTestService(t, nil)
+	baseDir := filepath.Join(root, "pictures")
+	if err := os.Mkdir(baseDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload, finderErr := service.UploadExact(context.Background(), baseDir, UploadFile{Name: "diagram-2.png", Data: []byte("first")})
+	if finderErr != nil {
+		t.Fatalf("exact upload error = %v", finderErr)
+	}
+	saved := payload["files"].([]any)[0].(map[string]any)
+	if saved["saved_name"] != "diagram-2.png" || saved["path"] != filepath.Join(baseDir, "diagram-2.png") {
+		t.Fatalf("exact upload payload = %#v", payload)
+	}
+	if _, finderErr := service.UploadExact(context.Background(), baseDir, UploadFile{Name: "diagram-2.png", Data: []byte("second")}); finderErr == nil || finderErr.Code != "target_exists" {
+		t.Fatalf("second exact upload error = %#v, want target_exists", finderErr)
+	}
+	data, err := os.ReadFile(filepath.Join(baseDir, "diagram-2.png"))
+	if err != nil || string(data) != "first" {
+		t.Fatalf("existing file = %q, %v; want untouched first", data, err)
 	}
 }
 

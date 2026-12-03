@@ -129,8 +129,8 @@ RUN printf '%s\n' 'yomux-test-image-v1' > /opt/yomux-test-image.marker \
 USER runner
 ENV HOME=/home/runner
 # YOmux is a Pacific product: the client stamps generated upload names with pacificDateStamp(), and
-# yomux_lib/workspace/uploads.py and the server_time field in yomux_lib/app.py render ambient local
-# time. A UTC container runs those paths on tomorrow's calendar day for the last 7-8 hours of every
+# The upload-name generator and Go server's server_time field use ambient local time. A UTC
+# container runs those paths on tomorrow's calendar day for the last 7-8 hours of every
 # Pacific day, which made the generated-upload-filename assertion deterministically red after 5pm PT.
 # Pinning here rather than passing -e TZ from docker/run-tests.sh puts the timezone inside the image
 # fingerprint owned by tools/docker_image.py, so the tag changes and no stale UTC image is reused.

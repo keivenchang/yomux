@@ -12,7 +12,7 @@ import pytest
 from tools import auto_approve_tmux
 from tests.tmux_runtime import clear_isolated_product_environment
 from tests.tmux_runtime import patch_isolated_product_environment
-from yomux_lib import tmux_utils
+from tools.tmux import tmux_utils
 
 
 @pytest.mark.parametrize('action', ['enter', 'move'])

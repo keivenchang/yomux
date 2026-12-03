@@ -835,7 +835,12 @@ func nativeStartupAssets(root string) error {
 	if err != nil {
 		return err
 	}
-	if installation != nil {
+	release, err := releaseInstallFor(root)
+	if err != nil {
+		return err
+	}
+	// Installed and release-bundle copies ship built assets and have no checkout to rebuild from.
+	if installation != nil || release != nil {
 		return staticassets.VerifyVendorAssets(root)
 	}
 	checkout, err := verifyUpdateCheckout(root)

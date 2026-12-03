@@ -12,13 +12,13 @@ Native watch registrations scale with the directories a user can actually see - 
 
 ## Measured incident baseline, 2026-08-11
 
-The released processes ran from `/home/keivenc/dev/yolomux.stable7771` at `926e4a16621c6f96de319a441f8692742a97d856`.
+The released processes ran from `~/dev/yolomux.stable7771` at `926e4a16621c6f96de319a441f8692742a97d856`.
 
 | Service | Confirmed scale factor | RSS | PSS | USS | Peak RSS |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `watchd` | one recursive registration with 126,028 inotify watch descriptors | 155.5 MiB | 142.4 MiB | 142.0 MiB | 155.4 MiB |
 
-The released configuration unions every `indexed_dir` into recursive native `watch_paths`, so `/home/keivenc/dev` created 126,028 inotify descriptors. Event exclusion runs **after** native registration and therefore cannot bound that topology (`yolomux_lib/watchd.py`). Kernel inotify memory is additional to process PSS.
+The released configuration unions every `indexed_dir` into recursive native `watch_paths`, so `~/dev` created 126,028 inotify descriptors. Event exclusion runs **after** native registration and therefore cannot bound that topology (`yolomux_lib/watchd.py`). Kernel inotify memory is additional to process PSS.
 
 A 2026-08-19 cardinality run measured released recursive watch registrations of 1, 1,001, 10,001, and 100,001 descriptors at 0, 1k, 10k, and 100k directories. That run modelled current behaviour with `paths[:512]` instead of the product's actual `native_capacity_exceeded` refusal, so it establishes the released scaling law but not the current candidate's behaviour.
 

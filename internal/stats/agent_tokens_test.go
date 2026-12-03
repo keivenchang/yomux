@@ -1444,6 +1444,106 @@ func TestAgentTokenCollectorPrioritizesLiveTranscriptThenServicesHistory(t *test
 	}
 }
 
+func TestOversizedCodexCompactionCheckpointReplayStoresLaterUsageOnce(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	path := filepath.Join(root, "compacted.jsonl")
+	databasePath := filepath.Join(root, "stats.sqlite3")
+	compacted := oversizedCodexCompactedLine(t, 9<<20)
+	later, err := json.Marshal(usageCodexTokenUsageRecord(11, "fixture-thread", 5, 2, 4, 115, 52, 24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := append(compacted, later...)
+	content = append(content, '\n')
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := TranscriptSource{Path: path, Provider: "codex", SourceID: "codex-fixture", ThreadID: "fixture-thread"}
+	key := transcriptCursorKey(source)
+	writer, err := OpenWriter(ctx, databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
+	if err := writer.EnsureCheckpoints(ctx, []string{path}); err != nil {
+		t.Fatal(err)
+	}
+	state := TranscriptScannerState{}
+	cycles := 0
+	restarted := false
+	for state.Offset < int64(len(content)) {
+		cycles++
+		if cycles > 32 {
+			t.Fatalf("database cursor did not resume oversized compaction: %+v", state)
+		}
+		result, scanErr := ScanTranscript(source, &state, TranscriptScanOptions{MaxBytes: 1 << 20, MaxRecords: 10})
+		if scanErr != nil || result.Receipt == nil {
+			t.Fatalf("cycle %d scan result=%+v err=%v", cycles, result, scanErr)
+		}
+		checkpoint, encodeErr := encodeTranscriptCheckpoint(key, result.Receipt.after, state.checkpointRevision)
+		if encodeErr != nil {
+			t.Fatalf("cycle %d checkpoint encode: %v", cycles, encodeErr)
+		}
+		if _, appendErr := writer.AppendWithCheckpoints(ctx, AppendBatch{UsageAtoms: result.Atoms}, []Checkpoint{checkpoint}); appendErr != nil {
+			t.Fatalf("cycle %d checkpoint transaction: %v cause=%v", cycles, appendErr, errors.Unwrap(appendErr))
+		}
+		result.Receipt.Commit()
+		checkpoint, found, loadErr := writer.LoadCheckpoint(ctx, key)
+		if loadErr != nil || !found {
+			t.Fatalf("cycle %d checkpoint readback found=%t err=%v", cycles, found, loadErr)
+		}
+		state, err = decodeTranscriptCheckpoint(checkpoint)
+		if err != nil {
+			t.Fatalf("cycle %d checkpoint decode: %v", cycles, err)
+		}
+		if state.DiscardingLine && !restarted {
+			restarted = true
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			writer, err = OpenWriter(ctx, databasePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkpoint, found, loadErr := writer.LoadCheckpoint(ctx, key)
+			if loadErr != nil || !found {
+				t.Fatalf("cycle %d resumed checkpoint found=%t err=%v", cycles, found, loadErr)
+			}
+			state, err = decodeTranscriptCheckpoint(checkpoint)
+			if err != nil || !state.DiscardingLine || len(state.PendingLine) != 0 || state.DiscardLineBytes <= transcriptMaxPendingLineBytes || len(state.DiscardLineTail) > transcriptDiscardLineTailBytes || len(state.DiscardLineProjection) > transcriptCodexUsageProjectionBytes {
+				t.Fatalf("cycle %d restored oversized cursor=%+v err=%v", cycles, state, err)
+			}
+		}
+	}
+	if cycles < 2 || state.CodexSequence != 2 {
+		t.Fatalf("completed scans=%d Codex sequence=%d, want multiple cycles and two records", cycles, state.CodexSequence)
+	}
+	database, err := OpenReadOnly(ctx, databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	atoms, err := database.ReadUsageAtoms(ctx, 0, 100, MaxFactReadLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := totalQuantity(atoms, "input"); got != 15 {
+		t.Fatalf("stored Codex input usage = %g, want 15 across the compacted transition and later snapshot", got)
+	}
+	if got := totalQuantity(atoms, "output"); got != 6 {
+		t.Fatalf("stored Codex output usage = %g, want 6 across the compacted transition and later snapshot", got)
+	}
+	unchanged, err := ScanTranscript(source, &state, TranscriptScanOptions{MaxBytes: 1 << 20, MaxRecords: 10})
+	if err != nil || len(unchanged.Atoms) != 0 {
+		t.Fatalf("unchanged database-backed replay atoms=%d err=%v", len(unchanged.Atoms), err)
+	}
+	readback, err := database.ReadUsageAtoms(ctx, 0, 100, MaxFactReadLimit)
+	if err != nil || totalQuantity(readback, "input") != 15 || totalQuantity(readback, "output") != 6 {
+		t.Fatalf("unchanged replay changed stored usage input=%g output=%g err=%v", totalQuantity(readback, "input"), totalQuantity(readback, "output"), err)
+	}
+}
+
 func TestClaudeTranscriptWithGrowingPendingLineKeepsLivePriority(t *testing.T) {
 	testWriter := newAgentTokenTestWriter(t)
 

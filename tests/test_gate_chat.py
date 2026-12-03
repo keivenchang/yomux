@@ -52,8 +52,8 @@ def test_native_chat_mount_loads_the_unread_bootstrap_continuation(browser, isol
 @pytest.mark.parametrize(
     ("query", "expected_answer"),
     (
-        ("/yo where is the regression gate?", "YO!agent answer for: where is the regression gate?"),
-        ("are you there?", "YO!agent answer for: are you there?"),
+        ("/yo where is the regression gate?", "YO!Agent answer for: where is the regression gate?"),
+        ("are you there?", "YO!Agent answer for: are you there?"),
     ),
 )
 def test_j1_chat_message_issues_a_request_and_renders_an_answer(browser, tmp_path, query, expected_answer):

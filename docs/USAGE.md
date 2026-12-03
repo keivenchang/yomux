@@ -2,9 +2,43 @@
 
 The full guide: requirements, first launch, daily use, sharing, accounts, agent permissions, and remote access. For a short introduction, see the [README](../README.md).
 
+## Install
+
+On Linux or macOS with `curl` and tmux 3.2 or newer, one command downloads a prebuilt release, verifies its SHA-256, and starts YOmux. No Bazel, Go, Node.js, or compiler is needed. YOmux is licensed under PolyForm Noncommercial 1.0.0.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/keivenchang/yomux/main/install.sh | sh
+```
+
+The installer checks the platform, the required tools, the tmux version, free disk space, and whether the port is free, and reports which agent CLIs (`claude`, `codex`, `opencode`) it found. It unpacks each release into `~/.local/lib/yomux/<version>`, points `~/.local/lib/yomux/current` at it, and writes the `yomux` command to `~/.local/bin`. It prints the exact `export PATH=...` line when that folder is not on `PATH`. In a terminal it then asks for the first account; without one, the server prints a one-time setup link in its log. Pass options after `sh -s --`, for example `curl -fsSL .../install.sh | sh -s -- --port 9999 --no-start`.
+
+| Option | Effect |
+|---|---|
+| `--version X` | Install release X instead of the latest one. |
+| `--prefix DIR` | Install below DIR instead of `~/.local`; `YOMUX_INSTALL_DIR` does the same. |
+| `--port N` | Port the server listens on (default 9998); it is saved for later starts. |
+| `--no-start` | Install only. |
+| `--dry-run` | Print every check and action without changing anything. |
+
+Running the installer again upgrades in place. A running server keeps the files it started with until `yomux restart`, and older version folders stay until you remove them. Installed copies check the same release manifest for updates. Daily commands:
+
+| Command | Effect |
+|---|---|
+| `yomux` | Start YOmux in the background on the saved port, or report that it is running, and print the URL. |
+| `yomux stop` / `yomux restart` | Stop or restart the server on the saved port. |
+| `yomux status` | Show whether it is running, its version, and its log path. |
+| `yomux open` | Start if needed and open the page in a browser. |
+| `yomux logs` | Follow the server log. |
+| `yomux adduser [<NAME>] [--priv admin|readonly]` | Add an account; the name defaults to the server OS login and privilege defaults to `readonly`. |
+| `yomux passwd` | Open the account wizard to create or update an account. It prompts for name, password, and privilege. |
+| `yomux passwd <NAME> <PASSWORD> --priv admin|readonly` | Create or update an account in one command. The password may remain in shell history. |
+| `yomux user ...` | Compatibility commands for account management, including `yomux user init`. |
+
+To build from source instead, see the requirements below and [Development](DEVELOPMENT.md).
+
 ## Requirements
 
-- tmux and Git on the server. Install the Claude or Codex CLI to run those agents and YO!agent.
+- tmux and Git on the server. Install the Claude or Codex CLI to run those agents and YO!Agent.
 - To build: Bazel 9.2.0 and a C compiler. Bazel downloads Go 1.27.1 itself; you do not need Go installed.
 - Node.js and npm, only when setup must rebuild the editor bundles because no verified cache exists.
 - Python 3.11 or newer, only for developer tools and tests. Installing and running YOmux does not need Python.
@@ -17,30 +51,35 @@ The full guide: requirements, first launch, daily use, sharing, accounts, agent 
 
 ## First launch
 
-On first run YOmux creates `~/.config/yomux/auth.yaml` (mode `0600`) with one admin account commented out. It uses your login name and a random password. No one can log in until you uncomment it:
+When no account exists, create the first administrator from the server terminal with `yomux adduser --priv admin`. YOmux prompts for the password twice without echo; the account name defaults to the server OS login name. Passwords are stored as PBKDF2-SHA256 hashes in `~/.config/yomux/auth.yaml` (mode `0600`). The default `adduser` privilege is `readonly`; specify `--priv admin` for administrator access.
+
+When no terminal is attached (boot autostart, cron, or a piped installer), the server prints a one-time setup link to its terminal and log instead:
+
+```text
+https://localhost:9998/setup?code=...
+```
+
+Open it to create the first admin account. The link works once and expires after 30 minutes; a restart prints a new one. Setup is never possible without the code, even from localhost.
+
+Manage accounts with the installed `yomux` command. Each command edits `auth.yaml` in place, and a running server picks up the change without a restart. `yomux passwd` opens a wizard that asks for an account name (defaulting to the server OS login), password, and `admin` or `readonly` privilege; it creates the account if needed or updates it if it exists. Passwords are prompted twice without echo. For one-line use, provide all fields as `yomux passwd <NAME> <PASSWORD> --priv admin|readonly`; the password may be saved in shell history. `--password-stdin` is also available for scripts. The hash is stored in the server's `auth.yaml`; add `--config DIR` when this server uses a non-default config directory.
 
 ```bash
-nano ~/.config/yomux/auth.yaml
+yomux adduser                       # adds the default account as readonly
+yomux adduser --priv admin          # adds the default account as admin
+yomux adduser ACCOUNT_NAME --priv admin # adds a named admin account
+yomux passwd                        # opens the interactive account wizard
+yomux passwd <NAME> <PASSWORD> --priv admin # one-line form; shell history may retain the password
+yomux adduser ACCOUNT_NAME --password-stdin < password.txt
+yomux passwd ACCOUNT_NAME --password-stdin < password.txt
+yomux user add NAME --role admin    # compatibility form; or --role viewer
+yomux user passwd NAME              # compatibility form
+yomux user list
+yomux user remove NAME
 ```
 
-```yaml
-users:
-  - username: "yourname"
-    password: "generated-password-shown-in-file"
-    role: "admin"
-```
+Run `yomux help` or `yomux passwd help` for command details. `--password-stdin` reads a password from standard input. A password typed as a command-line argument may be visible to other local processes and saved in shell history; use the interactive prompt or standard input when possible.
 
-Save the file. The setup page reloads by itself; no restart is needed. Then log in.
-
-To add a read-only account, add another entry:
-
-```yaml
-  - username: "guest"
-    password: "guest"
-    role: "readonly"
-```
-
-YOmux keeps an existing `auth.yaml` that has content. An empty file is refilled with the starter content. Symlinks and other non-regular files are rejected.
+Existing `auth.yaml` files with plain-text `password:` entries keep working. YOmux keeps an existing `auth.yaml` that has content. An empty file is refilled with the starter comments. Symlinks and other non-regular files are rejected.
 
 ### Launch options
 
@@ -60,7 +99,7 @@ YOmux always uses the launching user's default tmux server, the same one `tmux l
 ## Concepts
 
 - **Pane**: a region of the browser window that holds tabs and shows one at a time. Generic Panes tile with draggable splits. Side Panes are narrow left or right panes for Finder, Differ, and Tabber.
-- **Tab**: what a pane shows: a tmux session (terminal), Finder (files), Differ (changed files), Tabber (recent tabs and windows), Repo Diff (Git history), a file (editor, preview, diff, or image), Preferences, YO!agent, YO!chat, or YO!stats.
+- **Tab**: what a pane shows: a tmux session (terminal), Finder (files), Differ (changed files), Tabber (recent tabs and windows), Repo Diff (Git history), a file (editor, preview, diff, or image), Preferences, YO!Agent, YO!chat, or YO!stats.
 
 A terminal tab shows a tmux session, which has its own windows (`Ctrl-b n`/`p`) and panes (`Ctrl-b %`/`"`). Those belong to tmux, not YOmux. Note the two meanings of "pane": a YOmux pane is a browser split; a tmux pane is a split inside a tmux window.
 
@@ -101,7 +140,7 @@ Press `?` for the keyboard shortcuts and the meaning of each status icon. The de
 ### Editors and previews
 
 - Text files open in TextEdit (CodeMirror). Markdown and HTML also have ViewEdit, which lets you edit the rendered page directly. Split shows TextEdit and ViewEdit side by side and keeps them in sync about 1.25 seconds after you stop typing; saving, switching modes, or closing syncs immediately.
-- Paste an image into a Markdown file to save it next to the document: for `/a/b/file.md`, the image goes into `/a/b/file/` and the editor inserts `![upload](file/upload.png)`.
+- Drop or paste an image into a writable Markdown or HTML TextEdit, ViewEdit, or Split surface to upload it beside the document and insert a reference at the drop or caret position. Markdown inserts `![alt](stem/name)`; HTML inserts an `<img>` tag. Existing image filenames are preserved, collisions add `-2`, `-3`, and generic clipboard names use `imgN`. TeX TextEdit inserts `\includegraphics{path}`; other text TextEdit inserts the path.
 - Click Δ in the editor toolbar to review saved changes since you started watching, or over the last 1, 5, 15, or 30 minutes (Markdown and text files up to 1 MiB). When the file changes on disk, YOmux merges the change into your draft, or pauses autosave and asks you if the changes overlap.
 - Previews:
   - PDF, images, Mermaid diagrams, and Graphviz (`.dot`, `.gv`) with zoom and pan.
@@ -111,8 +150,8 @@ Press `?` for the keyboard shortcuts and the meaning of each status icon. The de
 
 ### Agents, chat, and notifications
 
-- YO!agent (File -> YO!agent) holds conversations, runs skills, and watches sessions. It can send a prompt to a session, but always asks you first. See [YO!agent](YOAGENT.md).
-- YO!chat (File -> YO!chat) is a shared chat for the users of one YOmux server, with history, search, and typing indicators. Start a message with `/yo` to ask YO!agent.
+- YO!Agent (File -> YO!Agent) holds conversations, runs skills, and watches sessions. It can send a prompt to a session, but always asks you first. See [YO!Agent](YOAGENT.md).
+- YO!chat (File -> YO!chat) is a shared chat for the users of one YOmux server, with history, search, and typing indicators. Start a message with `/yo` to ask YO!Agent.
 - Notifications from other panes appear in one toast rail and never take your focus. Click a notification to go to its tab. Preferences control in-app and system notifications.
 
 ### YO!stats
@@ -133,7 +172,7 @@ YO!Share invites someone into chosen tabs of your workspace with a link. Open Fi
 
 | Role | Can do |
 | --- | --- |
-| `admin` | Everything: type into terminals, create and kill sessions, read and write files, upload, share, toggle YO, and configure YO!agent. |
+| `admin` | Everything: type into terminals, create and kill sessions, read and write files, upload, share, toggle YO, and configure YO!Agent. |
 | `readonly` | View terminals, transcripts, branch information, logs, YO status, Repo Diff history and statistics, and Finder listings and filename search. Cannot read file contents, see file diffs or commit patches, write, upload, or type into terminals. |
 
 - Login cookies last 90 days. Changing a password signs out that account's existing cookies.
@@ -213,4 +252,4 @@ When a newer version reaches `origin/main`, YOmux shows a notice. Admins can sel
 
 - Old `YOLOMUX_` environment variable names still work with a deprecation warning; when both are set, `YOMUX_` wins, even if it is empty.
 - The old `--dang`, `--dangerously-yolo`, and `boot.sh --no-dang` options are accepted but do nothing. Choose auto-approve per session in File -> New.
-- The Python server is gone. These Python-only features were not carried over: Search & Runs, background activity summaries, watched pull requests, hosted GitHub and Linear enrichment in YO!info, login decoys, firewall escalation, `--sessions`, and the Python development reloader. Choosing the Python backend (`--deprecated-python` or a Python `--backend`) is rejected. Your existing data is kept. See [Go backend status](../GO_MIGRATION.md).
+- The Python server is gone. These Python-only features were not carried over: Search & Runs, the earlier background activity feed, watched pull requests, hosted GitHub and Linear enrichment in YO!info, login decoys, firewall escalation, `--sessions`, and the Python development reloader. Choosing the Python backend (`--deprecated-python` or a Python `--backend`) is rejected. Automatic descriptions in Tabber remain available. Your existing data is kept. See [Go backend status](GO_BACKEND.md).

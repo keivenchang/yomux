@@ -55,36 +55,36 @@ func (store *Store) ConversationPath() string { return store.database }
 
 func NewStore(directory string) (*Store, error) {
 	if strings.TrimSpace(directory) == "" {
-		return nil, errors.New("YO!agent state directory is empty")
+		return nil, errors.New("YO!Agent state directory is empty")
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("create YO!agent state directory: %w", err)
+		return nil, fmt.Errorf("create YO!Agent state directory: %w", err)
 	}
 	if err := os.Chmod(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("secure YO!agent state directory: %w", err)
+		return nil, fmt.Errorf("secure YO!Agent state directory: %w", err)
 	}
 	database := filepath.Join(directory, "yoagent.sqlite3")
 	if info, err := os.Lstat(database); err == nil && !info.Mode().IsRegular() {
-		return nil, errors.New("YO!agent database must be a regular file")
+		return nil, errors.New("YO!Agent database must be a regular file")
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("inspect YO!agent database: %w", err)
+		return nil, fmt.Errorf("inspect YO!Agent database: %w", err)
 	}
 	database, err := mutablefs.Canonical(database)
 	if err != nil {
-		return nil, fmt.Errorf("resolve YO!agent database: %w", err)
+		return nil, fmt.Errorf("resolve YO!Agent database: %w", err)
 	}
 	if err := mutablefs.RequireLocal(database); err != nil {
-		return nil, fmt.Errorf("YO!agent database must use local storage: %w", err)
+		return nil, fmt.Errorf("YO!Agent database must use local storage: %w", err)
 	}
 	if err := atomicfile.PrivateDatabaseFiles(database); err != nil {
-		return nil, fmt.Errorf("secure YO!agent database files: %w", err)
+		return nil, fmt.Errorf("secure YO!Agent database files: %w", err)
 	}
 	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(database)}
 	query := url.Values{"_busy_timeout": {"5000"}, "_foreign_keys": {"on"}, "_txlock": {"immediate"}}
 	uri.RawQuery = query.Encode()
 	db, err := sql.Open("sqlite3", uri.String())
 	if err != nil {
-		return nil, fmt.Errorf("open YO!agent database: %w", err)
+		return nil, fmt.Errorf("open YO!Agent database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
 	store := &Store{
@@ -95,7 +95,7 @@ func NewStore(directory string) (*Store, error) {
 		conversationMax:  ConversationLimit,
 	}
 	if err := store.initialize(context.Background()); err != nil {
-		return nil, errors.Join(fmt.Errorf("initialize YO!agent database: %w", err), db.Close())
+		return nil, errors.Join(fmt.Errorf("initialize YO!Agent database: %w", err), db.Close())
 	}
 	return store, nil
 }
@@ -116,7 +116,7 @@ func (store *Store) initialize(ctx context.Context) error {
 		return err
 	}
 	if version < 0 || version > databaseVersion {
-		return fmt.Errorf("unsupported YO!agent database schema %d (maximum %d)", version, databaseVersion)
+		return fmt.Errorf("unsupported YO!Agent database schema %d (maximum %d)", version, databaseVersion)
 	}
 	if version == 0 {
 		var tables int
@@ -124,7 +124,7 @@ func (store *Store) initialize(ctx context.Context) error {
 			return err
 		}
 		if tables != 0 {
-			return errors.New("unversioned YO!agent database contains unknown objects")
+			return errors.New("unversioned YO!Agent database contains unknown objects")
 		}
 		if _, err := tx.ExecContext(ctx, `
 CREATE TABLE yoagent_messages (
@@ -186,7 +186,7 @@ func importLegacyState(ctx context.Context, tx *sql.Tx, store *Store) error {
 	err := tx.QueryRowContext(ctx, `SELECT value FROM yoagent_metadata WHERE key='legacy_json_import_v1'`).Scan(&imported)
 	if err == nil {
 		if imported != "1" {
-			return errors.New("invalid YO!agent legacy import marker")
+			return errors.New("invalid YO!Agent legacy import marker")
 		}
 		return nil
 	}
@@ -209,12 +209,12 @@ func importLegacyMessages(ctx context.Context, tx *sql.Tx, path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("open legacy YO!agent conversation: %w", err)
+		return fmt.Errorf("open legacy YO!Agent conversation: %w", err)
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, legacyChatLimit+1))
 	if err != nil {
-		return fmt.Errorf("read legacy YO!agent conversation: %w", err)
+		return fmt.Errorf("read legacy YO!Agent conversation: %w", err)
 	}
 	if len(data) > legacyChatLimit {
 		_, err := tx.ExecContext(ctx, `INSERT INTO yoagent_recovery_issues(path,line,reason) VALUES(?,0,'legacy_file_too_large')`, path)
@@ -257,10 +257,10 @@ func importLegacyMessages(ctx context.Context, tx *sql.Tx, path string) error {
 		}
 		encoded, err := json.Marshal(message)
 		if err != nil {
-			return fmt.Errorf("encode legacy YO!agent message at line %d: %w", line, err)
+			return fmt.Errorf("encode legacy YO!Agent message at line %d: %w", line, err)
 		}
 		if _, err := statement.ExecContext(ctx, string(encoded)); err != nil {
-			return fmt.Errorf("import legacy YO!agent message at line %d: %w", line, err)
+			return fmt.Errorf("import legacy YO!Agent message at line %d: %w", line, err)
 		}
 	}
 	return scanner.Err()
@@ -272,12 +272,12 @@ func importLegacyCLISessions(ctx context.Context, tx *sql.Tx, path string) error
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("open legacy YO!agent CLI sessions: %w", err)
+		return fmt.Errorf("open legacy YO!Agent CLI sessions: %w", err)
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, cliSessionsLimit+1))
 	if err != nil {
-		return fmt.Errorf("read legacy YO!agent CLI sessions: %w", err)
+		return fmt.Errorf("read legacy YO!Agent CLI sessions: %w", err)
 	}
 	if len(data) > cliSessionsLimit {
 		_, err := tx.ExecContext(ctx, `INSERT INTO yoagent_recovery_issues(path,line,reason) VALUES(?,0,'legacy_file_too_large')`, path)
@@ -304,7 +304,7 @@ func importLegacyCLISessions(ctx context.Context, tx *sql.Tx, path string) error
 	}
 	for backend, state := range sessions {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_cli_sessions(backend,session_id,activity_signature,updated_ts) VALUES(?,?,?,?)`, backend, state.SessionID, state.ActivitySignature, state.UpdatedTS); err != nil {
-			return fmt.Errorf("import legacy YO!agent %s session: %w", backend, err)
+			return fmt.Errorf("import legacy YO!Agent %s session: %w", backend, err)
 		}
 	}
 	return nil
@@ -320,7 +320,7 @@ func openPrivateRegular(path string, flags int) (*os.File, error) {
 		return nil, errors.Join(err, file.Close())
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.Join(errors.New("YO!agent state must be a regular file"), file.Close())
+		return nil, errors.Join(errors.New("YO!Agent state must be a regular file"), file.Close())
 	}
 	if flags&(os.O_WRONLY|os.O_RDWR|os.O_CREATE) != 0 {
 		if err := file.Chmod(0o600); err != nil {
@@ -364,31 +364,31 @@ func loadMessagesFrom(ctx context.Context, queryer rowQueryer, limit int) ([]Mes
 		rows, err = queryer.QueryContext(ctx, query)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("query YO!agent conversation: %w", err)
+		return nil, fmt.Errorf("query YO!Agent conversation: %w", err)
 	}
 	messages := make([]Message, 0)
 	for rows.Next() {
 		var encoded string
 		if err := rows.Scan(&encoded); err != nil {
-			return nil, errors.Join(fmt.Errorf("read YO!agent conversation row: %w", err), rows.Close())
+			return nil, errors.Join(fmt.Errorf("read YO!Agent conversation row: %w", err), rows.Close())
 		}
 		var raw any
 		decoder := json.NewDecoder(strings.NewReader(encoded))
 		decoder.UseNumber()
 		if err := decoder.Decode(&raw); err != nil {
-			return nil, errors.Join(fmt.Errorf("decode YO!agent conversation row: %w", err), rows.Close())
+			return nil, errors.Join(fmt.Errorf("decode YO!Agent conversation row: %w", err), rows.Close())
 		}
 		message, err := SanitizeMessage(raw, MessageOptions{}, time.Now())
 		if err != nil || message == nil {
-			return nil, errors.Join(errors.New("YO!agent database contains an invalid message"), rows.Close())
+			return nil, errors.Join(errors.New("YO!Agent database contains an invalid message"), rows.Close())
 		}
 		messages = append(messages, message)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errors.Join(fmt.Errorf("read YO!agent conversation rows: %w", err), rows.Close())
+		return nil, errors.Join(fmt.Errorf("read YO!Agent conversation rows: %w", err), rows.Close())
 	}
 	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close YO!agent conversation rows: %w", err)
+		return nil, fmt.Errorf("close YO!Agent conversation rows: %w", err)
 	}
 	for left, right := 0, len(messages)-1; left < right; left, right = left+1, right-1 {
 		messages[left], messages[right] = messages[right], messages[left]
@@ -431,7 +431,7 @@ func normalizeJob(value map[string]any, allowFiring bool) (map[string]any, strin
 	}
 	id = strings.TrimSpace(id)
 	if id == "" || len(id) > 120 {
-		return nil, "", "", 0, errors.New("invalid YO!agent job id")
+		return nil, "", "", 0, errors.New("invalid YO!Agent job id")
 	}
 	status, _ := value["status"].(string)
 	if status == "" {
@@ -465,7 +465,7 @@ func normalizeJob(value map[string]any, allowFiring bool) (map[string]any, strin
 
 func (store *Store) ImportLegacyJobs(ctx context.Context, path string) error {
 	if strings.TrimSpace(path) == "" {
-		return errors.New("legacy YO!agent jobs path is empty")
+		return errors.New("legacy YO!Agent jobs path is empty")
 	}
 	store.legacyJobs = path
 	tx, err := store.db.BeginTx(ctx, nil)
@@ -477,7 +477,7 @@ func (store *Store) ImportLegacyJobs(ctx context.Context, path string) error {
 	err = tx.QueryRowContext(ctx, `SELECT value FROM yoagent_metadata WHERE key='legacy_jobs_import_v1'`).Scan(&imported)
 	if err == nil {
 		if imported != "1" {
-			return errors.New("invalid YO!agent jobs import marker")
+			return errors.New("invalid YO!Agent jobs import marker")
 		}
 		return tx.Commit()
 	}
@@ -493,12 +493,12 @@ func (store *Store) ImportLegacyJobs(ctx context.Context, path string) error {
 		return tx.Commit()
 	}
 	if err != nil {
-		return fmt.Errorf("open legacy YO!agent jobs state: %w", err)
+		return fmt.Errorf("open legacy YO!Agent jobs state: %w", err)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, legacyStateLimit+1))
 	closeErr := file.Close()
 	if err := errors.Join(readErr, closeErr); err != nil {
-		return fmt.Errorf("read legacy YO!agent jobs state: %w", err)
+		return fmt.Errorf("read legacy YO!Agent jobs state: %w", err)
 	}
 	if len(data) > legacyStateLimit {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_recovery_issues(path,line,reason) VALUES(?,0,'legacy_state_too_large')`, path); err != nil {
@@ -571,7 +571,7 @@ func (store *Store) importLegacyJobValues(ctx context.Context, tx *sql.Tx, path 
 		}
 		encoded, err := json.Marshal(clean)
 		if err != nil {
-			return fmt.Errorf("encode legacy YO!agent job %q: %w", id, err)
+			return fmt.Errorf("encode legacy YO!Agent job %q: %w", id, err)
 		}
 		if len(encoded) > jobRecordLimit {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_recovery_issues(path,line,reason) VALUES(?,?,?)`, path, index+1, "legacy_job_too_large"); err != nil {
@@ -592,7 +592,7 @@ func (store *Store) importLegacyJobValues(ctx context.Context, tx *sql.Tx, path 
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO yoagent_jobs(job_id,status,created_ts,idempotency_key,job_json) VALUES(?,?,?,?,?)`, id, clean["status"], createdTS, idempotencyKey, string(encoded)); err != nil {
-			return fmt.Errorf("import legacy YO!agent job %q: %w", id, err)
+			return fmt.Errorf("import legacy YO!Agent job %q: %w", id, err)
 		}
 		admitted[id] = true
 	}
@@ -611,25 +611,25 @@ func (store *Store) LoadJobs(ctx context.Context) ([]map[string]any, []RecoveryI
 func loadJobsFrom(ctx context.Context, queryer rowQueryer) ([]map[string]any, error) {
 	rows, err := queryer.QueryContext(ctx, `SELECT job_json FROM yoagent_jobs ORDER BY created_ts DESC,job_id LIMIT ?`, jobLimit)
 	if err != nil {
-		return nil, fmt.Errorf("query YO!agent jobs: %w", err)
+		return nil, fmt.Errorf("query YO!Agent jobs: %w", err)
 	}
 	jobs := make([]map[string]any, 0)
 	for rows.Next() {
 		var encoded string
 		if err := rows.Scan(&encoded); err != nil {
-			return nil, errors.Join(fmt.Errorf("read YO!agent job: %w", err), rows.Close())
+			return nil, errors.Join(fmt.Errorf("read YO!Agent job: %w", err), rows.Close())
 		}
 		job, err := loadJSONMap(encoded)
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("decode YO!agent job: %w", err), rows.Close())
+			return nil, errors.Join(fmt.Errorf("decode YO!Agent job: %w", err), rows.Close())
 		}
 		jobs = append(jobs, job)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errors.Join(fmt.Errorf("read YO!agent jobs: %w", err), rows.Close())
+		return nil, errors.Join(fmt.Errorf("read YO!Agent jobs: %w", err), rows.Close())
 	}
 	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close YO!agent jobs: %w", err)
+		return nil, fmt.Errorf("close YO!Agent jobs: %w", err)
 	}
 	return jobs, nil
 }
@@ -641,24 +641,24 @@ func (store *Store) SaveJob(ctx context.Context, value map[string]any) error {
 	}
 	encoded, err := json.Marshal(clean)
 	if err != nil {
-		return fmt.Errorf("encode YO!agent job %q: %w", id, err)
+		return fmt.Errorf("encode YO!Agent job %q: %w", id, err)
 	}
 	if len(encoded) > jobRecordLimit {
-		return fmt.Errorf("YO!agent job %q exceeds %d bytes", id, jobRecordLimit)
+		return fmt.Errorf("YO!Agent job %q exceeds %d bytes", id, jobRecordLimit)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin YO!agent job save: %w", err)
+		return fmt.Errorf("begin YO!Agent job save: %w", err)
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_jobs(job_id,status,created_ts,idempotency_key,job_json) VALUES(?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET status=excluded.status,created_ts=excluded.created_ts,idempotency_key=excluded.idempotency_key,job_json=excluded.job_json`, id, clean["status"], createdTS, idempotencyKey, string(encoded)); err != nil {
-		return fmt.Errorf("persist YO!agent job %q: %w", id, err)
+		return fmt.Errorf("persist YO!Agent job %q: %w", id, err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM yoagent_jobs WHERE job_id NOT IN (SELECT job_id FROM yoagent_jobs ORDER BY created_ts DESC,job_id LIMIT ?)`, jobLimit); err != nil {
-		return fmt.Errorf("prune YO!agent job history: %w", err)
+		return fmt.Errorf("prune YO!Agent job history: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit YO!agent job save: %w", err)
+		return fmt.Errorf("commit YO!Agent job save: %w", err)
 	}
 	return nil
 }
@@ -670,11 +670,11 @@ func findActiveJob(ctx context.Context, tx *sql.Tx, idempotencyKey string) (map[
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("check duplicate YO!agent job: %w", err)
+		return nil, fmt.Errorf("check duplicate YO!Agent job: %w", err)
 	}
 	job, err := loadJSONMap(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("decode duplicate YO!agent job: %w", err)
+		return nil, fmt.Errorf("decode duplicate YO!Agent job: %w", err)
 	}
 	return job, nil
 }
@@ -688,14 +688,14 @@ func (store *Store) CreateJob(ctx context.Context, value map[string]any) (map[st
 	}
 	encoded, err := json.Marshal(clean)
 	if err != nil {
-		return nil, false, fmt.Errorf("encode YO!agent job %q: %w", id, err)
+		return nil, false, fmt.Errorf("encode YO!Agent job %q: %w", id, err)
 	}
 	if len(encoded) > jobRecordLimit {
-		return nil, false, fmt.Errorf("YO!agent job %q exceeds %d bytes", id, jobRecordLimit)
+		return nil, false, fmt.Errorf("YO!Agent job %q exceeds %d bytes", id, jobRecordLimit)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("begin YO!agent job creation: %w", err)
+		return nil, false, fmt.Errorf("begin YO!Agent job creation: %w", err)
 	}
 	defer tx.Rollback()
 	existing, err := findActiveJob(ctx, tx, idempotencyKey)
@@ -704,18 +704,18 @@ func (store *Store) CreateJob(ctx context.Context, value map[string]any) (map[st
 	}
 	if existing != nil {
 		if err := tx.Commit(); err != nil {
-			return nil, false, fmt.Errorf("finish duplicate YO!agent job lookup: %w", err)
+			return nil, false, fmt.Errorf("finish duplicate YO!Agent job lookup: %w", err)
 		}
 		return existing, false, nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_jobs(job_id,status,created_ts,idempotency_key,job_json) VALUES(?,?,?,?,?)`, id, clean["status"], createdTS, idempotencyKey, string(encoded)); err != nil {
-		return nil, false, fmt.Errorf("persist YO!agent job %q: %w", id, err)
+		return nil, false, fmt.Errorf("persist YO!Agent job %q: %w", id, err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM yoagent_jobs WHERE job_id NOT IN (SELECT job_id FROM yoagent_jobs ORDER BY created_ts DESC,job_id LIMIT ?)`, jobLimit); err != nil {
-		return nil, false, fmt.Errorf("prune YO!agent job history: %w", err)
+		return nil, false, fmt.Errorf("prune YO!Agent job history: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, false, fmt.Errorf("commit YO!agent job creation: %w", err)
+		return nil, false, fmt.Errorf("commit YO!Agent job creation: %w", err)
 	}
 	return clean, true, nil
 }
@@ -726,11 +726,11 @@ func (store *Store) LoadJob(ctx context.Context, id string) (map[string]any, err
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, os.ErrNotExist
 		}
-		return nil, fmt.Errorf("query YO!agent job %q: %w", id, err)
+		return nil, fmt.Errorf("query YO!Agent job %q: %w", id, err)
 	}
 	job, err := loadJSONMap(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("decode YO!agent job %q: %w", id, err)
+		return nil, fmt.Errorf("decode YO!Agent job %q: %w", id, err)
 	}
 	return job, nil
 }
@@ -741,14 +741,14 @@ func (store *Store) TransitionJob(ctx context.Context, id string, expected []str
 		return false, err
 	}
 	if cleanID != id {
-		return false, errors.New("YO!agent job transition id mismatch")
+		return false, errors.New("YO!Agent job transition id mismatch")
 	}
 	encoded, err := json.Marshal(clean)
 	if err != nil {
-		return false, fmt.Errorf("encode YO!agent job %q: %w", id, err)
+		return false, fmt.Errorf("encode YO!Agent job %q: %w", id, err)
 	}
 	if len(encoded) > jobRecordLimit {
-		return false, fmt.Errorf("YO!agent job %q exceeds %d bytes", id, jobRecordLimit)
+		return false, fmt.Errorf("YO!Agent job %q exceeds %d bytes", id, jobRecordLimit)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -757,14 +757,14 @@ func (store *Store) TransitionJob(ctx context.Context, id string, expected []str
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE yoagent_jobs SET status=?,created_ts=?,idempotency_key=?,job_json=? WHERE job_id=? AND status IN (`+sqlPlaceholders(len(expected))+`)`, append([]any{clean["status"], createdTS, idempotencyKey, string(encoded), id}, stringArguments(expected)...)...)
 	if err != nil {
-		return false, fmt.Errorf("transition YO!agent job %q: %w", id, err)
+		return false, fmt.Errorf("transition YO!Agent job %q: %w", id, err)
 	}
 	changed, err := result.RowsAffected()
 	if err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit YO!agent job transition: %w", err)
+		return false, fmt.Errorf("commit YO!Agent job transition: %w", err)
 	}
 	return changed == 1, nil
 }
@@ -787,19 +787,19 @@ func stringArguments(values []string) []any {
 func loadIssuesFrom(ctx context.Context, queryer rowQueryer, path string) ([]RecoveryIssue, error) {
 	rows, err := queryer.QueryContext(ctx, `SELECT path,line,reason FROM yoagent_recovery_issues WHERE path=? ORDER BY id`, path)
 	if err != nil {
-		return nil, fmt.Errorf("query YO!agent recovery issues: %w", err)
+		return nil, fmt.Errorf("query YO!Agent recovery issues: %w", err)
 	}
 	defer rows.Close()
 	issues := make([]RecoveryIssue, 0)
 	for rows.Next() {
 		var issue RecoveryIssue
 		if err := rows.Scan(&issue.Path, &issue.Line, &issue.Reason); err != nil {
-			return nil, fmt.Errorf("read YO!agent recovery issue: %w", err)
+			return nil, fmt.Errorf("read YO!Agent recovery issue: %w", err)
 		}
 		issues = append(issues, issue)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read YO!agent recovery issues: %w", err)
+		return nil, fmt.Errorf("read YO!Agent recovery issues: %w", err)
 	}
 	return issues, nil
 }
@@ -814,17 +814,17 @@ func (store *Store) AppendMessage(ctx context.Context, value any) (Message, erro
 	}
 	encoded, err := json.Marshal(message)
 	if err != nil {
-		return nil, fmt.Errorf("encode YO!agent message: %w", err)
+		return nil, fmt.Errorf("encode YO!Agent message: %w", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO yoagent_messages(message_json) VALUES(?)`, string(encoded)); err != nil {
-		return nil, fmt.Errorf("persist YO!agent message: %w", err)
+		return nil, fmt.Errorf("persist YO!Agent message: %w", err)
 	}
 	return message, nil
 }
 
 func (store *Store) ClearMessages(ctx context.Context) error {
 	if _, err := store.db.ExecContext(ctx, `DELETE FROM yoagent_messages`); err != nil {
-		return fmt.Errorf("clear YO!agent conversation: %w", err)
+		return fmt.Errorf("clear YO!Agent conversation: %w", err)
 	}
 	return nil
 }
@@ -842,26 +842,26 @@ func (store *Store) LoadCLISessions(ctx context.Context, monotonicNow float64, b
 func loadCLISessionsFrom(ctx context.Context, queryer rowQueryer, monotonicNow float64, backends []string) (map[string]CLIState, error) {
 	rows, err := queryer.QueryContext(ctx, `SELECT backend,session_id,activity_signature,updated_ts FROM yoagent_cli_sessions`)
 	if err != nil {
-		return nil, fmt.Errorf("query YO!agent CLI sessions: %w", err)
+		return nil, fmt.Errorf("query YO!Agent CLI sessions: %w", err)
 	}
 	candidate := make(map[string]any)
 	for rows.Next() {
 		var backend, sessionID, signature string
 		var updated float64
 		if err := rows.Scan(&backend, &sessionID, &signature, &updated); err != nil {
-			return nil, errors.Join(fmt.Errorf("read YO!agent CLI session: %w", err), rows.Close())
+			return nil, errors.Join(fmt.Errorf("read YO!Agent CLI session: %w", err), rows.Close())
 		}
 		candidate[backend] = map[string]any{"session_id": sessionID, "activity_signature": signature, "updated_ts": updated}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errors.Join(fmt.Errorf("read YO!agent CLI sessions: %w", err), rows.Close())
+		return nil, errors.Join(fmt.Errorf("read YO!Agent CLI sessions: %w", err), rows.Close())
 	}
 	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close YO!agent CLI sessions: %w", err)
+		return nil, fmt.Errorf("close YO!Agent CLI sessions: %w", err)
 	}
 	states, err := SanitizeCLISessions(candidate, monotonicNow, backends)
 	if err != nil {
-		return nil, fmt.Errorf("validate YO!agent CLI sessions: %w", err)
+		return nil, fmt.Errorf("validate YO!Agent CLI sessions: %w", err)
 	}
 	return states, nil
 }
@@ -876,7 +876,7 @@ func (store *Store) SaveCLISessions(ctx context.Context, sessions map[string]CLI
 	}
 	clean, err := SanitizeCLISessions(candidate, float64(time.Now().UnixNano())/1e9, backends)
 	if err != nil {
-		return fmt.Errorf("validate YO!agent CLI sessions: %w", err)
+		return fmt.Errorf("validate YO!Agent CLI sessions: %w", err)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -884,7 +884,7 @@ func (store *Store) SaveCLISessions(ctx context.Context, sessions map[string]CLI
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM yoagent_cli_sessions`); err != nil {
-		return fmt.Errorf("replace YO!agent CLI sessions: %w", err)
+		return fmt.Errorf("replace YO!Agent CLI sessions: %w", err)
 	}
 	for backend, state := range clean {
 		updated := state.UpdatedTS
@@ -892,7 +892,7 @@ func (store *Store) SaveCLISessions(ctx context.Context, sessions map[string]CLI
 			updated = float64(time.Now().UnixNano()) / 1e9
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO yoagent_cli_sessions(backend,session_id,activity_signature,updated_ts) VALUES(?,?,?,?)`, backend, state.SessionID, state.ActivitySignature, updated); err != nil {
-			return fmt.Errorf("save YO!agent %s session: %w", backend, err)
+			return fmt.Errorf("save YO!Agent %s session: %w", backend, err)
 		}
 	}
 	return tx.Commit()
@@ -900,7 +900,7 @@ func (store *Store) SaveCLISessions(ctx context.Context, sessions map[string]CLI
 
 func (store *Store) ClearCLISessions(ctx context.Context) error {
 	if _, err := store.db.ExecContext(ctx, `DELETE FROM yoagent_cli_sessions`); err != nil {
-		return fmt.Errorf("clear YO!agent CLI sessions: %w", err)
+		return fmt.Errorf("clear YO!Agent CLI sessions: %w", err)
 	}
 	return nil
 }
@@ -939,26 +939,26 @@ func (store *Store) Reset(ctx context.Context) ([]string, error) {
 	}
 	if len(messages) == 0 && len(states) == 0 && len(issues) == 0 && len(jobs) == 0 {
 		if err := tx.Commit(); err != nil {
-			return nil, fmt.Errorf("finish empty YO!agent reset: %w", err)
+			return nil, fmt.Errorf("finish empty YO!Agent reset: %w", err)
 		}
 		return nil, nil
 	}
 	backup, err := json.MarshalIndent(map[string]any{"messages": messages, "cli_sessions": states, "jobs": jobs, "recovery_issues": issues}, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("encode YO!agent reset backup: %w", err)
+		return nil, fmt.Errorf("encode YO!Agent reset backup: %w", err)
 	}
 	backup = append(backup, '\n')
 	path := filepath.Join(store.directory, "reset-"+time.Now().UTC().Format("20060102T150405.000000000Z")+".json")
 	if err := atomicfile.Write(path, backup); err != nil {
-		return nil, fmt.Errorf("write YO!agent reset backup: %w", err)
+		return nil, fmt.Errorf("write YO!Agent reset backup: %w", err)
 	}
 	for _, table := range []string{"yoagent_messages", "yoagent_cli_sessions", "yoagent_jobs", "yoagent_recovery_issues"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
-			return nil, fmt.Errorf("reset YO!agent %s: %w", table, err)
+			return nil, fmt.Errorf("reset YO!Agent %s: %w", table, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit YO!agent reset: %w", err)
+		return nil, fmt.Errorf("commit YO!Agent reset: %w", err)
 	}
 	return []string{path}, nil
 }

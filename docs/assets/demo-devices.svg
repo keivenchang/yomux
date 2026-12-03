@@ -1,0 +1,387 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="362" viewBox="0 0 720 362" role="img" aria-labelledby="title desc">
+  <title id="title">The same session on all of your browsers</title>
+  <desc id="desc">Two handheld browsers and a desktop browser show the same YOmux session. The desktop shows Finder on the left, Codex/tmux on top with the green focus outline and its status mark on the tab, and below it a pane with YO!Stats and menu.md tabs, showing menu.md in ViewEdit without focus; it holds only the Menu heading and an empty Drink and Price table. A prompt typed on the left device, add drink menu, appears on every screen at the same moment. Codex adds Latte $5, Matcha $6, and Cappuccino $5 as table rows in menu.md; the three lines flow from its output into the desktop menu.md over 750ms. Right after, a finger taps the menu.md tab on the left device: both handhelds show menu.md in ViewEdit, and the desktop focus moves to the menu.md pane. The finger taps after the Latte price and types .99, making it $5.99, then does the same for Matcha and Cappuccino; every screen updates as it is typed. Right after, the finger taps the Codex/tmux tab and every screen returns to Codex before the loop starts again.</desc>
+  <style>
+    svg { --cycle: 14.2s; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .mono { font-family: ui-monospace, monospace; }
+    .typed { clip-path: inset(-4px 100% -4px 0); }
+    .caret { transform: translateX(0); }
+    .working { opacity: 0; }
+    .tool, .done { opacity: 0; }
+    .key-hit { opacity: 0; }
+    .ph-b, .finger, .tap, .landed, .flow, .ec { opacity: 0; }
+    .cents { clip-path: inset(-4px 100% -4px 0); }
+    @media (prefers-reduced-motion: no-preference) {
+      .typed { animation: type var(--cycle) steps(14, end) infinite; }
+      .caret { animation: caret var(--cycle) steps(14, end) infinite; }
+      .caret-d { animation: caret-d var(--cycle) steps(14, end) infinite; }
+      .working { animation: working var(--cycle) step-end infinite; }
+      .spin { animation: spin 1s linear infinite; transform-box: fill-box; transform-origin: center; }
+      .cx-s0 { animation: cx-s0 var(--cycle) step-end infinite; }
+      .cx-idle { animation: cx-idle var(--cycle) step-end infinite; }
+      .cx-run { animation: cx-run var(--cycle) step-end infinite; }
+      .cx-s1 { animation: cx-s1 var(--cycle) step-end infinite; }
+      .cx-dot-a { animation: cx-dot 1s step-end infinite; }
+      .cx-dot-b { animation: cx-dot 1s step-end infinite -0.5s; }
+      .pre-edit { animation: pre-edit var(--cycle) step-end infinite; }
+      .tool { animation: tool var(--cycle) step-end infinite; }
+      .done { animation: done var(--cycle) step-end infinite; }
+      .key-hit { animation: key-hit 0.35s step-end infinite; }
+      .keys-live { animation: keys-live var(--cycle) step-end infinite; }
+      .blink { animation: blink 1.2s step-end infinite; }
+      .pulse { animation: pulse var(--cycle) ease-out infinite; }
+      .ph-a { animation: ph-a var(--cycle) step-end infinite; }
+      .ph-b { animation: ph-b var(--cycle) step-end infinite; }
+      .finger { animation: finger var(--cycle) ease-in-out infinite; }
+      .finger-press { transform-box: fill-box; transform-origin: center; animation: finger-press var(--cycle) ease-out infinite; }
+      .tap { transform-box: fill-box; transform-origin: center; }
+      .tap0 { animation: tap0 var(--cycle) ease-out infinite; }
+      .tap1 { animation: tap1 var(--cycle) ease-out infinite; }
+      .tap3 { animation: tap3 var(--cycle) ease-out infinite; }
+      .tapx0 { animation: tapx0 var(--cycle) ease-out infinite; }
+      .tapx1 { animation: tapx1 var(--cycle) ease-out infinite; }
+      .menu-open { animation: menu-open var(--cycle) step-end infinite; }
+      .menu-closed { animation: menu-closed var(--cycle) step-end infinite; }
+      .codex-open { animation: codex-open var(--cycle) step-end infinite; }
+      .closed-all { animation: closed-all var(--cycle) step-end infinite; }
+      .landed { animation: landed var(--cycle) step-end infinite; }
+      .lrow0 { animation: lrow0 var(--cycle) ease-out infinite; } .lrow1 { animation: lrow1 var(--cycle) ease-out infinite; } .lrow2 { animation: lrow2 var(--cycle) ease-out infinite; }
+      .lframe { animation: lframe var(--cycle) linear infinite; }
+      .pre-land { animation: pre-land var(--cycle) step-end infinite; }
+      .flow { animation: flow var(--cycle) ease-in-out infinite; }
+      .cents0 { animation: cents0 var(--cycle) steps(3, end) infinite; } .ec0 { animation: ec0 var(--cycle) steps(3, end) infinite; } .tape0 { animation: tape0 var(--cycle) ease-out infinite; }
+      .cents1 { animation: cents1 var(--cycle) steps(3, end) infinite; } .ec1 { animation: ec1 var(--cycle) steps(3, end) infinite; } .tape1 { animation: tape1 var(--cycle) ease-out infinite; }
+      .cents2 { animation: cents2 var(--cycle) steps(3, end) infinite; } .ec2 { animation: ec2 var(--cycle) steps(3, end) infinite; } .tape2 { animation: tape2 var(--cycle) ease-out infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .typed { clip-path: none; }
+      .caret { transform: translateX(79.4px); }
+      .caret-d { transform: translateX(109px); }
+      .tool, .done { opacity: 1; }
+      .pre-edit { opacity: 0; }
+      .ph-b { opacity: 0; }
+      .landed { opacity: 1; }
+      .pre-land { opacity: 0; }
+      .cents { clip-path: none; }
+    }
+    /* Typing 0.5-3s, Codex works 3-4.5s and shows its diff at 4.5s; over 4.5-5.5s the three drinks fly into the desktop menu.md,
+       and over 5.5-6.5s the rows appear there top to bottom. Then a finger taps menu.md (6.9s) and every screen shows it in ViewEdit;
+       it taps after the Latte price and types .99, does the same for Matcha and Cappuccino, then closes the tabs; the loop is 14.2s. */
+    @keyframes type { 0.00%, 3.52% { clip-path: inset(-4px 100% -4px 0); } 11.97%, 100.00% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes caret { 0.00%, 3.52% { transform: translateX(0); } 11.97%, 100.00% { transform: translateX(79.4px); } }
+    @keyframes caret-d { 0.00%, 3.52% { transform: translateX(0); } 11.97%, 100.00% { transform: translateX(109px); } }
+    @keyframes working { 0.00% { opacity: 0; } 13.38% { opacity: 1; } 27.47%, 100.00% { opacity: 0; } }
+    @keyframes tool { 0.00% { opacity: 0; } 27.47%, 100.00% { opacity: 1; } }
+    @keyframes pre-edit { 0.00% { opacity: 1; } 31.69%, 100.00% { opacity: 0; } }
+    /* The Codex/tmux tab's status mark, left of its name: green done dot while idle, blue spinner while it works (1.9-4.9s). */
+    .cx-run { opacity: 0; }
+    @keyframes cx-idle { 0.00% { opacity: 1; } 13.38% { opacity: 0; } 34.51%, 100.00% { opacity: 1; } }
+    @keyframes cx-run { 0.00% { opacity: 0; } 13.38% { opacity: 1; } 34.51%, 100.00% { opacity: 0; } }
+    @keyframes done { 0.00% { opacity: 0; } 34.51%, 100.00% { opacity: 1; } }
+    @keyframes keys-live { 0.00% { opacity: 0; } 3.52% { opacity: 1; } 11.97%, 57.40% { opacity: 0; } 57.75% { opacity: 1; } 61.26%, 64.43% { opacity: 0; } 64.79% { opacity: 1; } 68.31%, 71.48% { opacity: 0; } 71.83% { opacity: 1; } 75.35%, 100.00% { opacity: 0; } }
+    @keyframes key-hit { 50% { opacity: 1; } }
+    @keyframes pulse { 0.00%, 3.52% { opacity: 0.35; } 7.74% { opacity: 1; } 11.97%, 100.00% { opacity: 0.35; } }
+    @keyframes ph-a { 0.00% { opacity: 1; } 52.11% { opacity: 0; } 78.17% { opacity: 1; } }
+    @keyframes ph-b { 0.00% { opacity: 0; } 52.11% { opacity: 1; } 78.17% { opacity: 0; } }
+    @keyframes finger {
+      0.00%, 1.76% { opacity: 1; transform: translate(192px, 131px); }
+      4.93% { opacity: 0; transform: translate(225px, 175px); }
+      47.18% { opacity: 0; transform: translate(300px, 140px); }
+      50.00% { opacity: 1; transform: translate(289px, 78px); }
+      52.11%, 53.17% { opacity: 1; transform: translate(284px, 70px); }
+      55.98%, 57.04% { opacity: 1; transform: translate(287px, 168px); }
+      61.26% { opacity: 1; transform: translate(299px, 184px); }
+      63.03%, 64.08% { opacity: 1; transform: translate(287px, 190px); }
+      68.31% { opacity: 1; transform: translate(299px, 206px); }
+      70.07%, 71.13% { opacity: 1; transform: translate(287px, 212px); }
+      75.35% { opacity: 1; transform: translate(299px, 228px); }
+      77.47%, 78.52% { opacity: 1; transform: translate(206px, 70px); }
+      81.69%, 82.75% { opacity: 1; transform: translate(225px, 95px); }
+      84.86%, 86.27% { opacity: 1; transform: translate(306px, 69px); }
+      90.49%, 91.90% { opacity: 1; transform: translate(240px, 69px); }
+      94.37% { opacity: 0; transform: translate(240px, 130px); }
+      95.77% { opacity: 0; transform: translate(225px, 175px); }
+      98.24%, 100.00% { opacity: 1; transform: translate(192px, 131px); }
+    }
+    @keyframes finger-press { 0.00% { transform: scale(1); } 1.06% { transform: scale(0.82); } 2.11%, 51.41% { transform: scale(1); } 52.11% { transform: scale(0.82); } 55.28%, 55.63% { transform: scale(1); } 56.34% { transform: scale(0.82); } 57.40%, 62.32%, 62.68% { transform: scale(1); } 63.38% { transform: scale(0.82); } 64.43%, 69.37%, 69.71% { transform: scale(1); } 70.42% { transform: scale(0.82); } 71.48%,  77.47% { transform: scale(1); } 78.17% { transform: scale(0.82); } 79.22%, 84.50% { transform: scale(1); } 85.21% { transform: scale(0.82); } 86.27%, 90.14% { transform: scale(1); } 90.84% { transform: scale(0.82); } 91.90%, 100.00% { transform: scale(1); } }
+    /* The finger taps the handheld's prompt before "add drink menu" is typed. */
+    @keyframes tap0 { 0.00%, 0.71% { opacity: 0; transform: scale(0.4); } 1.41% { opacity: 0.9; transform: scale(0.7); } 4.23%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes tap1 { 0.00%, 51.76% { opacity: 0; transform: scale(0.4); } 52.46% { opacity: 0.9; transform: scale(0.7); } 55.63%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    /* Closing tabs at the end: menu.md at CLOSE_MENU, then Codex/tmux; the loop then restarts with both open. */
+    .menu-closed, .closed-all { opacity: 0; }
+    @keyframes menu-open { 0.00% { opacity: 1; } 85.21%, 100.00% { opacity: 0; } }
+    @keyframes menu-closed { 0.00% { opacity: 0; } 85.21%, 100.00% { opacity: 1; } }
+    @keyframes codex-open { 0.00% { opacity: 1; } 90.84%, 100.00% { opacity: 0; } }
+    @keyframes closed-all { 0.00% { opacity: 0; } 90.84%, 100.00% { opacity: 1; } }
+    @keyframes tapx0 { 0.00%, 84.86% { opacity: 0; transform: scale(0.4); } 85.56% { opacity: 0.9; transform: scale(0.7); } 88.73%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes tapx1 { 0.00%, 90.49% { opacity: 0; transform: scale(0.4); } 91.20% { opacity: 0.9; transform: scale(0.7); } 94.37%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes tap3 { 0.00%, 77.82% { opacity: 0; transform: scale(0.4); } 78.52% { opacity: 0.9; transform: scale(0.7); } 81.69%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    /* 5.5-6.5s: the added rows appear top to bottom in every menu.md, and the table frame grows with them. */
+    @keyframes lrow0 { 0%, 38.73% { opacity: 0; transform: translateY(-5px); } 41.55%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes lrow1 { 0%, 40.85% { opacity: 0; transform: translateY(-5px); } 43.66%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes lrow2 { 0%, 42.96% { opacity: 0; transform: translateY(-5px); } 45.77%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes lframe { 0%, 38.73% { clip-path: inset(-2px -2px 75% -2px); } 45.77%, 100% { clip-path: inset(-2px -2px -2px -2px); } }
+    @keyframes landed { 0.00% { opacity: 0; } 38.74%, 100.00% { opacity: 1; } }
+    @keyframes pre-land { 0.00% { opacity: 1; } 38.74%, 100.00% { opacity: 0; } }
+    @keyframes flow { 0.00%, 31.62% { opacity: 0; transform: translate(0, 0); } 31.69% { opacity: 0.9; transform: translate(0, 0); } 38.74% { opacity: 0.9; transform: translate(var(--dx), var(--dy)); } 38.80%, 100.00% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+    @keyframes cents0 { 0.00%, 57.75% { clip-path: inset(-4px 100% -4px 0); } 61.26%, 100.00% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes ec0 { 0.00%, 56.26% { opacity: 0; transform: translateX(0); } 56.34%, 57.75% { opacity: 1; transform: translateX(0); } 61.26% { opacity: 1; transform: translateX(var(--cw)); } 63.03%, 100.00% { opacity: 0; transform: translateX(var(--cw)); } }
+    @keyframes tape0 { 0.00%, 55.98% { opacity: 0; transform: scale(0.4); } 56.69% { opacity: 0.9; transform: scale(0.7); } 59.86%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes cents1 { 0.00%, 64.79% { clip-path: inset(-4px 100% -4px 0); } 68.31%, 100.00% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes ec1 { 0.00%, 63.31% { opacity: 0; transform: translateX(0); } 63.38%, 64.79% { opacity: 1; transform: translateX(0); } 68.31% { opacity: 1; transform: translateX(var(--cw)); } 70.07%, 100.00% { opacity: 0; transform: translateX(var(--cw)); } }
+    @keyframes tape1 { 0.00%, 63.03% { opacity: 0; transform: scale(0.4); } 63.73% { opacity: 0.9; transform: scale(0.7); } 66.90%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes cents2 { 0.00%, 71.83% { clip-path: inset(-4px 100% -4px 0); } 75.35%, 100.00% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes ec2 { 0.00%, 70.36% { opacity: 0; transform: translateX(0); } 70.42%, 71.83% { opacity: 1; transform: translateX(0); } 75.35% { opacity: 1; transform: translateX(var(--cw)); } 77.11%, 100.00% { opacity: 0; transform: translateX(var(--cw)); } }
+    @keyframes tape2 { 0.00%, 70.07% { opacity: 0; transform: scale(0.4); } 70.77% { opacity: 0.9; transform: scale(0.7); } 73.94%, 100.00% { opacity: 0; transform: scale(1.4); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    /* Codex's status: the dot alternates solid and hollow, seconds count up from 1.9s. */
+    .cx-s1, .cx-dot-b { opacity: 0; }
+    @keyframes cx-s0 { 0.00% { opacity: 1; } 20.42%, 100.00% { opacity: 0; } }
+    @keyframes cx-s1 { 0.00% { opacity: 0; } 20.42%, 100.00% { opacity: 1; } }
+    @keyframes cx-dot { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
+    /* Agent status marks follow the app: working is a blue ring with a rotating arc, done is a solid green dot. */
+    .st-spin { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) { .st-spin { animation: st-spin 0.9s linear infinite; } }
+    @keyframes st-spin { to { transform: rotate(360deg); } }
+  </style>
+  <rect width="720" height="362" rx="12" fill="#11161d"/>
+
+  <g transform="translate(-110.4 11) scale(0.8)">
+  <!-- Left device: rounded frame, pill-shaped camera cutout, home indicator -->
+  <rect x="158" y="18" width="174" height="364" rx="32" fill="#3a404a"/>
+  <rect x="161" y="21" width="168" height="358" rx="29" fill="#20252d"/>
+  <rect x="166" y="26" width="158" height="348" rx="25" fill="#0d1117"/>
+  <rect x="215" y="33" width="60" height="17" rx="8.5" fill="#000"/>
+  <text x="184" y="46" font-size="11" font-weight="700" fill="#edf1f7">9:41</text>
+  <g fill="#edf1f7">
+    <rect x="276" y="41" width="2.5" height="4" rx="1"/><rect x="280" y="39" width="2.5" height="6" rx="1"/><rect x="284" y="37" width="2.5" height="8" rx="1"/>
+    <rect x="291" y="37" width="18" height="9" rx="2.5" fill="none" stroke="#edf1f7"/><rect x="293" y="39" width="12" height="5" rx="1"/><rect x="310" y="40" width="1.5" height="3" rx="0.7"/>
+  </g>
+  
+  <g class="codex-open">
+    <g transform="translate(170 57) scale(0.75)">
+      <g class="ph-a"><path class="yc-tab-active" d="M0 24V7a7 7 0 0 1 7 -7h90a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="19" y="16" style="font-size: 10.5px">Codex/tmux</text><path class="yc-ctl" stroke="#40551d" d="M88 7.5l6 6m0 -6l-6 6"/><g class="menu-open"><path class="yc-tab" d="M108 24V7a7 7 0 0 1 7 -7h70a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="118" y="16">menu.md</text><path class="yc-ctl" stroke="#9fb48a" d="M176 7.5l6 6m0 -6l-6 6"/></g></g>
+      <g class="ph-b"><path class="yc-tab" d="M0 24V7a7 7 0 0 1 7 -7h90a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="19" y="16" style="font-size: 10.5px">Codex/tmux</text><path class="yc-ctl" stroke="#9fb48a" d="M88 7.5l6 6m0 -6l-6 6"/><g class="menu-open"><path class="yc-tab-active" d="M108 24V7a7 7 0 0 1 7 -7h70a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="118" y="16">menu.md</text><path class="yc-ctl" stroke="#40551d" d="M176 7.5l6 6m0 -6l-6 6"/></g></g>
+      <g class="cx-idle"><circle cx="10.5" cy="12" r="4" fill="#52d273" stroke="#000" stroke-width="1" aria-label="Done"/></g><g class="cx-run"><g class="st-spin" aria-label="Working"><circle cx="10.5" cy="12" r="3.5" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M8.03 14.47A3.5 3.5 0 0 1 12.97 9.53" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g>
+    </g>
+    <rect x="168" y="75" width="154" height="169" rx="8" fill="#181e27" stroke="#354150"/>
+    <g transform="translate(168 75) scale(0.75)"><text x="12" y="18" font-size="12.5" font-weight="700" fill="#bdcefa">Codex</text><path d="M0 28h205.33333333333334" stroke="#354150"/></g>
+    <g class="mono" font-size="9.5">
+      <text x="176" y="112" fill="#8998ad">~/cafe</text>
+      <text x="176" y="130" fill="#edf1f7" font-weight="700">›</text>
+      <text x="186" y="130" fill="#edf1f7" class="typed">add drink menu</text>
+      <g class="tool">
+        <text x="176" y="152" fill="#a8e312">•</text>
+        <text x="186" y="152" fill="#cad6e6">Edited menu.md</text>
+        <text x="186" y="168" fill="#bde991">+ | Latte | $5 |</text>
+        <text x="186" y="184" fill="#bde991">+ | Matcha | $6 |</text>
+        <text x="186" y="200" fill="#bde991">+ | Cappuccino | $5 |</text>
+      </g>
+      <g class="done">
+        <text x="176" y="224" fill="#a8e312">•</text>
+        <text x="186" y="224" fill="#edf1f7">Added 3 drinks</text>
+      </g>
+    </g>
+    <g class="working mono" font-size="9.5"><text class="cx-dot-a" x="176" y="224" fill="#edf1f7">•</text><text class="cx-dot-b" x="176" y="224" fill="#edf1f7">◦</text><g class="cx-s0"><text x="186" y="224" fill="#8998ad">Working (0s • <tspan fill="#edf1f7">esc</tspan>)</text></g><g class="cx-s1"><text x="186" y="224" fill="#8998ad">Working (1s • <tspan fill="#edf1f7">esc</tspan>)</text></g></g>
+    
+    <g class="ph-b">
+      <rect x="168" y="75" width="154" height="169" rx="6.0" fill="#181e27" stroke="#354150"/>
+      <text x="176.0" y="90.0" font-size="9.5" font-weight="700" fill="#cad6e6">menu.md</text>
+      <rect x="227.7" y="79.5" width="87.8" height="13.0" rx="2.6" fill="#1b2432" stroke="#303948" stroke-width="0.9"/><path d="M231.7 88.9l0.6-1.9 3.3-3.3 1.3 1.3-3.3 3.3z" fill="none" stroke="#dfe6ef" stroke-width="0.8" stroke-linejoin="round"/><text x="239.5" y="88.3" font-size="6.5" font-weight="700" fill="#dfe6ef">TextEdit</text><path d="M271.6 80.0v12.0" stroke="#303948" stroke-width="0.9"/><rect x="272.1" y="80.0" width="42.9" height="12.0" fill="#a8e312"/><path d="M275.6 86.0q3.5-3.5 6.9 0q-3.5 3.5-6.9 0z" fill="none" stroke="#11161d" stroke-width="0.9"/><circle cx="279.0" cy="86.0" r="1.1" fill="#11161d"/><text x="285.1" y="88.3" font-size="6.5" font-weight="700" fill="#11161d">ViewEdit</text>
+      <path d="M168 97.0h154" stroke="#354150"/>
+      <rect x="172.0" y="101.0" width="146.0" height="139.0" rx="4.0" fill="#f7f9fc"/>
+      <text x="180.0" y="120.5" font-size="18.2" font-weight="800" fill="#1d2633">Menu</text>
+      <g font-size="13.0">
+        <rect x="180.0" y="129.0" width="130.0" height="22.1" fill="#e6ebf2"/>
+        <text x="186.5" y="144.6" font-weight="700" fill="#1d2633">Drink</text>
+        <text x="269.7" y="144.6" font-weight="700" fill="#1d2633">Price</text>
+        <g class="pre-land">
+          <rect x="180.0" y="129.0" width="130.0" height="22.1" fill="none" stroke="#c3ccd8"/>
+          <path d="M263.2 129.0v22.1" stroke="#d3dae4"/>
+        </g>
+        <g class="landed"><g class="lrow0"><path d="M180.0 173.2H310.0" stroke="#d3dae4"/><text x="186.5" y="166.7" fill="#1d2633">Latte</text><text x="269.7" y="166.7" fill="#1d2633">$5</text><text class="cents cents0" x="284.3" y="166.7" fill="#1d2633">.99</text><rect class="ec ec0" style="--cw:18.1px" x="284.3" y="156.2" width="1.2" height="13.0" fill="#2a6fdb"/></g><g class="lrow1"><path d="M180.0 195.2H310.0" stroke="#d3dae4"/><text x="186.5" y="188.8" fill="#1d2633">Matcha</text><text x="269.7" y="188.8" fill="#1d2633">$6</text><text class="cents cents1" x="284.3" y="188.8" fill="#1d2633">.99</text><rect class="ec ec1" style="--cw:18.1px" x="284.3" y="178.3" width="1.2" height="13.0" fill="#2a6fdb"/></g><g class="lrow2"><path d="M180.0 217.4H310.0" stroke="#d3dae4"/><text x="186.5" y="210.9" fill="#1d2633">Cappuccino</text><text x="269.7" y="210.9" fill="#1d2633">$5</text><text class="cents cents2" x="284.3" y="210.9" fill="#1d2633">.99</text><rect class="ec ec2" style="--cw:18.1px" x="284.3" y="200.5" width="1.2" height="13.0" fill="#2a6fdb"/></g>
+          <rect class="lframe" x="180.0" y="129.0" width="130.0" height="88.4" fill="none" stroke="#c3ccd8"/>
+          <path class="lframe" d="M263.2 129.0v88.4" stroke="#d3dae4"/>
+        </g>
+      </g>
+    </g>
+    <rect class="yc-active-pane" style="stroke-width:1.2px" x="166" y="55" width="158" height="191" rx="7"/>
+    <g class="mono ph-a" font-size="9.5"><g class="caret"><rect class="blink" x="186" y="121" width="1.5" height="11" fill="#a8e312"/></g></g>
+  </g>
+  <text class="closed-all" x="245" y="150" font-size="10" fill="#8998ad" text-anchor="middle">No open tabs</text>
+  <!-- On-screen keyboard -->
+  <rect x="166" y="248" width="158" height="126" fill="#1f2530"/>
+  <g fill="#3a4250">
+    <rect x="170.0" y="256" width="13" height="18" rx="3"/><rect x="185.3" y="256" width="13" height="18" rx="3"/><rect x="200.6" y="256" width="13" height="18" rx="3"/><rect x="215.9" y="256" width="13" height="18" rx="3"/><rect x="231.2" y="256" width="13" height="18" rx="3"/><rect x="246.5" y="256" width="13" height="18" rx="3"/><rect x="261.8" y="256" width="13" height="18" rx="3"/><rect x="277.1" y="256" width="13" height="18" rx="3"/><rect x="292.4" y="256" width="13" height="18" rx="3"/><rect x="307.7" y="256" width="13" height="18" rx="3"/>
+    <rect x="177.5" y="279" width="13" height="18" rx="3"/><rect x="192.8" y="279" width="13" height="18" rx="3"/><rect x="208.1" y="279" width="13" height="18" rx="3"/><rect x="223.4" y="279" width="13" height="18" rx="3"/><rect x="238.7" y="279" width="13" height="18" rx="3"/><rect x="254.0" y="279" width="13" height="18" rx="3"/><rect x="269.3" y="279" width="13" height="18" rx="3"/><rect x="284.6" y="279" width="13" height="18" rx="3"/><rect x="299.9" y="279" width="13" height="18" rx="3"/>
+    <rect x="170" y="302" width="20" height="18" rx="3" fill="#2b3240"/>
+    <rect x="193.0" y="302" width="13" height="18" rx="3"/><rect x="208.3" y="302" width="13" height="18" rx="3"/><rect x="223.6" y="302" width="13" height="18" rx="3"/><rect x="238.9" y="302" width="13" height="18" rx="3"/><rect x="254.2" y="302" width="13" height="18" rx="3"/><rect x="269.5" y="302" width="13" height="18" rx="3"/><rect x="284.8" y="302" width="13" height="18" rx="3"/>
+    <rect x="300" y="302" width="20" height="18" rx="3" fill="#2b3240"/>
+    <rect x="170" y="325" width="32" height="18" rx="3" fill="#2b3240"/>
+    <rect x="205" y="325" width="80" height="18" rx="3"/>
+    <rect x="288" y="325" width="32" height="18" rx="3" fill="#2f5d8a"/>
+  </g>
+  <g class="keys-live" opacity="0"><rect class="key-hit" x="231.2" y="256" width="13" height="18" rx="3" fill="#a8e312" opacity="0.7"/><rect class="key-hit" x="208.9" y="279" width="13" height="18" rx="3" fill="#a8e312" opacity="0.7" style="animation-delay: 0.17s"/></g>
+  <rect x="205" y="364" width="80" height="4" rx="2" fill="#edf1f7" opacity="0.7"/>
+  <circle class="tap tap0" cx="190" cy="127" r="9" fill="none" stroke="#a8e312" stroke-width="2"/>
+  <circle class="tap tap1" cx="282" cy="66" r="9" fill="none" stroke="#a8e312" stroke-width="2"/>
+<circle class="tap tape0" cx="285" cy="162" r="9" fill="none" stroke="#a8e312" stroke-width="2"/><circle class="tap tape1" cx="285" cy="184" r="9" fill="none" stroke="#a8e312" stroke-width="2"/><circle class="tap tape2" cx="285" cy="206" r="9" fill="none" stroke="#a8e312" stroke-width="2"/>
+  <circle class="tap tapx0" cx="304" cy="65" r="8" fill="none" stroke="#a8e312" stroke-width="2"/>
+  <circle class="tap tapx1" cx="238" cy="65" r="8" fill="none" stroke="#a8e312" stroke-width="2"/>
+  <circle class="tap tap3" cx="204" cy="66" r="9" fill="none" stroke="#a8e312" stroke-width="2"/>
+  <g class="finger"><g class="finger-press"><ellipse cx="0" cy="0" rx="9" ry="11" fill="#f3d2b5" opacity="0.5" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2"/>
+    <ellipse cx="0" cy="-3" rx="4.5" ry="5" fill="#ffffff" opacity="0.25"/></g></g>
+
+  </g>
+
+  <g transform="translate(-140.4 11) scale(0.8)">
+  <!-- Right device: squarer frame, round punch-hole camera, three-button bar -->
+  <rect x="388" y="18" width="174" height="364" rx="20" fill="#2c3138"/>
+  <rect x="391" y="21" width="168" height="358" rx="17" fill="#181c22"/>
+  <rect x="396" y="26" width="158" height="348" rx="12" fill="#0d1117"/>
+  <circle cx="475" cy="39" r="5" fill="#000"/>
+  <text x="406" y="44" font-size="10" fill="#edf1f7">12:30</text>
+  <g fill="#edf1f7">
+    <path d="M508 44 L516 36 V44 Z"/>
+    <path d="M521 38 a7 7 0 0 1 10 0 l-5 6 z"/>
+    <rect x="537" y="36" width="6" height="10" rx="1"/><rect x="539" y="34.8" width="2" height="1.5"/>
+  </g>
+  
+  <g class="codex-open">
+    <g transform="translate(400 57) scale(0.75)">
+      <g class="ph-a"><path class="yc-tab-active" d="M0 24V7a7 7 0 0 1 7 -7h90a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="19" y="16" style="font-size: 10.5px">Codex/tmux</text><path class="yc-ctl" stroke="#40551d" d="M88 7.5l6 6m0 -6l-6 6"/><g class="menu-open"><path class="yc-tab" d="M108 24V7a7 7 0 0 1 7 -7h70a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="118" y="16">menu.md</text><path class="yc-ctl" stroke="#9fb48a" d="M176 7.5l6 6m0 -6l-6 6"/></g></g>
+      <g class="ph-b"><path class="yc-tab" d="M0 24V7a7 7 0 0 1 7 -7h90a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="19" y="16" style="font-size: 10.5px">Codex/tmux</text><path class="yc-ctl" stroke="#9fb48a" d="M88 7.5l6 6m0 -6l-6 6"/><g class="menu-open"><path class="yc-tab-active" d="M108 24V7a7 7 0 0 1 7 -7h70a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="118" y="16">menu.md</text><path class="yc-ctl" stroke="#40551d" d="M176 7.5l6 6m0 -6l-6 6"/></g></g>
+      <g class="cx-idle"><circle cx="10.5" cy="12" r="4" fill="#52d273" stroke="#000" stroke-width="1" aria-label="Done"/></g><g class="cx-run"><g class="st-spin" aria-label="Working"><circle cx="10.5" cy="12" r="3.5" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M8.03 14.47A3.5 3.5 0 0 1 12.97 9.53" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g>
+    </g>
+    <rect x="398" y="75" width="154" height="269" rx="8" fill="#181e27" stroke="#354150"/>
+    <g transform="translate(398 75) scale(0.75)"><text x="12" y="18" font-size="12.5" font-weight="700" fill="#bdcefa">Codex</text><path d="M0 28h205.33333333333334" stroke="#354150"/></g>
+    <g class="mono" font-size="9.5">
+      <text x="406" y="112" fill="#8998ad">~/cafe</text>
+      <text x="406" y="130" fill="#edf1f7" font-weight="700">›</text>
+      <text x="416" y="130" fill="#edf1f7" class="typed">add drink menu</text>
+      <g class="tool">
+        <text x="406" y="152" fill="#a8e312">•</text>
+        <text x="416" y="152" fill="#cad6e6">Edited menu.md</text>
+        <text x="416" y="168" fill="#bde991">+ | Latte | $5 |</text>
+        <text x="416" y="184" fill="#bde991">+ | Matcha | $6 |</text>
+        <text x="416" y="200" fill="#bde991">+ | Cappuccino | $5 |</text>
+      </g>
+      <g class="done">
+        <text x="406" y="224" fill="#a8e312">•</text>
+        <text x="416" y="224" fill="#edf1f7">Added 3 drinks</text>
+      </g>
+    </g>
+    <g class="working mono" font-size="9.5"><text class="cx-dot-a" x="406" y="224" fill="#edf1f7">•</text><text class="cx-dot-b" x="406" y="224" fill="#edf1f7">◦</text><g class="cx-s0"><text x="416" y="224" fill="#8998ad">Working (0s • <tspan fill="#edf1f7">esc</tspan>)</text></g><g class="cx-s1"><text x="416" y="224" fill="#8998ad">Working (1s • <tspan fill="#edf1f7">esc</tspan>)</text></g></g>
+    
+    <g class="ph-b">
+      <rect x="398" y="75" width="154" height="269" rx="6.0" fill="#181e27" stroke="#354150"/>
+      <text x="406.0" y="90.0" font-size="9.5" font-weight="700" fill="#cad6e6">menu.md</text>
+      <rect x="457.7" y="79.5" width="87.8" height="13.0" rx="2.6" fill="#1b2432" stroke="#303948" stroke-width="0.9"/><path d="M461.7 88.9l0.6-1.9 3.3-3.3 1.3 1.3-3.3 3.3z" fill="none" stroke="#dfe6ef" stroke-width="0.8" stroke-linejoin="round"/><text x="469.5" y="88.3" font-size="6.5" font-weight="700" fill="#dfe6ef">TextEdit</text><path d="M501.6 80.0v12.0" stroke="#303948" stroke-width="0.9"/><rect x="502.1" y="80.0" width="42.9" height="12.0" fill="#a8e312"/><path d="M505.6 86.0q3.5-3.5 6.9 0q-3.5 3.5-6.9 0z" fill="none" stroke="#11161d" stroke-width="0.9"/><circle cx="509.0" cy="86.0" r="1.1" fill="#11161d"/><text x="515.1" y="88.3" font-size="6.5" font-weight="700" fill="#11161d">ViewEdit</text>
+      <path d="M398 97.0h154" stroke="#354150"/>
+      <rect x="402.0" y="101.0" width="146.0" height="239.0" rx="4.0" fill="#f7f9fc"/>
+      <text x="410.0" y="120.5" font-size="18.2" font-weight="800" fill="#1d2633">Menu</text>
+      <g font-size="13.0">
+        <rect x="410.0" y="129.0" width="130.0" height="22.1" fill="#e6ebf2"/>
+        <text x="416.5" y="144.6" font-weight="700" fill="#1d2633">Drink</text>
+        <text x="499.7" y="144.6" font-weight="700" fill="#1d2633">Price</text>
+        <g class="pre-land">
+          <rect x="410.0" y="129.0" width="130.0" height="22.1" fill="none" stroke="#c3ccd8"/>
+          <path d="M493.2 129.0v22.1" stroke="#d3dae4"/>
+        </g>
+        <g class="landed"><g class="lrow0"><path d="M410.0 173.2H540.0" stroke="#d3dae4"/><text x="416.5" y="166.7" fill="#1d2633">Latte</text><text x="499.7" y="166.7" fill="#1d2633">$5</text><text class="cents cents0" x="514.3" y="166.7" fill="#1d2633">.99</text><rect class="ec ec0" style="--cw:18.1px" x="514.3" y="156.2" width="1.2" height="13.0" fill="#2a6fdb"/></g><g class="lrow1"><path d="M410.0 195.2H540.0" stroke="#d3dae4"/><text x="416.5" y="188.8" fill="#1d2633">Matcha</text><text x="499.7" y="188.8" fill="#1d2633">$6</text><text class="cents cents1" x="514.3" y="188.8" fill="#1d2633">.99</text><rect class="ec ec1" style="--cw:18.1px" x="514.3" y="178.3" width="1.2" height="13.0" fill="#2a6fdb"/></g><g class="lrow2"><path d="M410.0 217.4H540.0" stroke="#d3dae4"/><text x="416.5" y="210.9" fill="#1d2633">Cappuccino</text><text x="499.7" y="210.9" fill="#1d2633">$5</text><text class="cents cents2" x="514.3" y="210.9" fill="#1d2633">.99</text><rect class="ec ec2" style="--cw:18.1px" x="514.3" y="200.5" width="1.2" height="13.0" fill="#2a6fdb"/></g>
+          <rect class="lframe" x="410.0" y="129.0" width="130.0" height="88.4" fill="none" stroke="#c3ccd8"/>
+          <path class="lframe" d="M493.2 129.0v88.4" stroke="#d3dae4"/>
+        </g>
+      </g>
+    </g>
+    <rect class="yc-active-pane" style="stroke-width:1.2px" x="396" y="55" width="158" height="291" rx="7"/>
+    <g class="mono ph-a" font-size="9.5"><g class="caret"><rect class="blink" x="416" y="121" width="1.5" height="11" fill="#a8e312"/></g></g>
+  </g>
+  <text class="closed-all" x="475" y="150" font-size="10" fill="#8998ad" text-anchor="middle">No open tabs</text>
+  <g class="codex-open"><g class="ph-a"><rect x="402" y="316" width="146" height="22" rx="6" fill="#11161d" stroke="#2a3442"/>
+  <text x="410" y="331" font-size="9.5" fill="#8998ad" class="mono">›</text></g></g>
+  <g fill="none" stroke="#cad6e6" stroke-width="1.6">
+    <path d="M432 357 L426 363 L432 369 Z"/>
+    <circle cx="475" cy="363" r="5.5"/>
+    <rect x="514" y="358" width="10" height="10" rx="1.5"/>
+  </g>
+  </g>
+
+  <g transform="translate(-129.4 -23.4) scale(1.15)">
+  <!-- Desktop monitor: the full YOmux layout, with Codex/tmux as a narrower column -->
+  <rect x="396" y="34" width="316" height="222" rx="10" fill="#3a404a"/>
+  <rect x="402" y="40" width="304" height="210" rx="4" fill="#0d1117"/>
+  
+  <g transform="translate(402 40) scale(0.5)">
+    <path class="yc-tab-active" d="M6 30V13a7 7 0 0 1 7 -7h40a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="16" y="22">Finder</text><path class="yc-tab" d="M63 30V13a7 7 0 0 1 7 -7h38a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="73" y="22">Differ</text><path class="yc-tab" d="M118 30V13a7 7 0 0 1 7 -7h42a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="128" y="22">Tabber</text>
+    <rect x="4" y="30" width="172" height="384" rx="8" fill="#1b222d" stroke="#354150"/>
+    <rect class="ph-b" x="10" y="117" width="160" height="20" rx="4" fill="#2b3a22"/>
+    <g font-size="13"><text x="18" y="52" fill="#cad6e6">cafe</text><text x="30" y="72" fill="#cad6e6">orders</text><text x="42" y="92" fill="#aab7ca">order.go</text><text x="42" y="112" fill="#aab7ca">order_test.go</text><text x="30" y="132" fill="#a8e312">menu.md</text><text x="30" y="152" fill="#aab7ca">go.mod</text></g>
+    <path class="yc-sep" d="M182 8V414"/>
+    <g class="closed-all"><rect x="188" y="30" width="414" height="172" rx="8" fill="#181e27" stroke="#354150"/><text x="395" y="122" font-size="14" fill="#8998ad" text-anchor="middle">No open tabs</text></g>
+    <g class="codex-open">
+    <path class="yc-tab-active" d="M188 30V13a7 7 0 0 1 7 -7h122a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="209" y="22">Codex/tmux</text><g class="cx-idle"><circle cx="200" cy="18" r="4" fill="#52d273" stroke="#000" stroke-width="1" aria-label="Done"/></g><g class="cx-run"><g class="st-spin" aria-label="Working"><circle cx="200" cy="18" r="3.5" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M197.53 20.47A3.5 3.5 0 0 1 202.47 15.53" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g><path class="yc-ctl" stroke="#40551d" d="M292 18h7m9 -3.5 7 7m0 -7 -7 7"/>
+    <rect x="188" y="30" width="414" height="172" rx="8" fill="#181e27" stroke="#354150"/>
+    <text x="200" y="48" font-size="12.5" font-weight="700" fill="#bdcefa">Codex</text><path d="M188 58h414" stroke="#354150"/>
+    <g class="mono" font-size="13">
+      <text x="202" y="86" fill="#8998ad">~/cafe</text>
+      <text x="202" y="108" fill="#edf1f7" font-weight="700">›</text>
+      <text x="216" y="108" fill="#edf1f7" class="typed">add drink menu</text>
+      <g class="tool">
+        <text x="202" y="134" fill="#a8e312">•</text>
+        <text x="216" y="134" fill="#cad6e6">Edited menu.md</text>
+        <text x="216" y="154" fill="#bde991">+ | Latte | $5 |</text>
+        <text x="216" y="172" fill="#bde991">+ | Matcha | $6 |</text>
+        <text x="216" y="190" fill="#bde991">+ | Cappuccino | $5 |</text>
+      </g>
+      <g class="done"><text x="430" y="134" fill="#a8e312">•</text><text x="444" y="134" fill="#edf1f7">Added 3 drinks</text></g>
+      <g class="caret-d"><rect class="blink" x="216" y="96" width="2" height="15" fill="#a8e312"/></g>
+    </g>
+    <g class="working mono" font-size="13"><text class="cx-dot-a" x="202" y="134" fill="#edf1f7">•</text><text class="cx-dot-b" x="202" y="134" fill="#edf1f7">◦</text><g class="cx-s0"><text x="216" y="134" fill="#8998ad">Working (0s • <tspan fill="#edf1f7">esc</tspan>)</text></g><g class="cx-s1"><text x="216" y="134" fill="#8998ad">Working (1s • <tspan fill="#edf1f7">esc</tspan>)</text></g></g>
+    <g class="ph-a"><rect class="yc-active-pane" x="185" y="3" width="420" height="202" rx="10"/></g>
+    </g>
+    <g class="menu-open"><path class="yc-tab" d="M188 238V221a7 7 0 0 1 7 -7h94a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="198" y="230">YO!Stats</text><path class="yc-ctl" stroke="#9fb48a" d="M264 226h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab-active" d="M300 238V221a7 7 0 0 1 7 -7h86a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="310" y="230">menu.md</text><path class="yc-ctl" stroke="#40551d" d="M368 226h7m9 -3.5 7 7m0 -7 -7 7"/></g>
+    <g class="menu-closed"><path class="yc-tab-active" d="M188 238V221a7 7 0 0 1 7 -7h94a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="198" y="230">YO!Stats</text><path class="yc-ctl" stroke="#40551d" d="M264 226h7m9 -3.5 7 7m0 -7 -7 7"/></g>
+    <rect x="188" y="238" width="414" height="176" rx="8" fill="#181e27" stroke="#354150"/>
+    <g font-size="13"><text x="202" y="276" fill="#cad6e6" font-weight="700">Codex</text><text x="266" y="276" fill="#8998ad">cafe</text><rect x="340" y="266" width="180" height="12" rx="6" fill="#2a3442"/><rect x="340" y="266" width="129.6" height="12" rx="6" fill="#a8e312"/><text x="592" y="276" fill="#cad6e6" text-anchor="end">42k</text><text x="202" y="308" fill="#cad6e6" font-weight="700">Claude</text><text x="266" y="308" fill="#8998ad">menu</text><rect x="340" y="298" width="180" height="12" rx="6" fill="#2a3442"/><rect x="340" y="298" width="68.4" height="12" rx="6" fill="#bdcefa"/><text x="592" y="308" fill="#cad6e6" text-anchor="end">18k</text><text x="202" y="340" fill="#cad6e6" font-weight="700">CPU</text><text x="266" y="340" fill="#8998ad">8 cores</text><rect x="340" y="330" width="180" height="12" rx="6" fill="#2a3442"/><rect x="340" y="330" width="61.2" height="12" rx="6" fill="#f2ce7e"/><text x="592" y="340" fill="#cad6e6" text-anchor="end">34%</text><text x="202" y="372" fill="#cad6e6" font-weight="700">Memory</text><text x="266" y="372" fill="#8998ad">32 GB</text><rect x="340" y="362" width="180" height="12" rx="6" fill="#2a3442"/><rect x="340" y="362" width="99" height="12" rx="6" fill="#f2ce7e"/><text x="592" y="372" fill="#cad6e6" text-anchor="end">55%</text></g>
+    <g class="menu-open">
+    <g class="">
+      <rect x="188" y="238" width="414" height="176" rx="8.2" fill="#181e27" stroke="#354150"/>
+      <text x="198.9" y="258.5" font-size="13.0" font-weight="700" fill="#cad6e6">menu.md</text>
+      <rect x="456.3" y="244.3" width="138.0" height="17.4" rx="4.1" fill="#1b2432" stroke="#303948" stroke-width="1.4"/><path d="M462.3 257.7l1.0-3.0 5.2-5.2 2.1 2.1-5.2 5.2z" fill="none" stroke="#dfe6ef" stroke-width="1.2" stroke-linejoin="round"/><text x="474.7" y="256.7" font-size="10.3" font-weight="700" fill="#dfe6ef">TextEdit</text><path d="M525.3 244.8v16.4" stroke="#303948" stroke-width="1.4"/><rect x="525.8" y="244.8" width="68.0" height="16.4" fill="#a8e312"/><path d="M531.3 253.0q5.5-5.5 11.0 0q-5.5 5.5-11.0 0z" fill="none" stroke="#11161d" stroke-width="1.4"/><circle cx="536.8" cy="253.0" r="1.8" fill="#11161d"/><text x="546.4" y="256.7" font-size="10.3" font-weight="700" fill="#11161d">ViewEdit</text>
+      <path d="M188 268.1h414" stroke="#354150"/>
+      <rect x="193.5" y="273.6" width="403.1" height="134.9" rx="5.5" fill="#f7f9fc"/>
+      <text x="204.4" y="294.6" font-size="19.6" font-weight="800" fill="#1d2633">Menu</text>
+      <g font-size="14.0">
+        <rect x="204.4" y="303.7" width="381.2" height="23.8" fill="#e6ebf2"/>
+        <text x="211.4" y="320.5" font-weight="700" fill="#1d2633">Drink</text>
+        <text x="542.2" y="320.5" font-weight="700" fill="#1d2633">Price</text>
+        <g class="pre-land">
+          <rect x="204.4" y="303.7" width="381.2" height="23.8" fill="none" stroke="#c3ccd8"/>
+          <path d="M535.2 303.7v23.8" stroke="#d3dae4"/>
+        </g>
+        <g class="landed"><g class="lrow0"><path d="M204.4 351.3H585.6" stroke="#d3dae4"/><text x="211.4" y="344.3" fill="#1d2633">Latte</text><text x="542.2" y="344.3" fill="#1d2633">$5</text><text class="cents cents0" x="557.9" y="344.3" fill="#1d2633">.99</text><rect class="ec ec0" style="--cw:19.5px" x="557.9" y="333.1" width="1.3" height="14.0" fill="#2a6fdb"/></g><g class="lrow1"><path d="M204.4 375.1H585.6" stroke="#d3dae4"/><text x="211.4" y="368.1" fill="#1d2633">Matcha</text><text x="542.2" y="368.1" fill="#1d2633">$6</text><text class="cents cents1" x="557.9" y="368.1" fill="#1d2633">.99</text><rect class="ec ec1" style="--cw:19.5px" x="557.9" y="356.9" width="1.3" height="14.0" fill="#2a6fdb"/></g><g class="lrow2"><path d="M204.4 398.9H585.6" stroke="#d3dae4"/><text x="211.4" y="391.9" fill="#1d2633">Cappuccino</text><text x="542.2" y="391.9" fill="#1d2633">$5</text><text class="cents cents2" x="557.9" y="391.9" fill="#1d2633">.99</text><rect class="ec ec2" style="--cw:19.5px" x="557.9" y="380.7" width="1.3" height="14.0" fill="#2a6fdb"/></g>
+          <rect class="lframe" x="204.4" y="303.7" width="381.2" height="95.2" fill="none" stroke="#c3ccd8"/>
+          <path class="lframe" d="M535.2 303.7v95.2" stroke="#d3dae4"/>
+        </g>
+      </g>
+    </g>
+    <text class="flow" style="--dx:-35.6px; --dy:190.3px" x="247" y="154" font-size="14.0" fill="#3d7a00" font-weight="700">Latte $5</text><text class="flow" style="--dx:-35.6px; --dy:196.1px" x="247" y="172" font-size="14.0" fill="#3d7a00" font-weight="700">Matcha $6</text><text class="flow" style="--dx:-35.6px; --dy:201.9px" x="247" y="190" font-size="14.0" fill="#3d7a00" font-weight="700">Cappuccino $5</text>
+    <g class="ph-b"><rect class="yc-active-pane" x="185" y="211" width="420" height="206" rx="10"/></g></g>
+  </g>
+  <path d="M538 256 h32 l6 40 h-44 z" fill="#2c3138"/>
+  <rect x="502" y="296" width="104" height="8" rx="4" fill="#3a404a"/>
+  </g>
+
+  <text x="360" y="348" font-size="12" fill="#8998ad" text-anchor="middle">See the same session on all of your browsers: type or edit in one, and the others follow.</text>
+</svg>

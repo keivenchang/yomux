@@ -30,6 +30,16 @@
   min-height: 0;
   height: 100%;
 }
+.file-editor-drop-caret {
+  position: fixed;
+  z-index: var(--z-file-editor-drop-caret);
+  width: 3px;
+  /* Alternating light and dark dashes keep the marker readable on white and black pages. */
+  background: repeating-linear-gradient(to bottom, var(--file-editor-drop-caret-light) 0 4px, var(--file-editor-drop-caret-dark) 4px 8px);
+  pointer-events: none;
+  user-select: none;
+}
+.file-editor-drop-caret[hidden] { display: none; }
 .html-viewedit-input,
 .html-viewedit-caret {
   position: fixed;
@@ -152,6 +162,10 @@ body.editor-theme-light .file-editor-image-panel {
   display: inline-block;
   max-inline-size: min(100%, 32rem);
   vertical-align: text-bottom;
+}
+/* A written width is the author's choice; only the column limits it. */
+.markdown-body img.prosemirror-image[width] {
+  max-inline-size: 100%;
 }
 .markdown-body .markdown-fit-svg > img.markdown-preview-image {
   width: 100%;
@@ -616,12 +630,14 @@ body.editor-theme-light .file-editor-image-panel {
 .markdown-link-url-dialog .file-editor-dialog {
   width: min(80vw, 1100px);
 }
-.markdown-link-url-field {
+.markdown-link-url-field,
+.dialog-field {
   display: grid;
   gap: var(--space-8);
   font-weight: 700;
 }
-.markdown-link-url-field input {
+.markdown-link-url-field input,
+.dialog-field input {
   width: 100%;
   min-height: 34px;
   box-sizing: border-box;
@@ -632,6 +648,24 @@ body.editor-theme-light .file-editor-image-panel {
   color: var(--text);
   font: var(--ui-font-size-sm)/1.35 var(--mono-font);
 }
+.dialog-fields {
+  display: grid;
+  gap: var(--space-8) var(--space-12);
+}
+.picture-size-dialog .dialog-fields { grid-template-columns: repeat(2, minmax(0, 8rem)); }
+.picture-size-units .dialog-fields { grid-template-columns: repeat(2, minmax(0, 11rem)); }
+.dialog-field-row { display: flex; gap: var(--space-6); }
+.dialog-field-row input { min-width: 0; flex: 1 1 auto; }
+.dialog-field-row select {
+  min-height: 34px;
+  box-sizing: border-box;
+  border: 1px solid var(--active-control-border);
+  border-radius: var(--radius-control);
+  background: var(--input-bg);
+  color: var(--text);
+  font: var(--ui-font-size-sm)/1.35 var(--mono-font);
+}
+.dialog-field-check { grid-column: 1 / -1; }
 .file-editor-dialog-title {
   padding: var(--space-10) var(--space-12);
   border-bottom: 1px solid var(--line);
@@ -925,8 +959,23 @@ body.editor-theme-light .file-editor-image {
   font-weight: 700;
   line-height: 1;
 }
+.file-editor-mode-surface-toggles button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: auto;
+  padding-inline: var(--space-4);
+  white-space: nowrap;
+}
+.file-editor-mode-label {
+  display: none;
+}
 .file-editor-mode-control button:last-child {
   border-inline-end: 0;
+}
+.file-editor-mode-surface-toggles button:not(:last-child) {
+  border-inline-end: 1px solid var(--line);
 }
 .file-editor-mode-control button:hover {
   color: var(--pane-ctl-pressed-fg, var(--pane-tab-active-text));
@@ -1016,7 +1065,11 @@ body.editor-cursor-static .preferences-cursor-example {
 .prosemirror-editor .mermaid-preview-host .mermaid-preview-image {
   pointer-events: none;
 }
-.prosemirror-editor .ProseMirror-selectednode { outline: 2px solid var(--active-control-border); }
+/* The editor's own node selection marks one picture; data-picture-selected marks every selected picture, which keeps the outline when ProseMirror moves its node selection to another one. */
+.prosemirror-editor .ProseMirror-selectednode,
+.prosemirror-editor img.prosemirror-image[data-picture-selected] { outline: 2px solid var(--active-control-border); }
+.prosemirror-editor img.prosemirror-image.ProseMirror-selectednode,
+.prosemirror-editor img.prosemirror-image[data-picture-selected] { outline-color: var(--file-editor-drop-caret-color); }
 .prosemirror-editor p { min-height: 1.4em; }
 .file-editor-preview-pane-panel [data-markdown-preview-editable="true"] {
   outline: 1px dashed transparent;
@@ -2258,6 +2311,7 @@ body.editor-theme-light .file-editor-diff-codemirror .cm-merge-b .cm-changedText
 .file-editor-toolbar {
   position: relative;
   container-type: inline-size;
+  container-name: file-editor-toolbar;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -2285,14 +2339,32 @@ body.editor-theme-light .file-editor-diff-codemirror .cm-merge-b .cm-changedText
 }
 .file-editor-toolbar-left {
   flex: 1 1 auto;
+  min-width: 0;
 }
 .file-editor-toolbar-center {
-  position: absolute;
-  /* Physical centering pairs left:50% with translateX; logical inset would not match this transform. */
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  position: static;
+  flex: 0 0 auto;
+  transform: none;
   justify-content: center;
+}
+.file-editor-toolbar-right { flex: 0 0 auto; }
+.file-editor-toolbar.file-editor-toolbar-wrap-controls {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.file-editor-toolbar.file-editor-toolbar-wrap-controls .file-editor-toolbar-left {
+  flex-wrap: wrap;
+}
+.file-editor-toolbar.file-editor-toolbar-wrap-controls .file-editor-toolbar-right {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.file-editor-toolbar.file-editor-toolbar-measuring-single-row {
+  flex-wrap: nowrap;
+}
+.file-editor-toolbar.file-editor-toolbar-measuring-single-row .file-editor-toolbar-left {
+  flex-wrap: nowrap;
 }
 .file-editor-diff-ref-panel {
   display: inline-flex;
@@ -2318,10 +2390,42 @@ body.editor-theme-light .file-editor-diff-codemirror .cm-merge-b .cm-changedText
 .file-editor-diff-ref-panel .diff-ref-controls.compact [data-diff-ref-to] {
   width: 9ch;
 }
-@container (min-width: 900px) {
+@container file-editor-toolbar (min-width: 900px) {
   .file-editor-diff-ref-panel {
     max-width: min(72vw, 620px);
   }
+}
+.file-editor-toolbar.file-editor-toolbar-labels-fit .file-editor-mode-label {
+  display: inline;
+}
+/* Labels are opt-in only after the complete toolbar has been measured with them visible. */
+.file-editor-toolbar:not(.file-editor-toolbar-labels-fit) .file-editor-mode-label {
+  display: none;
+}
+.file-editor-toolbar:not(.file-editor-toolbar-labels-fit) .file-editor-theme-panel.theme-with-label {
+  width: 20px;
+  min-width: 20px;
+  gap: 0;
+  justify-content: center;
+  padding: 0;
+}
+.file-editor-toolbar:not(.file-editor-toolbar-labels-fit) .file-editor-theme-panel.theme-with-label::after {
+  content: none;
+}
+.file-editor-toolbar:not(.file-editor-toolbar-labels-fit) .file-editor-reload-panel {
+  width: 20px;
+  min-width: 20px;
+  padding: 0;
+  font-size: 0;
+}
+.file-editor-toolbar:not(.file-editor-toolbar-labels-fit) .file-editor-reload-panel::before {
+  content: "↻";
+  font-size: var(--ui-font-size-xs);
+  line-height: 1;
+}
+/* Keep the path from forcing the controls outside a narrow Differ pane. */
+.file-editor-toolbar .file-editor-path {
+  min-width: 0;
 }
 .file-editor-diff-ref-panel .diff-ref-controls.compact .diff-ref-reset {
   width: 22px;
@@ -2534,6 +2638,9 @@ button.file-editor-review-panel,
   color: var(--pane-ctl-pressed-fg, var(--pane-tab-active-text));
   background: var(--pane-ctl-pressed-bg, var(--pane-tab-active-bg));
   border-color: var(--pane-ctl-pressed-border, var(--pane-tab-active-border));
+}
+.file-editor-mode-surface-toggles button.active:not(:last-child) {
+  border-inline-end-color: color-mix(in srgb, var(--pane-ctl-pressed-fg, var(--pane-tab-active-text)) 55%, var(--pane-ctl-pressed-bg, var(--pane-tab-active-bg)));
 }
 /* Subwindow selection is intentionally quieter than a pressed toolbar control: a tint retains its
    surrounding context, normal chrome text stays readable, and a two-pixel bottom underline makes the
@@ -3769,6 +3876,19 @@ body.editor-cursor-block .file-editor-codemirror-panel .cm-cursor {
   outline: 2px solid var(--editor-cursor);
   outline-offset: -2px;
 }
+.file-editor-image-dragging .split-editor-selection {
+  background: transparent !important;
+}
+.file-editor-drop-caret-visible .file-drag-image {
+  visibility: hidden;
+}
+/* The drop caret marks an editor target; the pane-wide upload overlay would dim the page under it. */
+.panel.file-editor-panel.file-drag-over::before {
+  content: none;
+}
+.file-editor-image-dragging ::selection {
+  background: transparent;
+}
 .ProseMirror:focus-within .split-editor-selection {
   background: transparent;
   outline-color: transparent;
@@ -4275,6 +4395,9 @@ body:not(.editor-cursor-static) .html-viewedit-caret {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-6);
@@ -4285,6 +4408,7 @@ body:not(.editor-cursor-static) .html-viewedit-caret {
 .markdown-formatting-toolbar[hidden] { display: none; }
 .markdown-formatting-toolbar button,
 .markdown-formatting-toolbar select {
+  flex: 0 0 auto;
   min-height: 26px;
   max-width: 100%;
 }
@@ -4293,7 +4417,7 @@ body:not(.editor-cursor-static) .html-viewedit-caret {
 .markdown-formatting-toolbar [data-markdown-list-indent] { font-size: 17px; font-weight: 600; }
 .markdown-formatting-toolbar button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
 .markdown-formatting-toolbar button[aria-pressed="mixed"] { border-color: var(--accent); border-style: dashed; }
-.markdown-formatting-toolbar select { flex: 0 1 auto; width: 155px; }
+.markdown-formatting-toolbar select { flex: 0 1 155px; width: 155px; min-width: min(112px, 100%); }
 .markdown-formatting-toolbar [data-markdown-format="bold"] { font-weight: bold; }
 .markdown-formatting-toolbar [data-markdown-format="italic"] { font-style: italic; }
 .markdown-formatting-toolbar [data-markdown-format="underline"] { text-decoration: underline; }

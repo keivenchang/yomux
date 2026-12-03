@@ -29,7 +29,7 @@ func (runtime *nativeYOAgentJobRuntime) BeginCycle(ctx context.Context, jobs []m
 		return err
 	}
 	if runtime.server == nil {
-		return errors.New("YO!agent job server is unavailable")
+		return errors.New("YO!Agent job server is unavailable")
 	}
 	queued := make([]map[string]any, 0, len(jobs))
 	for _, job := range jobs {
@@ -71,11 +71,11 @@ func (runtime *nativeYOAgentJobRuntime) BeginCycle(ctx context.Context, jobs []m
 	status := make(map[string]string, len(sessions))
 	if len(sessions) > 0 {
 		if runtime.server.agentStatusClassifier == nil {
-			err = errors.New("YO!agent job status classifier is unavailable")
+			err = errors.New("YO!Agent job status classifier is unavailable")
 		} else {
 			metadata, metadataErr := runtime.server.liveSessionMetadataForSessionsWithError(sessions)
 			if metadataErr != nil {
-				err = fmt.Errorf("refresh tmux panes for YO!agent job: %w", metadataErr)
+				err = fmt.Errorf("refresh tmux panes for YO!Agent job: %w", metadataErr)
 			} else {
 				for _, session := range sessions {
 					status[session] = nativeYOAgentSessionState(metadata[session])
@@ -91,7 +91,7 @@ func (runtime *nativeYOAgentJobRuntime) BeginCycle(ctx context.Context, jobs []m
 
 func (runtime *nativeYOAgentJobRuntime) Observe(ctx context.Context, job map[string]any) (yoagent.JobObservation, error) {
 	if runtime.server == nil {
-		return yoagent.JobObservation{}, errors.New("YO!agent job server is unavailable")
+		return yoagent.JobObservation{}, errors.New("YO!Agent job server is unavailable")
 	}
 	select {
 	case <-ctx.Done():
@@ -122,7 +122,7 @@ func (runtime *nativeYOAgentJobRuntime) Observe(ctx context.Context, job map[str
 	for _, session := range sessions {
 		state, observed := statusSnapshot[session]
 		if !observed {
-			return yoagent.JobObservation{}, fmt.Errorf("YO!agent job session %q was not included in the cycle observation", session)
+			return yoagent.JobObservation{}, fmt.Errorf("YO!Agent job session %q was not included in the cycle observation", session)
 		}
 		states[session] = state
 	}
@@ -153,7 +153,7 @@ func (runtime *nativeYOAgentJobRuntime) Observe(ctx context.Context, job map[str
 	case "interval":
 		state, ready = "idle", true
 	default:
-		return yoagent.JobObservation{}, fmt.Errorf("unsupported YO!agent predicate %q", predicateType)
+		return yoagent.JobObservation{}, fmt.Errorf("unsupported YO!Agent predicate %q", predicateType)
 	}
 	return yoagent.JobObservation{State: state, Ready: ready, Fields: map[string]any{"states": states, "observed_at": time.Now().UTC().Format(time.RFC3339Nano)}}, nil
 }
@@ -226,7 +226,7 @@ func (runtime *nativeYOAgentJobRuntime) Execute(ctx context.Context, job map[str
 	actionType := nativeYOAgentJobText(action["type"])
 	if actionType == "send_prompt" {
 		if runtime.server == nil || runtime.server.agentActions == nil {
-			return yoagent.JobExecution{}, errors.New("verified YO!agent send owner is unavailable")
+			return yoagent.JobExecution{}, errors.New("verified YO!Agent send owner is unavailable")
 		}
 		session := strings.TrimSpace(nativeYOAgentJobText(action["session"]))
 		prompt := strings.TrimSpace(nativeYOAgentJobText(action["text"]))
@@ -250,31 +250,31 @@ func (runtime *nativeYOAgentJobRuntime) Execute(ctx context.Context, job map[str
 		}}, nil
 	}
 	if actionType != "notify_user" {
-		return yoagent.JobExecution{Attempted: true, Succeeded: false, Result: map[string]any{"reason": "unsupported native YO!agent job action"}}, nil
+		return yoagent.JobExecution{Attempted: true, Succeeded: false, Result: map[string]any{"reason": "unsupported native YO!Agent job action"}}, nil
 	}
 	if runtime.server == nil || runtime.server.events == nil {
-		return yoagent.JobExecution{}, errors.New("YO!agent notification event owner is unavailable")
+		return yoagent.JobExecution{}, errors.New("YO!Agent notification event owner is unavailable")
 	}
 	jobID := nativeYOAgentJobText(job["id"])
 	message := strings.TrimSpace(nativeYOAgentJobText(action["message"]))
 	if message == "" {
-		return yoagent.JobExecution{Attempted: true, Succeeded: false}, errors.New("YO!agent notification has no message")
+		return yoagent.JobExecution{Attempted: true, Succeeded: false}, errors.New("YO!Agent notification has no message")
 	}
 	session := nativeYOAgentJobText(settingsObject(job["target"])["session"])
 	notification := map[string]any{
-		"title_key": "brand.tab.agent", "title": "YO!agent",
+		"title_key": "brand.tab.agent", "title": "YO!Agent",
 		"body_key": nativeYOAgentJobText(action["message_key"]), "body": message,
 		"body_params": settingsObject(action["message_params"]), "session": session,
 	}
 	publicJob, err := yoagent.PublicJob(job)
 	if err != nil {
-		return yoagent.JobExecution{}, fmt.Errorf("redact YO!agent job notification: %w", err)
+		return yoagent.JobExecution{}, fmt.Errorf("redact YO!Agent job notification: %w", err)
 	}
 	_, err = runtime.server.events.publish("yoagent_jobs_changed", map[string]any{
 		"reason": "yoagent_job_fired", "job": publicJob, "notification": notification,
 	})
 	if err != nil {
-		return yoagent.JobExecution{Attempted: true, Succeeded: false}, fmt.Errorf("publish YO!agent notification: %w", err)
+		return yoagent.JobExecution{Attempted: true, Succeeded: false}, fmt.Errorf("publish YO!Agent notification: %w", err)
 	}
 	return yoagent.JobExecution{Attempted: true, Succeeded: true, Result: map[string]any{"notification": notification, "message": message, "job_id": jobID}}, nil
 }
@@ -285,14 +285,14 @@ func (s *server) runNativeYOAgentJobs(ctx context.Context) {
 	}
 	engine, err := yoagent.NewJobEngine(s.yoagentState, &nativeYOAgentJobRuntime{server: s}, s.publishNativeYOAgentJobChange)
 	if err != nil {
-		slog.Error("native YO!agent job engine unavailable", "error", err)
+		slog.Error("native YO!Agent job engine unavailable", "error", err)
 		return
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		if err := engine.RunOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			slog.Error("native YO!agent job cycle failed", "error", err)
+			slog.Error("native YO!Agent job cycle failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

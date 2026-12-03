@@ -462,8 +462,7 @@
     }
 
     // A validated `ready` frame is the server saying "your view is current" on the
-    // same resolved cadence it would have used for a delta (yomux_lib/server.py
-    // delta_stream loop emits one or the other per cadence). That is delivery, so it
+    // same resolved cadence used by stats_runtime.go's delta stream loop. That is delivery, so it
     // advances the stall clock; only real silence — no delta and no heartbeat — is a
     // stall. It does not clear the failure latch: only an accepted push does that.
     function noteStreamHeartbeat() {

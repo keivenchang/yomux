@@ -134,6 +134,24 @@ test('Absent canonical inventory preserves admitted window states and queued que
   assert.ok(api.tmuxPaneTabHtml('1', info, null, false).includes('session-tab-queued-question'));
 });
 
+test('Tabber window rows show ASK only for the window whose agent waits', () => {
+  const api = loadYomux('', ['work']);
+  const windows = [
+    {kind: 'codex', agent_kind: 'codex', window_index: 0, state: 'working'},
+    {kind: 'claude', agent_kind: 'claude', window_index: 1, state: 'needs-input'},
+    {kind: 'codex', agent_kind: 'codex', window_index: 2, state: 'working'},
+  ];
+  const info = {agents: windows.map(({kind}) => ({kind})), agent_windows: windows, panes: []};
+  api.setTranscriptInfoForTest('work', info);
+  api.setAutoApproveStateForTest('work', {agent_windows: windows});
+  const row = status => api.tabberNormalRowNameHtmlForTest('work', '', '', `${status.window_index}:${status.kind}`, null,
+    {agentKey: status.kind, agentStatus: status, windowIndex: status.window_index});
+  const [codex, claude, otherCodex] = windows.map(row);
+  assert.ok(claude.includes('session-state-needs-input'), claude);
+  assert.ok(!codex.includes('session-state-needs-input'), codex);
+  assert.ok(!otherCodex.includes('session-state-needs-input'), otherCodex);
+});
+
 test('Session facts preserve independent test and connection badges beside canonical activity', () => {
   for (const agentState of ['working', 'blocked', 'needs-input']) {
     for (const disconnected of [false, true]) {
@@ -178,12 +196,16 @@ test('Info aggregates same-kind siblings and deduplicates repository records by 
   api.setAutoApproveStateForTest('1', {enabled: true, agent_windows: agents});
   const record = index => ({tabSession: '1', aiKind: 'codex', aiWindowIndex: index, tmuxWindowIndex: index, aiPaneTarget: `%${index + 1}`});
   const html = api.infoTabGroupLeadingActivityHtmlForTest({dimension: 'tab', records: [record(0), record(0), record(1)]});
-  assert.ok(html.includes('agent-window-status-dot--attention-working'), html);
+  // The group shows one mark for its most urgent child: the blocked sibling's ASK pause.
+  assert.ok(html.includes('agent-window-status-dot--pause'), html);
+  assert.equal(html.includes('agent-window-status-dot--spinner'), false, html);
+  assert.ok(html.includes('agent-window-status-dot--tone-working') && html.includes('agent-window-status-dot--tone-blocked'), html);
   assert.ok(html.indexOf('agent-window-status-dot') < html.indexOf('yolo-marker'), html);
   const summary = api.agentWindowStatusSummaryForTest([agents[0], agents[0], agents[1]], '1', {info});
   assert.equal(summary.agents.length, 2);
   const subset = api.infoTabGroupLeadingActivityHtmlForTest({dimension: 'tab', records: [record(0), record(0)]});
-  assert.equal(subset.includes('agent-window-status-dot--attention-working'), false, subset);
+  assert.equal(subset.includes('agent-window-status-dot--pause'), false, subset);
+  assert.ok(subset.includes('agent-window-status-dot--spinner'), subset);
   assert.equal(subset.includes('session-state-blocked'), false, 'selected working windows do not inherit a blocked sibling badge');
 });
 
@@ -278,24 +300,36 @@ test('Recent updates dates in place and sorts the latest activity only every ten
   }
 });
 
-test('shared status renderer uses transport shapes for one visible color and circles for mixed colors', () => {
+test('shared status renderer draws one mark per state and the most urgent mark for mixed states', () => {
   const api = loadYomux('', ['one']);
   const cases = [
-    ['working', [], 'play'], ['working', ['working', 'working'], 'play'],
-    ['cooldown', ['cooldown', 'cooldown'], 'pause'],
-    ['attention', ['attention'], 'stop'], ['blocked', ['attention', 'blocked', 'unavailable'], 'stop'],
-    ['unavailable', ['unavailable'], 'stop'],
-    ['working', ['working', 'attention'], ''], ['blocked', ['blocked', 'working'], ''],
-    ['cooldown', ['cooldown', 'blocked'], ''], ['attention', ['working', 'cooldown', 'attention'], ''],
-    ['cooldown', ['cooldown'], 'pause'],
+    ['working', [], 'spinner'], ['working', ['working', 'working'], 'spinner'],
+    ['cooldown', ['cooldown', 'cooldown'], 'done'],
+    ['attention', ['attention'], 'pause'], ['blocked', ['attention', 'blocked', 'unavailable'], 'pause'],
+    ['unavailable', ['unavailable'], 'error'],
+    ['attention', ['working', 'attention'], 'pause'], ['blocked', ['blocked', 'working'], 'pause'],
+    ['working', ['cooldown', 'working'], 'spinner'], ['attention', ['working', 'cooldown', 'attention'], 'pause'],
+    ['cooldown', ['cooldown'], 'done'],
   ];
-  for (const [state, aggregateTones, shape] of cases) {
+  const marks = ['spinner', 'done', 'pause', 'error'];
+  for (const [state, aggregateTones, mark] of cases) {
     const html = api.agentWindowStatusDotHtmlForTest({state, icon: '●', aggregateTones}, {label: 'Window status'});
-    for (const candidate of ['play', 'pause', 'stop']) assert.equal(html.includes(`agent-window-status-dot--${candidate}`), shape === candidate, html);
-    assert.equal(html.includes('agent-window-status-dot--segmented'), !shape, html);
+    for (const candidate of marks) assert.equal(new RegExp(`agent-window-status-dot--${candidate}(?=[ "])`).test(html), mark === candidate, `${candidate}: ${html}`);
+    for (const retired of ['play', 'stop', 'segmented']) assert.equal(html.includes(`agent-window-status-dot--${retired}`), false, html);
+    assert.equal(html.includes('agent-window-status-dot--unseen'), mark === 'pause', html);
+    assert.equal(html.includes('agent-window-status-count'), false, html);
     assert.match(html, /aria-label="Window status"/);
-    if (!shape && aggregateTones.includes('blocked')) assert.match(html, /agent-window-status-dot--attention-(cooldown|working)/);
+    const mixed = new Set(aggregateTones.map(tone => ['blocked', 'unavailable'].includes(tone) ? 'attention' : tone)).size > 1;
+    assert.equal(html.includes('agent-window-status-dot--tone-'), mixed, html);
   }
+  // Two agents sharing the shown mark render one mark followed by a count, never two icons.
+  const counted = api.agentWindowStatusDotHtmlForTest({state: 'attention', icon: '●', aggregateTones: ['attention'], aggregateCount: 2}, {});
+  assert.equal((counted.match(/agent-window-status-dot--pause/g) || []).length, 1, counted);
+  assert.match(counted, /<span class="agent-window-status-count">2<\/span>/);
+  // A seen ASK keeps a steady yellow pause instead of disappearing.
+  const seen = api.agentWindowStatusDotHtmlForTest({state: 'attention', icon: '●', acknowledged: true}, {});
+  assert.ok(seen.includes('agent-window-status-dot--pause') && seen.includes('agent-window-status-dot--seen') && !seen.includes('agent-window-status-dot--unseen'), seen);
+  assert.equal(api.agentWindowStatusDotHtmlForTest({state: 'cooldown', icon: '●', acknowledged: true}, {}), '', 'an acknowledged done dot still disappears');
 });
 
 test('terminal input clocks survive in-flight snapshots and exclude passive or rejected input', () => {
@@ -1837,8 +1871,8 @@ test('Dockview native click restores input without repeating consumed activation
 
 async function runTabberSuite() {
   test('Tabber file and Repo Diff rows show their complete paths in descriptions', () => {
-    const editorPath = '/home/keivenc/work/project/src/editor.ts';
-    const repoPath = '/home/keivenc/work/project';
+    const editorPath = '/home/tester/work/project/src/editor.ts';
+    const repoPath = '/home/tester/work/project';
     const api = loadYomux(`?layout=left&tabs=left:${encodeURIComponent(`file:${editorPath}`)}`, ['one']);
     const editorItem = api.fileEditorItemFor(editorPath);
     const editorRow = api.buildTabberNormalRowsForTest().find(entry => entry.tabber?.item === editorItem);
@@ -2270,7 +2304,7 @@ async function runTabberSuite() {
     api.applyLayoutSlotsForTest({});
     const rows = api.buildTabberNormalRowsForTest();
     assert.ok(rows.some(row => row.tabber.item === '__finder__'), 'Finder remains reachable in Normal Tabber');
-    assert.ok(['__differ__', '__chat__', '__yoagent__'].every(item => !api.buildTabberNormalRowsForTest().some(entry => entry.tabber?.item === item)), 'Differ, YO!chat, and YO!agent are omitted from Normal Tabber selections');
+    assert.ok(['__differ__', '__chat__', '__yoagent__'].every(item => !api.buildTabberNormalRowsForTest().some(entry => entry.tabber?.item === item)), 'Differ, YO!chat, and YO!Agent are omitted from Normal Tabber selections');
     await api.toggleTabberNormalPaneForTest('__finder__');
     assert.ok(api.itemInLayout('__finder__'));
     await api.toggleTabberNormalPaneForTest('__finder__');
@@ -2295,7 +2329,7 @@ async function runTabberSuite() {
     const leaves = node => node.type === 'leaf' ? [node.data] : node.data.flatMap(leaves);
     const advancedViews = leaves(api.dockviewJsonFromLayoutSlots(api.layoutSlotsForTest()).grid.root)
       .flatMap(group => group.views || []);
-    assert.ok(advancedItems.every(item => advancedViews.includes(item)), 'Advanced exposes Differ, YO!chat, and YO!agent as pane tabs');
+    assert.ok(advancedItems.every(item => advancedViews.includes(item)), 'Advanced exposes Differ, YO!chat, and YO!Agent as pane tabs');
     assert.equal(api.dynamicVirtualLayoutItemsForTest().includes(diff), true, 'switching modes preserves the hidden dynamic view identity');
   });
 
@@ -2315,7 +2349,7 @@ async function runTabberSuite() {
         const rowItems = api.buildTabberNormalRowsForTest().map(row => row.tabber?.item);
         assert.equal(rowItems.includes('__info__'), enabled, `YO!info Tabber visibility follows Experimental=${enabled} in ${mode}`);
         assert.equal(rowItems.includes('__chat__'), enabled && mode === 'advanced', `YO!chat respects Experimental and ${mode} mode`);
-        assert.equal(rowItems.includes('__yoagent__'), enabled && mode === 'advanced', `YO!agent respects Experimental and ${mode} mode`);
+        assert.equal(rowItems.includes('__yoagent__'), enabled && mode === 'advanced', `YO!Agent respects Experimental and ${mode} mode`);
       }
     }
   });
@@ -3913,8 +3947,8 @@ async function runTabberSuite() {
     assert.deepStrictEqual(canonical(api.fileExplorerSelectionForTest().paths), ['/repo/app.py'], 'diff-ref input key leaves Differ tree selection untouched');
   });
 
-  // Cmd-P is a file chooser, so an already-open file stays a file row rather than being replaced by
-  // a Tab/action row. The path still appears exactly once even when both Recent and search provide it.
+  // Cmd-P blends menu commands with files, while an already-open file stays one file row instead of
+  // being replaced by a Tab/file-action row. The path still appears once even when Recent and search provide it.
   test('file tab layout state round-trips through the URL', () => {
     const path = '/repo/app/notes.py';
     const enc = encodeURIComponent('file:' + path);   // file%3A%2Frepo%2Fapp%2Fnotes.py
@@ -3930,7 +3964,7 @@ async function runTabberSuite() {
     const items = api.commandPaletteItems();
     const fileGroupRows = items.filter(it => it.category === 'file' && (it.searchFields?.[1] || it.detail) === path);
     assert.equal(fileGroupRows.length, 1, 'Cmd-P keeps the open file as one file row instead of duplicating it');
-    assert.equal(items.every(it => it.category === 'file'), true, 'Cmd-P does not inject tab/action rows into a file search');
+    assert.equal(items.some(it => it.category === 'pane' || it.category === 'setting' || it.group === 'File actions'), false, 'Cmd-P does not inject pane, setting, or per-file action rows into a file search');
   });
 
   test('chrome labels, File triplet command, and theme refresh use shared owners', () => {
@@ -3940,9 +3974,9 @@ async function runTabberSuite() {
     const menuSource = fs.readFileSync('static_src/js/yomux/30_app_menus.js', 'utf8');
     const css = fs.readFileSync('static/yomux.css', 'utf8');
     // #8: Branch Info -> YO!info. The tab/menu/palette labels are now localized (functions, not consts) so
-    // a runtime language switch repaints them; en still resolves to "YO!info" / "YO!agent".
+    // a runtime language switch repaints them; en still resolves to "YO!info" / "YO!Agent".
     assert.ok(/function infoTabLabel\(\)\s*\{\s*return t\('brand\.tab\.info'\)/.test(source), '#8: the YO!info tab label is localized via brand.tab.info');
-    assert.ok(/function yoagentTabLabel\(\)\s*\{\s*return t\('brand\.tab\.agent'\)/.test(source), 'the YO!agent tab label is localized via brand.tab.agent');
+    assert.ok(/function yoagentTabLabel\(\)\s*\{\s*return t\('brand\.tab\.agent'\)/.test(source), 'the YO!Agent tab label is localized via brand.tab.agent');
     // Desktop File owns one compact command which restores the triplet; narrow screens retain
     // three choices because only one surface is visible at a time.
     assert.ok(/function fileSurfaceMenuItems\(\)[\s\S]*openFileSurfaceFromMenu\(item\)/.test(menuSource), 'narrow File commands use the shared placement entry point');
@@ -4632,7 +4666,7 @@ async function runTabberSuite() {
     assert.ok(/return \[\.\.\.dedupedFileItems, \.\.\.commandPaletteCommandItems\(\)\]/.test(source), 'S2: merged palette returns deduped files then commands');
     assert.ok(/return \[\.\.\.tabItems, \.\.\.menuItems, \.\.\.settingItems\];/.test(source), 'the mixed palette does not inject repeated active-file terminal actions');
     assert.ok(candidateStart > 0 && candidateEnd > candidateStart, 'DOIT.55: unified command palette candidate provider exists');
-    assert.ok(candidateBody.includes("if (mode === 'files') return fileQuickOpenItems()"), 'Cmd-P uses the shared file-only Quick Open provider for both empty and typed queries');
+    assert.ok(candidateBody.includes("if (mode === 'files') return fileQuickOpenCommandItems()"), 'typed Cmd-P queries blend shared menu commands with Quick Open files after the empty-query path');
     assert.ok(candidateBody.includes('return commandPaletteMergedItems()'), 'Shift-Cmd-P typed queries keep the shared mixed candidate universe');
     assert.ok(rankStart > 0 && rankEnd > rankStart, 'DOIT.55: shared command palette ranker exists');
     assert.ok(rankBody.includes('commandPaletteItemScore(item, query, options)'), 'DOIT.55: both surfaces rank through the shared scorer');
@@ -4651,9 +4685,9 @@ async function runTabberSuite() {
     }));
     const mixedRows = api.commandPaletteRankItems([
       ...manyAgentFiles,
-      {group: 'Tabs', category: 'pane', label: 'YO!agent', detail: 'Activity assistant', searchFields: ['YO!agent', 'yo agent activity assistant']},
-      {group: 'Menu', category: 'command', label: 'File / YO!agent', detail: 'Open YO!agent', searchFields: ['File / YO!agent', 'open agent assistant']},
-      {group: 'Settings', category: 'setting', label: 'YO!agent / Backend', detail: 'Choose agent backend', searchFields: ['YO!agent Backend', 'agent backend']},
+      {group: 'Tabs', category: 'pane', label: 'YO!Agent', detail: 'Activity assistant', searchFields: ['YO!Agent', 'yo agent activity assistant']},
+      {group: 'Menu', category: 'command', label: 'File / YO!Agent', detail: 'Open YO!Agent', searchFields: ['File / YO!Agent', 'open agent assistant']},
+      {group: 'Settings', category: 'setting', label: 'YO!Agent / Backend', detail: 'Choose agent backend', searchFields: ['YO!Agent Backend', 'agent backend']},
     ], 'agent', {surface: 'command'}).slice(0, 8);
     const mixedDomains = new Set(mixedRows.map(item => item.category || 'command'));
     assert.ok(mixedDomains.has('file'), 'typed Shift-Cmd-P keeps relevant files available');
@@ -4680,9 +4714,10 @@ async function runTabberSuite() {
     api.setCommandPaletteQueryForTest('');
     const loadingItem = api.fileQuickOpenItems().find(item => item.loading === true);
     assert.ok(loadingItem, 'Cmd-P exposes a loading row while file search is in flight');
+    assert.equal(api.commandPaletteItems().some(item => item.category === 'command'), false, 'empty Cmd-P does not show menu commands while file search is in flight');
     assert.ok(/Searching files[\s\S]*moving-ellipsis command-palette-loading-dots/.test(api.commandPaletteStatusHtmlForTest()), 'Cmd-P loading status shows moving dots');
     assert.ok(/Searching files[\s\S]*moving-ellipsis command-palette-loading-dots/.test(api.commandPaletteItemLabelHtmlForTest(loadingItem, '')), 'Cmd-P loading row shows moving dots');
-    assert.ok(/renderCommandPaletteResults[\s\S]*commandPaletteRankItems\(commandPaletteItems\(\), query\)/.test(source), 'DOIT.55: rendering uses the shared provider/ranker path');
+    assert.ok(/renderCommandPaletteResults[\s\S]*commandPaletteRankItems\(commandPaletteItems\(\), rankingQuery\)/.test(source), 'DOIT.55: rendering uses the shared provider/ranker path while preserving completed-word input boundaries');
     assert.equal(source.includes('function commandPaletteItemPriorityRank'), false, 'DOIT.55: old per-surface priority rank fork stays removed');
     assert.ok(fs.readFileSync('static_src/js/yomux/10_core_utils.js', 'utf8').includes('const searchRankWeights = Object.freeze(__YOMUX_SEARCH_RANK_WEIGHTS__)'), 'ranking weights come from the shared server/browser owner');
     const weights = JSON.parse(fs.readFileSync('internal/finder/search_rank_weights.json', 'utf8'));
@@ -5233,7 +5268,7 @@ async function runTabberSuite() {
     api.setClientSettingsPatchForTest({general: {enable_experimental_features: true}});
     api.setInfoPanelSubTabForTest('yoagent');
 	    api.commandPaletteCommandItems().find(item => item.targetItem === api.infoItemId).run();
-	    assert.equal(api.infoPanelSubTabForTest(), 'yoagent', 'YO!info palette rows no longer mutate the legacy YO!agent chrome marker');
+	    assert.equal(api.infoPanelSubTabForTest(), 'yoagent', 'YO!info palette rows no longer mutate the legacy YO!Agent chrome marker');
 	    api.setFileExplorerModeForTest('tabber');
 	    api.setFileExplorerTreeDateModeForTest('relative');
 	    api.setFileExplorerTreeSortModeForTest('za');
@@ -5384,9 +5419,9 @@ async function runTabberSuite() {
     const workingClaudeRow = rows.find(r => r.type === 'normal' && r.path === '/s_1/w_0');
     assert.ok(workingClaudeRow?.nameHtml.includes('tabber-normal-primary')
       && workingClaudeRow.nameHtml.includes('tabber-normal-description')
-      && workingClaudeRow.nameHtml.includes('agent-window-status-dot')
-      && workingClaudeRow.nameHtml.includes('heartbeat-pulse')
-      && workingClaudeRow.nameHtml.includes('agent-icon claude'),
+      && !workingClaudeRow.nameHtml.includes('agent-window-status-dot')
+      && workingClaudeRow.nameHtml.includes('agent-icon claude')
+      && /agent-window-status-row-end[\s\S]*agent-window-status-age[\s\S]*agent-window-status-dot--spinner/.test(workingClaudeRow.dateHtml),
     'A1/A2/TR1: both modes render the shared flat Claude row with its status and agent markers');
     const activeSessionRow = rows.find(r => r.type === 'normal' && r.path === '/s_1/w_0');
     const secondVisibleSessionRow = rows.find(r => r.type === 'normal' && r.path === '/s_2/w_0');
@@ -5399,31 +5434,30 @@ async function runTabberSuite() {
     assert.ok(activeWindowRow?.nameHtml.includes('tabber-normal-primary') && activeWindowRow.nameHtml.includes('tabber-normal-description'), 'Advanced windows use the shared two-line row');
     assert.equal(/\stitle=/.test(activeWindowRow?.nameHtml || ''), false, 'visible Tabber window chrome strips nested native title hovers');
     assert.equal(activeWindowRow?.ariaCurrent, 'true', 'N10: the active tmux sub-window row exposes aria-current');
-    const activeWindowNow = Date.now() / 1000;
-    assert.equal(activeWindowRow?.date, api.sessionFileRelativeTimeText(activeWindowNow, activeWindowNow), 'working agent Tabber rows use the shared live-status clock even without transcript history');
-    assert.equal(activeWindowRow?.dateHtml, '', 'working agent Tabber rows keep status out of the date column');
+    assert.equal(activeWindowRow?.date, '<1m', 'working agent Tabber rows show the compact age of the shared live-status clock even without transcript history');
+    assert.ok(/^<span class="agent-window-status-row-end"><span class="agent-window-status-age">[^<]*<\/span>[\s\S]*agent-window-status-dot--spinner/.test(activeWindowRow?.dateHtml || ''), 'working agent Tabber rows end with the age followed by the spinner');
     api.setAutoApproveStateForTest('1', {agent_windows: [
       {kind: 'claude', state: 'needs-input', last_active_ts: Date.now() / 1000 - 5, window_index: 0, window_name: 'claude', window_label: '0:claude'},
     ]});
     const attentionRows = api.tabberRenderedRowsForTest();
     const attentionWindowRow = attentionRows.find(r => r.type === 'normal' && r.path === '/s_1/w_0');
     assert.equal(attentionWindowRow?.date, '', 'attention Tabber window rows do not use ledger last_active_ts as transcript recency');
-    assert.equal(attentionWindowRow?.dateHtml, '', 'attention Tabber window rows keep status labels out of the date column when transcript recency is missing');
-    assert.equal(/\bneeds input\b|\bapproval\b/i.test(`${attentionWindowRow?.date || ''} ${attentionWindowRow?.dateHtml || ''}`), false, 'attention Tabber window rows no longer say needs input or approval in the date column');
-    assert.ok(/agent-window-status-dot(?=[^"]*agent-window-status-dot--transition-pulse)(?=[^"]*status-indicator--attention)/.test(attentionWindowRow?.nameHtml || ''), 'attention Tabber window ball carries the transition pulse phase instead of the status text');
+    assert.ok(/^<span class="agent-window-status-row-end"><span class="agent-window-activity[\s\S]*agent-window-status-dot--pause/.test(attentionWindowRow?.dateHtml || '') && !(attentionWindowRow?.dateHtml || '').includes('agent-window-status-age'), 'attention Tabber window rows show only the ASK pause at the row end when transcript recency is missing');
+    assert.equal(/\bneeds input\b|\bapproval\b/i.test(attentionWindowRow?.date || ''), false, 'attention Tabber window rows no longer say needs input or approval in the date column');
+    assert.ok(/agent-window-status-dot(?=[^"]*agent-window-status-dot--transition-pulse)(?=[^"]*status-indicator--attention)/.test(attentionWindowRow?.dateHtml || ''), 'attention Tabber window mark carries the transition pulse phase instead of the status text');
     const normalAttentionRow = api.buildTabberNormalRowsForTest().find(row => row.tabber?.session === '1' && Number(row.tabber?.windowIndex) === 0);
-    assert.ok(normalAttentionRow?.tabber.normalNameHtml.includes('status-indicator--attention'), 'Normal rows retain the shared unacknowledged attention marker');
+    assert.ok(api.tabberRowStatusMarkHtmlForTest(normalAttentionRow?.tabber || {}).includes('status-indicator--attention'), 'Normal rows retain the shared unacknowledged attention marker');
     assert.ok(normalAttentionRow?.tabber.normalNameHtml.includes('agent-icon claude'), 'Normal attention retains the agent symbol');
-    assert.ok(normalAttentionRow?.tabber.normalNameHtml.indexOf('agent-window-status-dot') < normalAttentionRow?.tabber.normalNameHtml.indexOf('agent-icon claude'), 'Normal Tabber rows place the attention status glyph before the agent symbol');
+    assert.equal(normalAttentionRow?.tabber.normalNameHtml.includes('agent-window-status-dot'), false, 'Normal Tabber rows move the attention mark from the leading identity to the row end');
     api.setAutoApproveStateForTest('1', {agent_windows: [
       {kind: 'claude', state: 'idle', working_stopped_ts: Date.now() / 1000 - 2, window_index: 0, window_name: 'claude', window_label: '0:claude'},
     ]});
     const cooldownNormalRow = api.buildTabberNormalRowsForTest().find(row => row.tabber?.session === '1' && Number(row.tabber?.windowIndex) === 0);
-    assert.ok(cooldownNormalRow?.tabber.normalNameHtml.includes('status-indicator--cooldown'), 'Normal rows retain the yellow cooldown marker');
-    assert.ok(cooldownNormalRow?.tabber.normalNameHtml.indexOf('agent-window-status-dot') < cooldownNormalRow?.tabber.normalNameHtml.indexOf('agent-icon claude'), 'Normal Tabber rows place the cooldown status glyph before the agent symbol');
+    assert.ok(api.tabberRowStatusMarkHtmlForTest(cooldownNormalRow?.tabber || {}).includes('agent-window-status-dot--done'), 'Normal rows retain the green done marker');
+    assert.equal(cooldownNormalRow?.tabber.normalNameHtml.includes('agent-window-status-dot'), false, 'Normal Tabber rows move the done mark from the leading identity to the row end');
     const workingNormalRow = pulseApi.buildTabberNormalRowsForTest().find(row => row.tabber?.session === '3' && Number(row.tabber?.windowIndex) === 0);
-    assert.ok(workingNormalRow?.tabber.normalNameHtml.includes('status-indicator--working') && workingNormalRow.tabber.normalNameHtml.includes('heartbeat-pulse'), 'Normal rows retain the flashing green working marker');
-    assert.ok(workingNormalRow?.tabber.normalNameHtml.indexOf('agent-window-status-dot') < workingNormalRow?.tabber.normalNameHtml.indexOf('agent-icon codex'), 'Normal Tabber rows place the working status glyph before the agent symbol');
+    assert.ok(pulseApi.tabberRowStatusMarkHtmlForTest(workingNormalRow?.tabber || {}).includes('agent-window-status-dot--spinner'), 'Normal rows retain the working spinner');
+    assert.equal(workingNormalRow?.tabber.normalNameHtml.includes('agent-window-status-dot'), false, 'Normal Tabber rows move the working mark from the leading identity to the row end');
     api.setAutoApproveStateForTest('1', {agent_windows: [
       {kind: 'claude', state: 'working', working_elapsed_seconds: 13500, window_index: 0, window_name: 'claude', window_label: '0:claude'},
     ]});
@@ -5488,7 +5522,8 @@ async function runTabberSuite() {
 	    const noDateTabberRows = api.tabberRenderedRowsForTest();
 	    assert.equal(noDateTabberRows.find(r => r.type === 'normal' && r.path === '/s_1/w_1')?.recency, '', 'Tabber None mode hides timestamp recency styling');
 	    assert.equal(noDateTabberRows.find(r => r.type === 'normal' && r.path === '/s_1/w_0')?.date, '', 'Tabber None mode hides working agent sub-window status text');
-	    assert.equal(noDateTabberRows.find(r => r.type === 'normal' && r.path === '/s_1/w_0')?.dateHtml, '', 'Tabber None mode hides working agent sub-window status HTML');
+	    const noDateWorkingHtml = noDateTabberRows.find(r => r.type === 'normal' && r.path === '/s_1/w_0')?.dateHtml || '';
+	    assert.ok(noDateWorkingHtml.includes('agent-window-status-dot--spinner') && !noDateWorkingHtml.includes('agent-window-status-age'), 'Tabber None mode hides the age but keeps the working mark at the row end');
     api.setFileTreeRecencyNowForTest(null);
     api.setFileExplorerTreeDateModeForTest('relative');
     assert.ok(activeSessionRow.nameHtml.includes('tabber-normal-primary') && activeSessionRow.nameHtml.includes('tabber-normal-description'), 'A5: the current conversation uses the shared flat row');
@@ -5504,7 +5539,7 @@ async function runTabberSuite() {
     assert.equal(/tabber-normal-window-identity[^>]*>0:claude<[\s\S]*agent-icon claude/.test(claudeWindowRow?.nameHtml || ''), false, 'agent icons precede window identities');
     assert.equal(/agent-icon[\s\S]*tabber-normal-window-identity[^>]*>1:bash</.test(shellWindowRow?.nameHtml || ''), false, 'bash Tabber rows do not gain a leading agent icon');
     assert.ok(/agent-icon claude[^"]*agent-window-agent-icon--working[\s\S]*tabber-normal-window-identity[^>]*>0:claude</.test(claudeWindowRow?.nameHtml || ''), 'working agent glyph stays before the canonical window name');
-    assert.ok(/status-indicator--dot[\s\S]*?status-indicator--working[\s\S]*?agent-window-agent-icon--working[\s\S]*?tabber-normal-window-identity[^>]*>0:claude</.test(claudeWindowRow?.nameHtml || ''), 'working Tabber rows render the green status ball before the static agent icon and canonical label');
+    assert.ok(!(claudeWindowRow?.nameHtml || '').includes('status-indicator--dot') && /agent-window-status-age[\s\S]*?status-indicator--working/.test(claudeWindowRow?.dateHtml || ''), 'working Tabber rows render the static agent icon before the label and the working mark after the age');
     api.setFileExplorerTreeSortModeForTest('newest');
     api.setTabberActivityForTest({activity: {'1:1': {last_user_input_ts: 99999}, '1:0': {last_user_input_ts: 1}}});
     const sessionCollapsedRows = api.tabberRenderedRowsForTest({preserveCollapsed: true});
@@ -5829,7 +5864,7 @@ test('Normal Tabber keeps utility tabs alphabetically at the bottom after recent
   const utilityRows = rows.filter(row => row.type === 'tab');
   assert.ok(utilityRows.length > 0, 'the default roster includes utility tabs');
   const normalTreeItems = api.buildTabberNormalRowsForTest().map(entry => entry.tabber?.item);
-  assert.ok(['__differ__', '__chat__', '__yoagent__'].every(item => !normalTreeItems.includes(item)), `Normal omits Differ, YO!chat, and YO!agent from selectable Tabber rows: ${JSON.stringify({mode: api.tabberModeForTest(), items: normalTreeItems})}`);
+  assert.ok(['__differ__', '__chat__', '__yoagent__'].every(item => !normalTreeItems.includes(item)), `Normal omits Differ, YO!chat, and YO!Agent from selectable Tabber rows: ${JSON.stringify({mode: api.tabberModeForTest(), items: normalTreeItems})}`);
   assert.deepEqual(rows.slice(-utilityRows.length).map(row => row.type), utilityRows.map(() => 'tab'), 'all utility tabs occupy the bottom block');
   const utilityLabels = utilityRows.map(row => row.title.split('\n')[0]);
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
@@ -5845,7 +5880,7 @@ test('Normal Tabber keeps utility tabs alphabetically at the bottom after recent
   api.setTabberModeForTest('advanced');
   api.setClientSettingsPatchForTest({general: {enable_experimental_features: true}});
   const advancedItems = api.buildTabberNormalRowsForTest().map(entry => entry.tabber?.item);
-  assert.ok(['__chat__', '__yoagent__'].every(item => advancedItems.includes(item)), 'Advanced keeps YO!chat and YO!agent available in Tabber');
+  assert.ok(['__chat__', '__yoagent__'].every(item => advancedItems.includes(item)), 'Advanced keeps YO!chat and YO!Agent available in Tabber');
 });
 
 test('Normal Tabber shows dates for both AI and shell windows and orders by their activity times', () => {

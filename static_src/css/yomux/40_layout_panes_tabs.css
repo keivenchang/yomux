@@ -625,7 +625,7 @@ body.layout-resizing {
 }
 /* Pane scrollbars must always inherit a shared pane scrollbar contract from this block. Add new pane scroll
    containers to this shared list instead of forking full scrollbar rules.
-   YO!agent's normal vertical owner is .yoagent-chat-history; its outer .yoagent-list only keeps horizontal
+   YO!Agent's normal vertical owner is .yoagent-chat-history; its outer .yoagent-list only keeps horizontal
    overflow so thinking/activity refreshes do not show nested vertical rails. */
 :where(
   .preferences-scroll,

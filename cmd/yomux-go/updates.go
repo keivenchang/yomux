@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/keivenchang/yomux/internal/atomicfile"
 	"github.com/keivenchang/yomux/internal/productversion"
 	"github.com/keivenchang/yomux/internal/staticassets"
 	"gopkg.in/yaml.v3"
@@ -162,6 +164,13 @@ func (c *updateChecker) check(ctx context.Context) updateSnapshot {
 	if preference == "none" {
 		return result
 	}
+	if release, err := releaseInstallFor(c.root); err != nil || release != nil {
+		if err != nil {
+			result.Error = err.Error()
+			return result
+		}
+		return c.checkRelease(ctx, release, result, preference)
+	}
 	sourceRoot, _, sourceErr := nativeUpdateSource(c.root)
 	if sourceErr != nil {
 		result.Error = sourceErr.Error()
@@ -296,15 +305,16 @@ func (s *server) updateStatus(w http.ResponseWriter, r *http.Request) {
 type selfUpdateJob struct {
 	prepared *preparedSelfUpdate
 
-	ID          string    `json:"id"`
-	State       string    `json:"state"`
-	Progress    string    `json:"progress"`
-	Target      string    `json:"target_version"`
-	TargetSHA   string    `json:"target_sha"`
-	StartedAt   time.Time `json:"started_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	LauncherLog string    `json:"launcher_log,omitempty"`
-	Error       string    `json:"error,omitempty"`
+	ID            string    `json:"id"`
+	State         string    `json:"state"`
+	Progress      string    `json:"progress"`
+	Target        string    `json:"target_version"`
+	TargetSHA     string    `json:"target_sha"`
+	PreparedStage string    `json:"prepared_stage,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	LauncherLog   string    `json:"launcher_log,omitempty"`
+	Error         string    `json:"error,omitempty"`
 }
 
 type selfUpdateSupervisorSpec struct {
@@ -346,6 +356,9 @@ func saveSelfUpdateJob(path string, job selfUpdateJob) error {
 }
 
 func saveSelfUpdateJobUnlocked(path string, job selfUpdateJob) error {
+	if job.prepared != nil {
+		job.PreparedStage = job.prepared.stage
+	}
 	job.UpdatedAt = time.Now().UTC()
 	data, err := json.Marshal(job)
 	if err != nil {
@@ -404,6 +417,10 @@ func (s *server) recoverSelfUpdateJob() {
 		return
 	}
 	if job.State != "restarting" {
+		return
+	}
+	if release, releaseErr := releaseInstallFor(s.root); releaseErr == nil && release != nil {
+		s.recoverReleaseUpdateJob(job)
 		return
 	}
 	sourceRoot, _, err := nativeUpdateSource(s.root)
@@ -507,14 +524,26 @@ type preparedSelfUpdate struct {
 	runtimeRoot, root, head, stage, binary, target string
 	installation                                   *nativeInstallSource
 	hashes                                         map[string][32]byte
+	// release is set for copies installed from a release bundle instead of a checkout.
+	release *releaseInstall
 }
 
 func (s *server) prepareSelfUpdate(ctx context.Context, job selfUpdateJob) (result *preparedSelfUpdate, resultErr error) {
+	return s.prepareSelfUpdateWithStageReferences(ctx, job, updateStageProcessReferences)
+}
+
+func (s *server) prepareSelfUpdateWithStageReferences(ctx context.Context, job selfUpdateJob, census func() ([]string, error)) (result *preparedSelfUpdate, resultErr error) {
 	s.updateJobMu.Lock()
 	defer s.updateJobMu.Unlock()
 	active := s.loadUpdateJob()
 	if active.ID != job.ID && (active.State == "preparing" || active.State == "activating" || active.State == "restarting") {
 		return nil, errors.New("an update is already being installed")
+	}
+	if release, err := releaseInstallFor(s.root); err != nil || release != nil {
+		if err != nil {
+			return nil, err
+		}
+		return prepareReleaseUpdate(ctx, s.root, release, job)
 	}
 	command := func(dir string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
@@ -583,10 +612,22 @@ func (s *server) prepareSelfUpdate(ctx context.Context, job selfUpdateJob) (resu
 	if err != nil {
 		return nil, err
 	}
-	stage := filepath.Join(configRoot, "self-update", job.TargetSHA, job.ID)
+	stageLease, err := atomicfile.AcquireLock(ctx, filepath.Join(configRoot, ".update-prepare.lock"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		resultErr = errors.Join(resultErr, stageLease.Close())
+	}()
+	uniqueStage := filepath.Join(configRoot, "self-update", job.TargetSHA, job.ID)
+	stage := uniqueStage
 	reusable := strings.HasPrefix(job.ID, "preflight-")
 	if reusable {
 		stage = filepath.Join(configRoot, "self-update", "preflight")
+	}
+	stage, retentionErr := retainUpdateStages(configRoot, stage, uniqueStage, s.updateJobPath, census)
+	if retentionErr != nil {
+		slog.Warn("Self-update stage cleanup deferred", "error", retentionErr)
 	}
 	if err := prepareUpdateStage(configRoot, stage); err != nil {
 		return nil, err
@@ -723,6 +764,9 @@ func updatePreparationFailure(stage, phase string, cause error) error {
 	if cause == nil {
 		cause = errors.New("unexpected verification response")
 	}
+	if err := writeAtomicFile(filepath.Join(stage, ".update-failure"), []byte(phase+"\n")); err != nil {
+		cause = errors.Join(cause, fmt.Errorf("retain update failure marker: %w", err))
+	}
 	logPath := filepath.Join(stage, "build.log")
 	failure := func(err error) error {
 		return fmt.Errorf("%s failed: %w (full log: %s)", phase, errors.Join(cause, err), logPath)
@@ -790,6 +834,9 @@ func preparedUpdateHashes(stage, binary string) (map[string][32]byte, error) {
 }
 
 func validatePreparedUpdate(ctx context.Context, prepared *preparedSelfUpdate) error {
+	if prepared.release != nil {
+		return validatePreparedHashes(prepared)
+	}
 	currentHead, err := exec.CommandContext(ctx, "git", "-C", prepared.root, "rev-parse", "HEAD").CombinedOutput()
 	if err != nil || strings.TrimSpace(string(currentHead)) != prepared.head {
 		return errors.New("checkout changed during update preparation")
@@ -803,6 +850,10 @@ func validatePreparedUpdate(ctx context.Context, prepared *preparedSelfUpdate) e
 		(prepared.installation != nil && *prepared.installation != *currentInstallation) {
 		return errors.New("installation provenance changed during update preparation")
 	}
+	return validatePreparedHashes(prepared)
+}
+
+func validatePreparedHashes(prepared *preparedSelfUpdate) error {
 	hashes, err := preparedUpdateHashes(prepared.stage, prepared.binary)
 	if err != nil || len(hashes) != len(prepared.hashes) {
 		return errors.Join(errors.New("prepared update artifacts changed; check for updates again"), err)
@@ -864,42 +915,57 @@ func (s *server) runSelfUpdate(job selfUpdateJob) {
 		fail(err)
 		return
 	}
-	if _, err := command(root, "merge", "--ff-only", job.TargetSHA); err != nil {
-		fail(err)
-		return
-	}
-	moved = true
-	if installation != nil {
-		installer := exec.Command("bash", filepath.Join(stage, "tools", "install.sh"), "--prefix", installation.Prefix, "--source-root", root)
-		installer.Dir = stage
-		installer.Env = environmentWithValue(os.Environ(), "YOMUX_GO_BINARY", preparedBinary)
-		installer.Env = environmentWithValue(installer.Env, "YOMUX_INSTALL_PREPARED", "1")
-		if output, err := installer.CombinedOutput(); err != nil {
-			fail(fmt.Errorf("activated commit but native installation failed: %w: %s", err, strings.TrimSpace(string(output))))
+	if prepared.release != nil {
+		final, err := activateReleaseUpdate(prepared, job.Target)
+		if err != nil {
+			fail(fmt.Errorf("could not activate release %s: %w", job.Target, err))
 			return
 		}
-		preparedBinary = filepath.Join(runtimeRoot, "yomux-go")
+		moved = true
+		runtimeRoot, preparedBinary = final, filepath.Join(final, "yomux-go")
+		// Activation removed the .incoming stage; launcher files and the
+		// recorded stage now live in the activated version directory.
+		stage = final
+		prepared.runtimeRoot, prepared.binary, prepared.stage = runtimeRoot, preparedBinary, final
+		job.prepared = prepared
 	} else {
-		outputs := make(map[string][]byte, len(prepared.hashes)-1)
-		for path, expected := range prepared.hashes {
-			if path == prepared.binary {
-				continue // The executable is activated through the managed launcher below.
-			}
-			relative, err := filepath.Rel(filepath.Join(stage, "static"), path)
-			if err != nil || !filepath.IsLocal(relative) {
-				fail(errors.New("prepared browser asset escapes its runtime tree"))
-				return
-			}
-			data, err := os.ReadFile(path)
-			if err != nil || sha256.Sum256(data) != expected {
-				fail(errors.Join(errors.New("prepared browser asset changed during activation"), err))
-				return
-			}
-			outputs[relative] = data
-		}
-		if _, err := staticassets.Publish(filepath.Join(root, "static"), outputs, false); err != nil {
-			fail(fmt.Errorf("activated commit but browser asset install failed: %w", err))
+		if _, err := command(root, "merge", "--ff-only", job.TargetSHA); err != nil {
+			fail(err)
 			return
+		}
+		moved = true
+		if installation != nil {
+			installer := exec.Command("bash", filepath.Join(stage, "tools", "install.sh"), "--prefix", installation.Prefix, "--source-root", root)
+			installer.Dir = stage
+			installer.Env = environmentWithValue(os.Environ(), "YOMUX_GO_BINARY", preparedBinary)
+			installer.Env = environmentWithValue(installer.Env, "YOMUX_INSTALL_PREPARED", "1")
+			if output, err := installer.CombinedOutput(); err != nil {
+				fail(fmt.Errorf("activated commit but native installation failed: %w: %s", err, strings.TrimSpace(string(output))))
+				return
+			}
+			preparedBinary = filepath.Join(runtimeRoot, "yomux-go")
+		} else {
+			outputs := make(map[string][]byte, len(prepared.hashes)-1)
+			for path, expected := range prepared.hashes {
+				if path == prepared.binary {
+					continue // The executable is activated through the managed launcher below.
+				}
+				relative, err := filepath.Rel(filepath.Join(stage, "static"), path)
+				if err != nil || !filepath.IsLocal(relative) {
+					fail(errors.New("prepared browser asset escapes its runtime tree"))
+					return
+				}
+				data, err := os.ReadFile(path)
+				if err != nil || sha256.Sum256(data) != expected {
+					fail(errors.Join(errors.New("prepared browser asset changed during activation"), err))
+					return
+				}
+				outputs[relative] = data
+			}
+			if _, err := staticassets.Publish(filepath.Join(root, "static"), outputs, false); err != nil {
+				fail(fmt.Errorf("activated commit but browser asset install failed: %w", err))
+				return
+			}
 		}
 	}
 	set("restarting", "Starting the selected instance through boot.sh", nil)

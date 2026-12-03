@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from tests.browser_helpers.browser_layout import page_html
-from yomux_lib.stats_current import resolution as stats_resolution
+from tools.stats_current import resolution as stats_resolution
 
 CURRENT_STATS_SOURCE = "\n".join(Path(f"static_src/js/yomux/{name}").read_text(encoding="utf-8") for name in ("09_transport_lifecycle.js", "84_stats_current.js"))
 CORE_SOURCE = Path("static_src/js/yomux/10_core_utils.js").read_text(encoding="utf-8")

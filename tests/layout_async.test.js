@@ -738,6 +738,32 @@ test('explicit editor reveal shares tab synchronization while passive reveal ret
   }
 });
 
+test('fixed Finder editor reveal survives before the first tree rows render', () => {
+  const source = fs.readFileSync('static_src/js/yomux/40_file_explorer_files.js', 'utf8');
+  const frames = [];
+  const expansions = [];
+  const context = {
+    bootstrap: {guestWorkspace: false}, activeFile: '/repo/src/file.md', fileExplorerRootMode: 'fixed',
+    fileExplorerSyncState: {generation: 0},
+    normalizeDirectoryPath: value => value,
+    updateFileExplorerCurrentFileHighlight() {},
+    currentFileExplorerRoot: () => '/repo', fileExplorerIsOpen: () => true,
+    pathIsInsideDirectory: (path, root) => path === root || path.startsWith(`${root}/`),
+    fileExplorerTreeContainers: () => [],
+    requestAnimationFrame: callback => frames.push(callback),
+    expandFileExplorerTreesToPath: (...args) => {expansions.push(args); return Promise.resolve(true);},
+  };
+  vm.createContext(context);
+  const start = source.indexOf('function scheduleFileExplorerActiveFileReveal(');
+  vm.runInContext(source.slice(start, source.indexOf('\nconst fileTreeMetadataRefreshState', start)), context);
+  context.scheduleFileExplorerActiveFileReveal(context.activeFile);
+  assert.equal(context.fileExplorerSyncState.generation, 1, 'the reveal retires an older root-open generation before rows exist');
+  assert.equal(frames.length, 1);
+  frames[0]();
+  assert.deepStrictEqual(expansions[0].slice(0, 3), ['/repo/src/file.md', '/repo', 1]);
+  assert.equal(expansions[0][3].auto, true);
+});
+
 test('explicit file disclosure renewal retires an in-flight plan with the same signature', () => {
   const source = fs.readFileSync('static_src/js/yomux/40_file_explorer_files.js', 'utf8');
   for (const collapseChanged of [true, false]) {
@@ -3919,14 +3945,14 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
 
   await testAsync('Differ partial attribution retains saved rows until the completed stream authorizes removals', async () => {
     const cases = [
-      {startPartial: true, finalPartial: true},
-      {startPartial: true, finalPartial: false},
-      {startPartial: false, finalPartial: true},
-      {startPartial: false, finalPartial: false},
-      {startPartial: false, chunkPartial: true, finalPartial: true},
-      {startPartial: true, chunkPartial: false, finalPartial: false},
-      {startPartial: true, finalPartial: true, mismatch: 'session'},
-      {startPartial: true, finalPartial: true, mismatch: 'comparison'},
+      {requestPartial: true, finalPartial: true},
+      {requestPartial: true, finalPartial: false},
+      {requestPartial: false, finalPartial: true},
+      {requestPartial: false, finalPartial: false},
+      {requestPartial: false, chunkPartial: true, finalPartial: true},
+      {requestPartial: true, chunkPartial: false, finalPartial: false},
+      {requestPartial: true, finalPartial: true, mismatch: 'session'},
+      {requestPartial: true, finalPartial: true, mismatch: 'comparison'},
     ];
     for (const scenario of cases) {
       const api = loadYomux('', ['1'], 'https:', 'Linux x86_64', 'admin', {bootstrapOverrides: {backendLabel: 'Go test'}});
@@ -3951,15 +3977,16 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       });
       const request = api.fetchSessionFilesForTest({destination: 'differ', session: '1', silent: true, background: true});
       const state = () => api.fileExplorerSessionFilesStateForTest().payload;
-      stream.push(sseFrame('start', {session: '1', preparation: {partial: scenario.startPartial}}));
+      stream.push(sseFrame('start', {session: '1'}));
       await flushAsyncWork();
-      const chunk = {session: '1', repos: [{...repo, added: 99}], files: [row('kept.py', 9), row('new.py', 3)], attribution_complete: true};
-      if (scenario.chunkPartial !== undefined) chunk.preparation = {partial: scenario.chunkPartial};
+      const chunkPartial = scenario.chunkPartial ?? scenario.requestPartial;
+      const chunk = {session: '1', repos: [{...repo, added: 99}], files: [row('kept.py', 9), row('new.py', 3)],
+        attribution_complete: true, preparation: {partial: chunkPartial}};
       for (let repeat = 0; repeat < 2; repeat++) {
         stream.push(sseFrame('repo', chunk));
         await flushAsyncWork();
         const files = [...state().files].filter(file => file.repo === repo.repo);
-        const effectivePartial = scenario.chunkPartial ?? scenario.startPartial;
+        const effectivePartial = chunkPartial;
         assert.deepStrictEqual(files.map(file => file.path).sort(),
           effectivePartial && !scenario.mismatch ? ['kept.py', 'new.py', 'saved-only.py'] : ['kept.py', 'new.py'], JSON.stringify(scenario));
         assert.equal(files.find(file => file.path === 'kept.py').added, 9, 'incoming same-path metadata wins');
@@ -7418,7 +7445,9 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     await flushAsyncWork();
     const secondItem = api.fileEditorCopyItemFor(path);
     api.setOpenFileOwner(path, secondItem);
-    const secondPanel = api.testElementForId('newer-panel');
+    const secondPanel = new TestElement('newer-panel');
+    secondPanel.dataset.filePath = path;
+    secondPanel.dataset.layoutItem = secondItem;
     api.setPanelNodeForTest(secondItem, secondPanel);
     api.patchOpenFileStateForTest(path, {content: 'new panel\n', dirty: true, contentOwnerPanel: secondPanel});
     const second = api.saveFileEditorForTest(path, secondPanel, {item: secondItem});
@@ -7839,7 +7868,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.applyFileIndexStatusPayloadForTest('/repo', {state: 'building', generation: 6}), false, 'the event-owned generation fences a stale later HTTP response');
   });
 
-  // Live 7771: /home/keivenc/dev held 22k+ rows while a progressive BFS kept crawling. The index-status
+  // Live 7771: /home/tester/dev held 22k+ rows while a progressive BFS kept crawling. The index-status
   // payload still carried a SUPERSEDED generation's `too_large`/`coverage:partial` verdict, so the badge
   // read "file limit reached" and the Finder banner claimed "Indexed 0 files" — both false. The live
   // truth is `progressive_coverage`: a crawl that is not truncated and not yet full is still BUILDING.
@@ -7879,7 +7908,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       'a superseded capped-index warning is cleared once the crawl is building again');
   });
 
-  // Live 7771: a fully-qualified name typed while /home/keivenc/dev was still warming settled on the
+  // Live 7771: a fully-qualified name typed while /home/tester/dev was still warming settled on the
   // empty snapshot and never refreshed, even though the file was later indexed. The palette must
   // re-issue the CURRENT typed query when the index advances, with no retype.
   await testAsync('a search_progress signal streams the crawl\'s newly-published matches by cursor, not a repeated full query', async () => {
@@ -9635,10 +9664,11 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     const source = api.clientEventTransportStateForTest().source;
     source.listeners.get('ready')[0]({data: JSON.stringify({epoch: 'event-log-server', resource_revisions: {'event_log_changed:1': 4}}), type: 'ready', lastEventId: ''});
     await flushAsyncWork();
-    assert.deepStrictEqual(requests, ['/api/events?session=1&limit=120'], 'a same-epoch event-log revision gap repairs only the demanded log without reviving a polling loop');
+    // The tmux signal inventory has no push producer, so the first status stream in an epoch reads it once.
+    assert.deepStrictEqual(requests.slice().sort(), ['/api/events?session=1&limit=120', '/api/tmux-signals?force=1'], 'a same-epoch event-log revision gap repairs only the demanded log without reviving a polling loop');
     source.listeners.get('ready')[0]({data: JSON.stringify({epoch: 'event-log-server', resource_revisions: {'event_log_changed:1': 4}}), type: 'ready', lastEventId: ''});
     await flushAsyncWork();
-    assert.equal(requests.length, 1, 'a same-epoch ready frame with no revision gap does not reread the log');
+    assert.equal(requests.length, 2, 'a same-epoch ready frame with no revision gap rereads neither the log nor the tmux signal inventory');
   });
 
   await testAsync('event-log SSE bursts coalesce to one in-flight repair plus one current follow-up', async () => {
@@ -11328,7 +11358,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.runHistoryStateForTest().error, null, 'stale run-history failure stays silent');
   });
 
-  await testAsync('YO!agent jobs record lets forced loads and direct pushes replace older hydration', async () => {
+  await testAsync('YO!Agent jobs record lets forced loads and direct pushes replace older hydration', async () => {
     const pending = [];
     const api = loadYomux();
     api.setFetchForTest(url => {
@@ -11354,7 +11384,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.yoagentJobsStateForTest().loading, false, 'job record loading settles after stale request cleanup');
   });
 
-  await testAsync('YO!agent conversation record does not drop forced or pushed updates during hydration', async () => {
+  await testAsync('YO!Agent conversation record does not drop forced or pushed updates during hydration', async () => {
     const pending = [];
     const api = loadYomux();
     api.setFetchForTest(url => {
@@ -11383,7 +11413,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.yoagentConversationStateForTest().loading, false, 'conversation loading settles after stale cleanup');
   });
 
-  await testAsync('YO!agent read resources dedupe same targets and preserve consumer error policy', async () => {
+  await testAsync('YO!Agent read resources dedupe same targets and preserve consumer error policy', async () => {
     const pendingJobs = [];
     const pendingConversation = [];
     const api = loadYomux();
@@ -11539,6 +11569,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       inFlightSignature: '',
       renderTransaction: null,
       appliedPlanKey: '',
+      activeReveal: null,
       generation: 5,
     }, 'manual selection invalidates the entire prior Finder Sync transaction record');
 
@@ -13092,7 +13123,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.fileQuickOpenStateForTest().debounce, null, 'running the debounce consumes its record handle');
   });
 
-  await testAsync('YO!agent chat record drains queued asks after action work finishes', async () => {
+  await testAsync('YO!Agent chat record drains queued asks after action work finishes', async () => {
     const pendingAction = [];
     const calls = [];
     const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
@@ -13130,7 +13161,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(api.yoagentChatStateForTest().activeRequest, null, 'the active request is cleared with the busy state');
   });
 
-  await testAsync('YO!agent startup record freezes its disabled snapshot and keeps prewarm one-shot', async () => {
+  await testAsync('YO!Agent startup record freezes its disabled snapshot and keeps prewarm one-shot', async () => {
     const pending = [];
     const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
     api.setActivitySummaryPayloadForTest({global: {headline: 'old activity'}, sessions: {}, session_order: []});
@@ -13164,7 +13195,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
     assert.equal(startup.prewarmStarted, true, 'completion preserves one-shot ownership until Clear explicitly resets it');
   });
 
-  test('YO!agent timeline orders the activity snapshot with persisted answers by timestamp', () => {
+  test('YO!Agent timeline orders the activity snapshot with persisted answers by timestamp', () => {
     const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
     api.setActivitySummaryPayloadForTest({
       generated_at: '2026-07-10T02:02:38Z',
@@ -14022,7 +14053,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.equal(query.get('to'), 'current', 'the changed-file opener uses the effective TO ref behind the base label');
     });
 
-    await testAsync("YO!agent transcript row renders a copy button", async () => {
+    await testAsync("YO!Agent transcript row renders a copy button", async () => {
       const api = loadYomux('', ['1'], 'https:', 'Linux x86_64', 'admin');
       const transcriptPath = '/home/test/.local/state/yolomux/yoagent/conversation.jsonl';
       api.applyYoagentConversationPayloadForTest({
@@ -14031,8 +14062,8 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
         messages: [{role: 'user', content: 'persisted question', createdAt: '2026-06-13T17:39:00Z'}],
       });
       const transcriptHtml = api.yoagentChatHtml();
-      assert.ok(transcriptHtml.includes('yoagent-transcript-copy'), 'YO!agent transcript row renders a copy button');
-      assert.ok(transcriptHtml.includes(`data-copy-path="${transcriptPath}"`), 'YO!agent transcript copy button carries the transcript path');
+      assert.ok(transcriptHtml.includes('yoagent-transcript-copy'), 'YO!Agent transcript row renders a copy button');
+      assert.ok(transcriptHtml.includes(`data-copy-path="${transcriptPath}"`), 'YO!Agent transcript copy button carries the transcript path');
 
       const button = new TestElement('yoagent-transcript-copy', 'button');
       button.className = 'path-copy-button yoagent-transcript-copy';
@@ -14048,9 +14079,9 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       await flushAsyncWork();
       await flushAsyncWork();
 
-      assert.equal(clickEvent.defaultPrevented, true, 'shared path-copy handler claims the YO!agent copy click');
-      assert.equal(api.clipboardTextForTest(), transcriptPath, 'YO!agent transcript copy writes the transcript path');
-      assert.ok(api.statusHtmlForTest().includes('copied'), 'YO!agent transcript copy reports success');
+      assert.equal(clickEvent.defaultPrevented, true, 'shared path-copy handler claims the YO!Agent copy click');
+      assert.equal(api.clipboardTextForTest(), transcriptPath, 'YO!Agent transcript copy writes the transcript path');
+      assert.ok(api.statusHtmlForTest().includes('copied'), 'YO!Agent transcript copy reports success');
     });
 
     await testAsync("adjacent watch-root syncs coalesce into one POST", async () => {
@@ -14702,7 +14733,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       });
       const hiddenState = hiddenApi.clientServerWatchStateForTest();
       assert.deepStrictEqual(canonical(hiddenState.roots), [], 'hidden Finder/Differ does not register Finder tree or session-files roots');
-      assert.equal(hiddenState.root_surfaces_version, 1, 'even an empty descriptor names the root-surface protocol it follows');
+      assert.equal(hiddenState.root_surfaces_version, 2, 'even an empty descriptor names the preview-media root-surface protocol it follows');
       assert.deepStrictEqual(canonical(hiddenState.root_surfaces), [], 'the hidden descriptor has exact empty root-surface coverage');
       assert.equal(Object.prototype.hasOwnProperty.call(hiddenState, 'session_files'), false, 'hidden Finder/Differ does not register session-files refresh work');
       const hiddenCalls = [];
@@ -16443,7 +16474,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.ok(allSent.includes('multi-a.png') && allSent.includes('multi-b.png'), '78.4: both pasted images become text references in the terminal (no attachment)');
     });
 
-    // Markdown editor image paste inserts file-directory paths returned by the server into CodeMirror.
+    // Markdown editor image paste inserts file-directory paths through the shared editor image owner.
     await testAsync("Markdown editor image paste is claimed before terminal handling", async () => {
       const api = loadYomux('', ['1']);
       const sent = [];
@@ -16469,10 +16500,13 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       panel.className = 'panel file-editor-panel';
       panel.dataset.filePath = path;
       panel.dataset.layoutItem = item;
+      panel._cmPath = path;
       panel._cmView = view;
       panel._cmMode = 'edit';
       const cmTarget = new TestElement('cm-target');
       panel.appendChild(cmTarget);
+      view.dom = cmTarget;
+      api.setPanelNodeForTest(item, panel);
       const calls = [];
       api.setFetchForTest((url, options = {}) => {
         calls.push({url: String(url), method: options.method || 'GET', body: options.body});
@@ -16486,7 +16520,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       });
       api.bindClipboardPasteForTest();
       const pasteListeners = api.documentListenersForTest('paste');
-      const imageItem = name => ({kind: 'file', type: 'image/png', getAsFile() { return {name, type: 'image/png', size: 7}; }});
+      const imageItem = name => ({kind: 'file', type: 'image/png', getAsFile() { return new TestFile(['image'], name, {type: 'image/png'}); }});
       const pasteEvent = {
         clipboardData: {items: [imageItem('one.png'), imageItem('two.png')], types: ['Files'], getData() { return ''; }},
         target: cmTarget,
@@ -16595,10 +16629,12 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       const imgSource = fs.readFileSync('static/yomux.js', 'utf8');
       assert.ok(/scope\.ownEvent\('paste', document, 'paste', async event => \{\s*if \(!dataTransferHasImagePayload\(event\.clipboardData\)\) return;[\s\S]*markdownEditorPasteTarget\(event\)/.test(imgSource), '78.6: the document paste handler claims via the shared dataTransferHasImagePayload detector before editor or terminal routing');
       assert.ok(imgSource.includes('function hasUploadableDrag(event)') && /addEventListener\('drop', async event => \{\s*if \(!hasUploadableDrag\(event\)\) return;/.test(imgSource), '78.6: the file-drop handler claims via hasUploadableDrag (file OR image rich-data)');
-      assert.ok(imgSource.includes('function dataTransferImageFiles(dt)') && imgSource.includes('function dataTransferHasImagePayload(dt)'), '78.6: the shared image-payload parent exists');
-      assert.ok(/const files = await dataTransferImageFiles\(event\.clipboardData\);[\s\S]*uploadEditorFiles\(editorTarget, files\)/.test(imgSource), '78.6: Markdown editor paste uploads through the shared image-payload extractor');
-      assert.ok(/const proseMirrorView = panel\?\._pmView[\s\S]*surface = proseMirrorView/.test(imgSource), '78.6: ViewEditor paste target is selected from the ProseMirror surface');
-      assert.ok(/surface === 'view-editor'[\s\S]*state\.tr\.replaceWith\(from, to, content\)/.test(imgSource), '78.6: ViewEditor image references use the ProseMirror selection');
+      assert.ok(imgSource.includes('function dataTransferImageFiles(dt, options = {})') && imgSource.includes('function dataTransferHasImagePayload(dt)'), '78.6: the shared image-payload parent exists and accepts editor-upload options');
+      assert.ok(/const files = await dataTransferImageFiles\(event\.clipboardData, \{editorUpload: true\}\);[\s\S]*uploadEditorFiles\(editorTarget, files\)/.test(imgSource), '78.6: Markdown editor paste uploads through the shared image-payload extractor and editor uploader');
+      assert.ok(/function handleFileEditorImageDrop\(event, target = null\)[\s\S]*insertEditorImageReferences\(insertion,[\s\S]*uploadEditorFiles\(insertion, files\)/.test(imgSource), '78.6: editor image drops route existing links and uploaded files through the shared insertion owner');
+      assert.ok(/function editorImageInsertionTargetIsCurrent\(editorTarget\)[\s\S]*panelNodes\.get\(item\) !== panel[\s\S]*panel\._cmView !== view[\s\S]*panel\._cmPath !== path/.test(imgSource), '78.6: delayed image insertions require the same live panel and CodeMirror view');
+      assert.ok(/function insertEditorImageReferences\(editorTarget, files\)[\s\S]*editorImageInsertionTargetIsCurrent\(editorTarget\)[\s\S]*view\.dispatch\(\{\s*changes: \{from, to, insert\}/.test(imgSource), '78.6: editor image references use the shared insertion owner and CodeMirror change transaction');
+      assert.ok(/const proseMirrorView = panel\?\._pmView[\s\S]*surface = proseMirrorView/.test(imgSource), '78.6: ViewEdit paste target is selected from the active ProseMirror surface');
     });
 
     await testAsync("concurrent identical directory listings share one direct fast request", async () => {
@@ -17304,7 +17340,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.equal(api.terminalFileReferenceTargetCacheHasForTest('1', ref(1)), true, 're-resolving the evicted target returns it to the bounded target cache');
     });
 
-    await testAsync("YO!agent job confirm/cancel controls call the existing job routes and refresh the list", async () => {
+    await testAsync("YO!Agent job confirm/cancel controls call the existing job routes and refresh the list", async () => {
       const api = loadYomux('', ['1']);
       api.applyYoagentJobsPayloadForTest({jobs: [{id: 'job-1', status: 'pending_confirmation', target: {session: '1'}, public_text: 'date'}]});
       const calls = [];
@@ -17322,10 +17358,10 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
         {method: 'GET', url: '/api/yoagent/jobs'},
         {method: 'POST', url: '/api/yoagent/jobs/job-1/cancel'},
         {method: 'GET', url: '/api/yoagent/jobs'},
-      ], 'YO!agent job confirm/cancel controls call the existing job routes and refresh the list');
+      ], 'YO!Agent job confirm/cancel controls call the existing job routes and refresh the list');
     });
 
-    await testAsync("submitting while YO!agent is busy enqueues the next ask instead of dropping it", async () => {
+    await testAsync("submitting while YO!Agent is busy enqueues the next ask instead of dropping it", async () => {
       const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
       const calls = [];
       let firstChatResolve = null;
@@ -17358,7 +17394,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       const firstTurn = api.sendYoagentChatMessageForTest('first');
       await Promise.resolve();
       await api.sendYoagentChatMessageForTest('second');
-      assert.equal(api.yoagentChatQueueForTest().length, 1, 'submitting while YO!agent is busy enqueues the next ask instead of dropping it');
+      assert.equal(api.yoagentChatQueueForTest().length, 1, 'submitting while YO!Agent is busy enqueues the next ask instead of dropping it');
       assert.ok(api.yoagentChatHtml().includes('yoagent-chat-queue'), 'queued chat turns render in their own queue, separate from pending result waits');
       firstChatResolve();
       await firstTurn;
@@ -17371,7 +17407,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.ok(/new AbortController\(\)|typeof AbortController === 'function'/.test(source) && /signal:\s*controller\?\.signal/.test(source), 'active chat fetch uses AbortController when the browser provides it');
     });
 
-    await testAsync("YO!agent chat still sends the current prompt", async () => {
+    await testAsync("YO!Agent chat still sends the current prompt", async () => {
       const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
       const hiddenToolOutput = 'hidden tool output '.repeat(20000);
       let chatBody = null;
@@ -17399,13 +17435,13 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       });
       await api.sendYoagentChatMessageForTest('hello?');
       const encodedBody = JSON.stringify(chatBody || {});
-      assert.equal(chatBody.message, 'hello?', 'YO!agent chat still sends the current prompt');
-      assert.equal(Object.prototype.hasOwnProperty.call(chatBody, 'history'), false, 'YO!agent chat relies on server-side transcript history instead of reposting browser messages');
-      assert.ok(encodedBody.length < 2048, 'YO!agent chat request stays small even when prior visible messages carry hidden stream/tool data');
+      assert.equal(chatBody.message, 'hello?', 'YO!Agent chat still sends the current prompt');
+      assert.equal(Object.prototype.hasOwnProperty.call(chatBody, 'history'), false, 'YO!Agent chat relies on server-side transcript history instead of reposting browser messages');
+      assert.ok(encodedBody.length < 2048, 'YO!Agent chat request stays small even when prior visible messages carry hidden stream/tool data');
       assert.equal(encodedBody.includes('hidden tool output'), false, 'hidden stream/tool details are not serialized into the chat request');
     });
 
-    await testAsync("YO!agent 413 errors explain that the resumable conversation is too large", async () => {
+    await testAsync("YO!Agent 413 errors explain that the resumable conversation is too large", async () => {
       const api = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'admin', {availableAgents: ['codex'], agentAuth: {codex: {installed: true, logged_in: true}}});
       api.setFetchForTest((url) => {
         if (String(url) === '/api/yoagent/chat') {
@@ -17415,8 +17451,8 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       });
       await api.sendYoagentChatMessageForTest('hello?');
       const html = api.yoagentChatHtml();
-      assert.ok(html.includes('conversation too large to resume'), 'YO!agent 413 errors explain that the resumable conversation is too large');
-      assert.equal(html.includes('chat failed: Request Entity Too Large'), false, 'YO!agent 413 errors do not expose only the raw HTTP reason');
+      assert.ok(html.includes('conversation too large to resume'), 'YO!Agent 413 errors explain that the resumable conversation is too large');
+      assert.equal(html.includes('chat failed: Request Entity Too Large'), false, 'YO!Agent 413 errors do not expose only the raw HTTP reason');
     });
 
     await testAsync("without installed-agent metadata, explicit Claude cannot be attempted yet", async () => {
@@ -17531,7 +17567,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       api.sendYoagentChatMessageForTest('stop me');
       await Promise.resolve();
       const active = api.yoagentActiveChatRequestForTest();
-      assert.ok(active?.id, 'active YO!agent request records the request id');
+      assert.ok(active?.id, 'active YO!Agent request records the request id');
       assert.ok(api.cancelActiveYoagentChatRequestForTest(), 'active cancel aborts the running request');
       await flushAsyncWork();
       assert.equal(api.yoagentActiveChatRequestForTest(), null, 'active cancel frees the composer immediately');
@@ -17635,7 +17671,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.ok(html.includes('tool output: command: line 1\nline 2'), 'tool-call pre preserves real multiline output');
     });
 
-    test("interleaved YO!agent stream rows all render", () => {
+    test("interleaved YO!Agent stream rows all render", () => {
       const api = loadYomux('', ['1']);
       api.applyYoagentStreamPayloadForTest({
         stream_id: 'stream-interleaved',
@@ -17656,7 +17692,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
         html.indexOf('tool output: command: line 1\nline 2'),
         html.indexOf('second answer'),
       ];
-      assert.ok(ordered.every(index => index >= 0), 'interleaved YO!agent stream rows all render');
+      assert.ok(ordered.every(index => index >= 0), 'interleaved YO!Agent stream rows all render');
       assert.deepStrictEqual(ordered, [...ordered].sort((left, right) => left - right), 'thinking/tool rows and assistant text render in stream order');
       assert.ok(html.includes('yoagent-message-stream'), 'interleaved stream uses the ordered message stream renderer');
       assert.equal((html.match(/<details class="[^"]*yoagent-stream-detail/g) || []).length, 2, 'thinking and tool-call stream rows remain independently collapsible');
@@ -17717,13 +17753,13 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.equal((html.match(/<details class="[^"]*yoagent-stream-detail/g) || []).length, 1, 'adjacent thinking stream rows coalesce into one collapsible');
     });
 
-    await testAsync("YO!agent pending wait rows expose a Clear control", async () => {
+    await testAsync("YO!Agent pending wait rows expose a Clear control", async () => {
       const api = loadYomux('', ['1']);
       api.applyYoagentConversationPayloadForTest({
         messages: [],
         pending_waits: [{id: 'wait-1', session: '1', label: 'Waiting for tmux session `1` to reply', started_ts: Math.round(Date.now() / 1000) - 65}],
       });
-      assert.ok(api.yoagentChatHtml().includes('data-yoagent-wait-clear="wait-1"'), 'YO!agent pending wait rows expose a Clear control');
+      assert.ok(api.yoagentChatHtml().includes('data-yoagent-wait-clear="wait-1"'), 'YO!Agent pending wait rows expose a Clear control');
       const calls = [];
       api.setFetchForTest((url, options = {}) => {
         calls.push({url: String(url), method: options.method || 'GET', body: options.body || ''});
@@ -17740,7 +17776,7 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       await api.clearYoagentPendingWaitForTest('wait-1');
       assert.deepStrictEqual(canonical(calls.map(call => ({method: call.method, url: call.url, body: JSON.parse(call.body || '{}')}))), [
         {method: 'POST', url: '/api/yoagent/waits/wait-1/clear', body: {id: 'wait-1'}},
-      ], 'YO!agent wait Clear posts to the existing wait clear endpoint');
+      ], 'YO!Agent wait Clear posts to the existing wait clear endpoint');
       const html = api.yoagentChatHtml();
       assert.equal(html.includes('yoagent-waiting-queue'), false, 'clearing a stale wait removes the pending row');
       assert.ok(html.includes('Result from tmux session') && html.includes('done'), 'clearing a stale wait preserves recorded result messages');

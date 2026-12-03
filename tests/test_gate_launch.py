@@ -20,12 +20,12 @@ from tests.gate_harness import gate_runtime_paths  # noqa: F401
 from tests.gate_harness import gate_tmux  # noqa: F401
 from tests.tmux_runtime import run_isolated_tmux
 from tests.tmux_runtime import wait_for_isolated_tmux_panes
-from yomux_lib.local_services.registry import pid_is_serving
-from yomux_lib.local_services.registry import process_group_has_serving_member
-from yomux_lib.local_services.registry import process_state
-from yomux_lib.tmux.session_retirement import capture_tmux_session_retirement
-from yomux_lib.tmux.session_retirement import join_tmux_session_retirement
-from yomux_lib.tmux.session_retirement import retained_tmux_session_births
+from tools.local_services.registry import pid_is_serving
+from tools.local_services.registry import process_group_has_serving_member
+from tools.local_services.registry import process_state
+from tools.tmux.session_retirement import capture_tmux_session_retirement
+from tools.tmux.session_retirement import join_tmux_session_retirement
+from tools.tmux.session_retirement import retained_tmux_session_births
 
 
 NEW_SESSION = "1"

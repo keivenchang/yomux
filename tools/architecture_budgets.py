@@ -36,9 +36,9 @@ MANIFEST_VERSION = 1
 
 CLASS_TARGETS: Final[tuple[tuple[str, str], ...]] = ()
 PRODUCTION_LINE_TARGETS: Final[tuple[str, ...]] = (
-    "yomux_lib/infra/listener_census.py",
-    "yomux_lib/search/file_index.py",
-    "yomux_lib/workspace/session_files.py",
+    "tools/infra/listener_census.py",
+    "tools/search/file_index.py",
+    "tools/workspace/session_files.py",
     "static_src/js/yomux/85_debug_panel.js",
     "static_src/js/yomux/99_terminal_boot.js",
     "static_src/js/yomux/20_layout_state.js",
@@ -79,10 +79,15 @@ RETIRED_SHARE_I18N_KEY_RE: Final[re.Pattern[bytes]] = re.compile(
 )
 RETIRED_SHARE_FILENAME_EXCEPTIONS: Final[frozenset[str]] = frozenset((
     "DOIT.075.2." + "yo" + "share-removal.md",
-    "yomux_lib/infra/" + "shared_config_lock.py",
+    "tools/infra/" + "shared_config_lock.py",
     "tests/test_" + "shared_config_lock.py",
 ))
 SCOPED_SHARE_PATHS: Final[frozenset[str]] = frozenset((
+    # Published release notes and current collaboration regression coverage.
+    "CHANGELOG.md", "cmd/yomux-go/share_correctness_test.go",
+    # Native Go boot fixture route and payload contract, including its focused route tests.
+    "tests/browser_helpers/browser_layout.py", "tests/helpers/browser_boot.py",
+    "tests/helpers/route_contract.py", "tests/test_gate_isolation.py",
     "AGENTS.md", "cmd/yomux-go/share_tex.go", "static_src/js/yomux/45_file_explorer_actions.js",
     "cmd/yomux-go/pages/share_client.gohtml", "cmd/yomux-go/pages/share_style.gohtml",
     "cmd/yomux-go/share.go", "cmd/yomux-go/share_http.go", "cmd/yomux-go/share_collaboration.go", "cmd/yomux-go/share_test.go", "internal/capabilities/catalog.go", "internal/capabilities/catalog_test.go",
@@ -90,7 +95,6 @@ SCOPED_SHARE_PATHS: Final[frozenset[str]] = frozenset((
     # Examples and editor tests that describe or exercise the live scoped sharing feature.
     "examples/03-md-mixed.md", "examples/04-md-rich.md", "examples/11-html.html",
     "tests/test_browser_editor.py", "tests/test_browser_html_viewedit.py", "tests/test_browser_markdown_formatting.py",
-    "tests/fixtures/static_assets_contract.json",
 ))
 RETIRED_SHARE_CONTENT_EXCEPTIONS: Final[frozenset[str]] = frozenset((
     "DOIT.075.2." + "yo" + "share-removal.md",
@@ -321,7 +325,7 @@ def _retired_share_surface_violations(root: Path) -> tuple[str, ...]:
             lowered = content.lower()
             matches: list[tuple[int, str]] = []
             for token in RETIRED_SHARE_CONTENT_TOKENS:
-                scoped = relative in SCOPED_SHARE_PATHS or relative.startswith(("static/", "static_src/locales/")) or relative in ("README.md", "docs/USAGE.md", "docs/specs/GUI.md", "GO_MIGRATION.md")
+                scoped = relative in SCOPED_SHARE_PATHS or relative.startswith(("static/", "static_src/locales/")) or relative in ("README.md", "docs/USAGE.md", "docs/specs/GUI.md", "docs/GO_BACKEND.md")
                 if scoped and token in SCOPED_SHARING_TOKENS:
                     continue
                 offset = lowered.find(token.lower())

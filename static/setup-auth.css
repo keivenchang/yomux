@@ -208,3 +208,31 @@ pre {
     filter: saturate(1.12) brightness(1.06);
   }
 }
+/* First-admin form, admitted only by the one-time setup link. */
+.setup-form {
+  display: grid;
+  gap: 10px;
+  max-width: 360px;
+  margin: 12px 0;
+}
+.setup-form label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+.setup-form input,
+.setup-form button {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.setup-form button {
+  cursor: pointer;
+  border-color: var(--accent);
+}
+.setup-error {
+  color: #ff8a80;
+}

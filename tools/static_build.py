@@ -28,11 +28,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 sys.dont_write_bytecode = True
 
-from yomux_lib.locales import FALLBACK_LOCALE
-from yomux_lib.locales import PLURAL_CATEGORIES_BY_LOCALE
-from yomux_lib.locales import PSEUDO_LOCALE
-from yomux_lib.locales import SHIPPED_LOCALES
-from yomux_lib.infra import worktree_writer
+from tools.workspace.locales import FALLBACK_LOCALE
+from tools.workspace.locales import PLURAL_CATEGORIES_BY_LOCALE
+from tools.workspace.locales import PSEUDO_LOCALE
+from tools.workspace.locales import SHIPPED_LOCALES
+from tools.infra import worktree_writer
+from tools.python_sources import developer_python_files
 
 # i18n: source catalogs live in static_src/locales/<locale>.json; en.json is the source of truth.
 # The build copies them to static/locales/ (all-static-fetch delivery), validates key parity, and
@@ -205,9 +206,9 @@ SHARED_UI_OWNERSHIP_FORBIDDEN_NEEDLES = ()
 # surfaces are deliberately separate.  The key is the stable sorted source-file pair plus the
 # normalized block digest emitted by lint_normalized_production_clones().
 NORMALIZED_PRODUCTION_CLONE_ALLOWLIST: dict[str, str] = {
-    "yomux_lib/stats_current/migration.py, yomux_lib/stats_current/storage.py:08ee56a6d225": "SQLite migration and storage transaction wrappers are separate boundaries",
-    "yomux_lib/stats_current/migration.py, yomux_lib/stats_current/storage.py:197895be7a90": "SQLite migration and storage transaction wrappers are separate boundaries",
-    "yomux_lib/stats_current/migration.py, yomux_lib/stats_current/storage.py:566ab5821680": "SQLite migration and storage transaction wrappers are separate boundaries",
+    "tools/stats_current/migration.py, tools/stats_current/storage.py:08ee56a6d225": "SQLite migration and storage transaction wrappers are separate boundaries",
+    "tools/stats_current/migration.py, tools/stats_current/storage.py:197895be7a90": "SQLite migration and storage transaction wrappers are separate boundaries",
+    "tools/stats_current/migration.py, tools/stats_current/storage.py:566ab5821680": "SQLite migration and storage transaction wrappers are separate boundaries",
     "static_src/js/yomux/85_git_diff_viewer.js, static_src/js/yomux/86_changes_10_session_files.js:09d8f565dfb2": "Differ and changes editor each own separate SSE stream consumers",
     "static_src/js/yomux/85_git_diff_viewer.js, static_src/js/yomux/86_changes_10_session_files.js:0b8d97565a93": "Differ and changes editor each own separate SSE stream consumers",
     "static_src/js/yomux/85_git_diff_viewer.js, static_src/js/yomux/86_changes_10_session_files.js:0fa488303097": "Differ and changes editor each own separate SSE stream consumers",
@@ -516,7 +517,7 @@ SHARED_CSS_DECLARATION_SETS = {
         ("color", "var(--text)"),
         ("border-color", "var(--text)"),
     }),
-    "YO!agent action hover paint": frozenset({
+    "YO!Agent action hover paint": frozenset({
         ("border-color", "var(--active-control-focus-ring)"),
         ("color", "var(--text)"),
         ("outline", "0"),
@@ -1620,7 +1621,7 @@ def i18n_literal_key_errors(source: dict[str, object], paths: list[Path] | None 
     errors: list[str] = []
     source_paths = paths if paths is not None else [
         *(REPO_ROOT / path for path in ASSETS["yomux.js"]),
-        *sorted((REPO_ROOT / "yomux_lib").rglob("*.py")),
+        *developer_python_files(REPO_ROOT),
     ]
     for path in source_paths:
         text = read_text(path)
@@ -1900,11 +1901,13 @@ def locale_semantic_errors(catalogs: dict[str, dict]) -> list[str]:
                 errors.append(
                     f"{locale}.json protected-token drift at {key}: expected {dict(expected_protected)}, got {dict(actual_protected)}"
                 )
+            english_yo_text = str(english_value or "").replace("YO!Agent", "")
+            translated_yo_text = str(value or "").replace("YO!Agent", "")
             if (
                 required_yo_marker
                 and key not in I18N_PRESERVED_YO_PRODUCT_KEYS
-                and "YO" in str(english_value)
-                and ("YO" in str(value) or required_yo_marker not in str(value))
+                and "YO" in english_yo_text
+                and ("YO" in translated_yo_text or required_yo_marker not in translated_yo_text)
             ):
                 errors.append(f"{locale}.json must localize YO as {required_yo_marker} at {key}")
     _warnings, untranslated_errors = i18n_untranslated_report(catalogs, sample_limit=None)
@@ -2135,10 +2138,10 @@ def lint_shared_ui_ownership() -> list[str]:
         frame_body = source[frame_start:frame_end if frame_end >= 0 else len(source)]
         if "<button" in frame_body:
             errors.append("static_src/js/yomux/98_terminal_runtime_facade.js: paneFrameControlsHtml() must use toolbarButtonHtml(), not raw button templates")
-    for path in sorted((REPO_ROOT / "yomux_lib").rglob("*.py")):
+    for path in developer_python_files(REPO_ROOT):
         source = read_text(path)
         if "return self.yoagent_controller." in source:
-            errors.append(f"{path.relative_to(REPO_ROOT)}: YO!agent forwarding wrappers must call the controller at the caller, not return through the app")
+            errors.append(f"{path.relative_to(REPO_ROOT)}: YO!Agent forwarding wrappers must call the controller at the caller, not return through the app")
     return errors
 
 
@@ -2164,7 +2167,7 @@ def lint_normalized_production_clones(window: int = 8) -> list[str]:
     """Ratchet meaningful cross-file copy/paste blocks without scanning generated/test assets."""
     windows: dict[str, set[str]] = defaultdict(set)
     sources = [*ASSETS.get("yomux.js", [])]
-    sources += [str(path.relative_to(REPO_ROOT)) for path in sorted((REPO_ROOT / "yomux_lib").rglob("*.py"))]
+    sources += [str(path.relative_to(REPO_ROOT)) for path in developer_python_files(REPO_ROOT)]
     for part in sources:
         try:
             lines = normalized_production_lines(read_text(repo_path(part)))

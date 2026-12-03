@@ -184,7 +184,7 @@ function fileEditorToolbarHtml(item) {
             {
               kind: 'custom',
               tagName: 'span',
-              className: 'file-editor-mode-control file-editor-mode-control-panel',
+              className: 'file-editor-mode-control file-editor-mode-control-panel file-editor-mode-surface-toggles',
               role: 'group',
               ariaLabel: t('editor.mode.aria'),
               hidden: true,
@@ -192,23 +192,16 @@ function fileEditorToolbarHtml(item) {
                 toolbarButtonHtml({
                   action: 'editor-mode',
                   dataset: {editorMode: 'edit'},
-                  html: '<span class="file-editor-icon file-editor-icon-edit" aria-hidden="true"></span>',
+                  html: `<span class="file-editor-icon file-editor-icon-edit" aria-hidden="true"></span><span class="file-editor-mode-label">${esc(t('editor.mode.textEdit'))}</span>`,
                   title: t('editor.mode.textEdit'),
                   ariaLabel: t('editor.mode.textEdit'),
                 }),
                 toolbarButtonHtml({
                   action: 'editor-mode',
                   dataset: {editorMode: 'preview'},
-                  html: '<span class="file-editor-icon file-editor-icon-eye" aria-hidden="true"></span>',
+                  html: `<span class="file-editor-icon file-editor-icon-eye" aria-hidden="true"></span><span class="file-editor-mode-label">${esc(t('editor.mode.viewEdit'))}</span>`,
                   title: t('editor.mode.viewEdit'),
                   ariaLabel: t('editor.mode.viewEdit'),
-                }),
-                toolbarButtonHtml({
-                  action: 'editor-mode',
-                  dataset: {editorMode: 'split'},
-                  html: '<span class="file-editor-icon file-editor-icon-split" aria-hidden="true"></span>',
-                  title: t('editor.mode.split'),
-                  ariaLabel: t('editor.mode.split'),
                 }),
               ].join(''),
             },
@@ -217,6 +210,16 @@ function fileEditorToolbarHtml(item) {
               className: 'file-editor-toolbar-separator',
               dataset: {editorToolbarSeparator: 'mode'},
               hidden: true,
+            },
+            {
+              className: 'file-editor-undo-panel',
+              action: 'editor-undo',
+              dataset: {editorUndo: ''},
+              label: '↶',
+              title: t('editor.undo'),
+              ariaLabel: t('editor.undo'),
+              hidden: true,
+              disabled: true,
             },
             {
               className: 'file-editor-find-panel',
@@ -318,6 +321,7 @@ function relocalizeFileEditorPanel(panel, item) {
   setFileEditorLocalizedLabel(panel, '.file-editor-reload-panel', 'editor.reloadFromDisk');
   setFileEditorLocalizedLabel(panel, '.file-editor-reload-panel', 'common.reload', {text: true, title: false, aria: false});
   setFileEditorLocalizedLabel(panel, '.file-editor-upload-panel', 'pref.section.uploads');
+  setFileEditorLocalizedLabel(panel, '.file-editor-undo-panel', 'editor.undo');
   setFileEditorLocalizedLabel(panel, '.file-editor-diff-expand-panel', 'editor.diffExpand');
   setFileEditorLocalizedLabel(panel, '.file-editor-save-panel', 'common.save', {aria: false});
   setFileEditorLocalizedLabel(panel, '.file-editor-save-panel', 'editor.saveFile', {text: false, title: false});
@@ -379,7 +383,15 @@ function createFileEditorPanel(item) {
     scheduleFileExplorerActiveFileReveal(path, {explicit: true});
   });
   delegate(panel, 'pointerdown', 'button', event => event.stopPropagation());
+  panel.querySelector('.file-editor-undo-panel')?.addEventListener('mousedown', event => event.preventDefault());
   bindActionDispatcher(panel, {
+    'editor-undo': () => {
+      const surface = markdownFormattingTarget(panel);
+      if (!applyFileEditorUndo(panel, surface)) return false;
+      focusFileEditorUndoSurface(panel, surface);
+      refreshMarkdownFormattingToolbar(panel);
+      return true;
+    },
     'editor-save': () => saveFileEditor(path, panel),
     'editor-reload': () => {
       if (fileEditorPanelState(panel)?.historical === true) return false;
@@ -388,12 +400,10 @@ function createFileEditorPanel(item) {
     },
     'editor-upload': () => openFileUploadChooserForEditor(panel, path),
     'editor-mode': (_event, target) => {
-      const mode = target?.dataset?.editorMode;
-      if (!editorViewModes.has(mode)) return;
-      if (mode === 'diff' && editorViewModeFor(path, item) !== 'diff') {
-        enterFileEditorDiffMode(path, panel, item);
-        return;
-      }
+      const surface = target?.dataset?.editorMode;
+      if (!['edit', 'preview'].includes(surface)) return;
+      const mode = editorSurfaceToggleMode(editorViewModeFor(path, item), surface);
+      if (!mode) return;
       setFileEditorViewMode(path, mode, item);
       renderFileEditorPanel(panel, item);
     },
@@ -525,7 +535,8 @@ function createFileEditorPanel(item) {
     if (event.target?.matches?.('details')) scheduleFileEditorPreviewLayoutSync(panel);
   }, true);
   previewPane?.addEventListener('load', event => {
-    if (event.target?.matches?.('img.markdown-preview-image, img.mermaid-preview-image')) scheduleFileEditorPreviewLayoutSync(panel);
+    if (event.target?.matches?.('img.markdown-preview-image, img.mermaid-preview-image')
+        && !event.target._markdownAssetRefreshGeneration) scheduleFileEditorPreviewLayoutSync(panel);
   }, true);
   renderFileEditorPanel(panel, item);
   return panel;

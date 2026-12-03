@@ -3,9 +3,9 @@ import signal
 import pytest
 
 from tests.helpers.local_service_records import FixtureProcessRecordBuilder
-from yomux_lib.local_services import registry as registry_mod
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
+from tools.local_services import registry as registry_mod
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
 
 
 def test_registry_waits_for_long_running_accepted_batchd_work_before_code_replacement(

@@ -1602,6 +1602,21 @@
   text-align: inherit;
   cursor: pointer;
 }
+/* The active-column marker is drawn with borders (an up or down triangle) so it carries no text. */
+.js-debug-cost-sort-indicator {
+  margin-inline-start: var(--space-2);
+}
+.js-debug-cost-table th[aria-sort] .js-debug-cost-sort-indicator::after {
+  content: "";
+  display: inline-block;
+  border-inline: 0.3em solid transparent;
+}
+.js-debug-cost-table th[aria-sort="ascending"] .js-debug-cost-sort-indicator::after {
+  border-block-end: 0.4em solid currentColor;
+}
+.js-debug-cost-table th[aria-sort="descending"] .js-debug-cost-sort-indicator::after {
+  border-block-start: 0.4em solid currentColor;
+}
 .js-debug-cost-sort:hover,
 .js-debug-cost-sort:focus-visible {
   color: var(--active-control-text);
@@ -1830,8 +1845,10 @@
 .js-debug-cost-report-body {
   container-type: inline-size;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  /* The report scrolls with the panel around it. A scroll container here with
+     overscroll-behavior: contain kept the wheel for itself even though it had
+     nothing to scroll, so a wheel over any cost table never reached the panel. */
+  overflow: visible;
   padding-top: var(--space-5);
 }
 /* Keep the wide legend as compact inline chips. A two-column grid gives each
@@ -2523,7 +2540,8 @@ body.theme-light .js-debug-line--moving-average {
   min-width: 44px;
   padding: 0 var(--space-6);
 }
-.diff-ref-suggestion-popover {
+.diff-ref-suggestion-popover,
+.file-explorer-path-suggestions {
   position: fixed;
   z-index: var(--z-ref-suggestion);
   min-width: min(520px, 90vw);
@@ -2537,7 +2555,8 @@ body.theme-light .js-debug-line--moving-average {
 
   background: var(--30-preferences-changes-diff-ref-suggestion-popover-bg-16);
 }
-.diff-ref-suggestion-popover[hidden] {
+.diff-ref-suggestion-popover[hidden],
+.file-explorer-path-suggestions[hidden] {
   display: none;
 }
 .diff-ref-suggestion-popover.compact {
@@ -2563,6 +2582,32 @@ body.theme-light .js-debug-line--moving-average {
 .diff-ref-suggestion-popover.compact .diff-ref-suggestion-option {
   height: 22px;
 }
+.file-explorer-path-suggestions {
+  min-width: 0;
+  max-width: min(640px, 90vw);
+  padding: var(--space-4);
+}
+.file-explorer-path-suggestion {
+  display: block;
+  width: 100%;
+  height: 22px;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: var(--ui-font-size-sm)/22px var(--mono-font);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.file-explorer-path-suggestion.is-dir {
+  color: var(--text);
+}
+.file-explorer-path-suggestion:hover,
+.file-explorer-path-suggestion.active,
 .diff-ref-suggestion-option:hover,
 .diff-ref-suggestion-option.active {
   background: var(--active-control-soft-bg);
@@ -2806,6 +2851,25 @@ body.theme-light .js-debug-line--moving-average {
   color: var(--muted);
   font-family: var(--mono-font);
   font-size: var(--ui-font-size-xs);
+}
+.preferences-path-rows {
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+.preferences-path-rows .preferences-path-row {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding-block: var(--space-3);
+}
+.preferences-path-rows .preferences-path-row + .preferences-path-row,
+.preferences-path-help {
+  border-top: 1px solid var(--line);
+}
+.preferences-path-help {
+  padding: var(--space-3) var(--space-8);
+  color: var(--muted);
+  font: 600 var(--ui-font-size-xs)/1.35 var(--ui-font);
 }
 .preferences-path-value {
   color: var(--text);
@@ -3467,6 +3531,18 @@ body.theme-light .js-debug-line--moving-average {
 
 
   border-color: var(--30-preferences-changes-keyboard-legend-swatch-border-64);
+}
+.keyboard-legend-swatch-blue {
+  background: var(--agent-status-working-arc);
+}
+.keyboard-legend-swatch-green {
+  background: var(--agent-status-cooldown);
+}
+.keyboard-legend-swatch-yellow {
+  background: var(--agent-status-pause);
+}
+.keyboard-legend-swatch-red {
+  background: var(--bad);
 }
 .keyboard-legend-swatch-merged {
   background: var(--pr-status-merged);

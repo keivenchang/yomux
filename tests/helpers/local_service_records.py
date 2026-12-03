@@ -11,9 +11,9 @@ from pathlib import Path
 import shutil
 from typing import Any
 
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.local_services.rpc import safe_socket_path
+from tools.infra.host_identity import HostIdentity
+from tools.infra.host_identity import current_host_identity
+from tools.local_services.rpc import safe_socket_path
 
 
 def rmtree_within(target: Path, owned_root: Path, *, socket_source: Path | None = None) -> None:

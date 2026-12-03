@@ -3,7 +3,7 @@
 
 import pytest
 
-from yomux_lib.stats_current import browser_family
+from tools.stats_current import browser_family
 
 
 @pytest.mark.parametrize("surrogate", ["\ud800", "\udfff"])

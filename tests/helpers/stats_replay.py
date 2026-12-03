@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from yomux_lib.stats_current import storage
-from yomux_lib.stats_current.storage import Observation
+from tools.stats_current import storage
+from tools.stats_current.storage import Observation
 
 
 

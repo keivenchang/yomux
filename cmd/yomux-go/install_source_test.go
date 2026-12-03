@@ -219,7 +219,7 @@ func TestNativeRepositoryPathsIgnoreAmbientGitConfiguration(t *testing.T) {
 	}
 }
 
-func TestPageVersionFallsBackToReachableReleaseTag(t *testing.T) {
+func TestPageVersionCountsFromReleaseTagOrVersionBump(t *testing.T) {
 	root := t.TempDir()
 	gitRun(t, root, "init", "--initial-branch=main")
 	commit := func(subject string) {
@@ -250,6 +250,15 @@ func TestPageVersionFallsBackToReachableReleaseTag(t *testing.T) {
 	commit("other release")
 	gitRun(t, root, "tag", "v0.0.2")
 	gitRun(t, root, "switch", "main")
+	commit("after older release")
+	// No tag and no version bump yet: an older release tag is not this version's base.
+	check()
+	if err := os.WriteFile(filepath.Join(root, "version.yaml"), []byte("version: \""+version+"\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", "version.yaml")
+	commit("set candidate version")
+	check()
 	commit("candidate one")
 	gitRun(t, root, "tag", "v0.0.3-rc.1")
 	commit("candidate two")

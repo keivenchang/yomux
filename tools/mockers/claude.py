@@ -36,8 +36,8 @@ from process_identity import ensure_mock_process_identity
 
 ensure_mock_process_identity("claude")
 
-from yomux_lib.agent_comms.stream_events import ClaudeStreamJsonNormalizer
-from yomux_lib.agent_comms.process_stream import process_pipe_output
+from tools.agent_comms.stream_events import ClaudeStreamJsonNormalizer
+from tools.agent_comms.process_stream import process_pipe_output
 import common as mock_agent_common
 from tools.mockers.text_client_common import (
     CLAUDE_CONFIG_KEYS,

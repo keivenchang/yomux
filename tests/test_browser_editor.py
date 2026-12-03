@@ -8,12 +8,93 @@ from tests.browser_helpers.browser_console import assert_only_expected_browser_w
 from tests.browser_helpers.browser_console import read_browser_console_log
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key
 from tests.browser_helpers.native_pointer import _cdp_click_point
-from tests.browser_helpers.editor_mount import mount_html_split, mount_split_file  # noqa: F401
+from tests.browser_helpers.editor_mount import mount_html_split, mount_split_file, wait_for_html_preview  # noqa: F401
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from urllib.parse import parse_qs, quote, urlparse
+
+
+def _frame_identity_diagnostics(browser, item, phase='capture', *, enable=False):
+    return browser.execute_script("""
+      const [item, phase, enable] = arguments;
+      let state = window.__htmlFrameDiagnosticState;
+      if (!state && !enable) return null;
+      if (!state) {
+        state = window.__htmlFrameDiagnosticState = {
+          frameIds: new WeakMap(), documentIds: new WeakMap(), documentsByFrame: new WeakMap(),
+          loads: new WeakMap(), attached: new WeakSet(),
+          nextFrameId: 1, nextDocumentId: 1, events: [],
+        };
+        window.__captureHtmlFrameIdentityDiagnostic = (targetItem, targetPhase) => {
+          const targetPanel = panelNodes.get(targetItem);
+          const targetFrame = targetPanel?.querySelector('.file-editor-html-preview');
+          const targetPane = targetFrame?.parentElement;
+          const document = targetFrame?.contentDocument;
+          const currentFrame = htmlEditorPreviewFrame(targetPanel);
+          const frames = [...(targetPanel?.querySelectorAll('.file-editor-html-preview') || [])];
+          const id = (map, value, next) => {
+            if (!value) return null;
+            if (!map.has(value)) map.set(value, state[next]++);
+            return map.get(value);
+          };
+          if (targetFrame && !state.attached.has(targetFrame)) {
+            state.loads.set(targetFrame, 0);
+            state.attached.add(targetFrame);
+            targetFrame.addEventListener('load', () => state.loads.set(targetFrame, state.loads.get(targetFrame) + 1));
+          }
+          const rect = targetFrame?.getBoundingClientRect();
+          const describeFrame = frame => {
+            const frameDocument = frame.contentDocument, frameRect = frame.getBoundingClientRect();
+            const previousDocument = state.documentsByFrame.get(frame);
+            const documentGeneration = previousDocument
+              ? previousDocument.generation + Number(previousDocument.document !== frameDocument)
+              : Number(Boolean(frameDocument));
+            state.documentsByFrame.set(frame, {document: frameDocument, generation: documentGeneration});
+            if (!state.attached.has(frame)) {
+              state.loads.set(frame, 0);
+              state.attached.add(frame);
+              frame.addEventListener('load', () => state.loads.set(frame, state.loads.get(frame) + 1));
+            }
+            return {
+              frameId: id(state.frameIds, frame, 'nextFrameId'),
+              documentId: id(state.documentIds, frameDocument, 'nextDocumentId'),
+              documentGeneration, loadGeneration: state.loads.get(frame),
+              sourceLength: frame._htmlPreviewSource?.length ?? null,
+              staged: frame.parentElement?._htmlStagedFrame === frame, current: currentFrame === frame,
+              rect: {x: frameRect.x, y: frameRect.y, top: frameRect.top, right: frameRect.right,
+                bottom: frameRect.bottom, left: frameRect.left, width: frameRect.width, height: frameRect.height},
+            };
+          };
+          const sample = {
+            phase: targetPhase,
+            mode: targetPanel && fileEditorPanelMode(targetPanel),
+            frameId: id(state.frameIds, targetFrame, 'nextFrameId'),
+            documentId: id(state.documentIds, document, 'nextDocumentId'),
+            loadGeneration: targetFrame ? (state.loads.get(targetFrame) || 0) : null,
+            sourceLength: targetFrame?._htmlPreviewSource?.length ?? null,
+            staged: Boolean(targetFrame && targetPane?._htmlStagedFrame === targetFrame),
+            current: Boolean(targetFrame && htmlEditorPreviewFrame(targetPanel) === targetFrame),
+            toolbar: (() => {
+              const toolbar = targetPanel?.querySelector('.file-editor-toolbar');
+              const undo = toolbar?.querySelector('[data-editor-undo]');
+              const box = toolbar?.getBoundingClientRect();
+              return toolbar && {hidden: toolbar.hidden, undoHidden: Boolean(undo?.hidden),
+                undoDisabled: Boolean(undo?.disabled), rect: box && {top: box.top, bottom: box.bottom, height: box.height}};
+            })(),
+            rect: rect && {x: rect.x, y: rect.y, top: rect.top, right: rect.right,
+              bottom: rect.bottom, left: rect.left, width: rect.width, height: rect.height},
+            frames: frames.map(describeFrame),
+          };
+          state.events.push(sample);
+          if (state.events.length > 40) state.events.splice(0, state.events.length - 40);
+          return sample;
+        };
+      }
+      return window.__captureHtmlFrameIdentityDiagnostic(item, phase);
+    """, item, phase, enable)
 
 
 @pytest.mark.required_browser
@@ -134,9 +215,10 @@ def test_editor_color_scheme_updates_open_html_textedit(browser, tmp_path, follo
 def test_html_editor_hides_theme_button_in_each_mode(browser, tmp_path):
     item = mount_html_split(browser, tmp_path, '<body style="background:salmon"><p>HTML colors</p>')
     wait = WebDriverWait(browser, 6)
-    for mode in ('split', 'edit', 'preview'):
-        if mode != 'split':
-            wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, f'[data-editor-mode="{mode}"]')).click()
+    transitions = (('split', None), ('edit', 'preview'), ('split', 'preview'), ('preview', 'edit'))
+    for mode, toggle in transitions:
+        if toggle:
+            wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, f'[data-editor-mode="{toggle}"]')).click()
         state = wait.until(lambda driver: driver.execute_script("""
           const [item, mode] = arguments;
           const panel = panelNodes.get(item);
@@ -333,7 +415,10 @@ def test_html_split_syncs_rendered_scroll_and_source_caret(browser, tmp_path, sa
             reverse['error'] is not None and abs(reverse['error']) < 3
         )
 
-    wait.until(reverse_aligned, 'TextEdit wheel did not move the same semantic position to the ViewEdit midpoint')
+    try:
+        wait.until(reverse_aligned, 'TextEdit wheel did not move the same semantic position to the ViewEdit midpoint')
+    except TimeoutException as error:
+        raise TimeoutException(f'{error.msg}; last reverse sample: {reverse!r}') from error
     assert browser.execute_script("""
       const frame = panelNodes.get(arguments[0]).querySelector('iframe');
       return frame.getAttribute('sandbox') === 'allow-same-origin' &&
@@ -547,22 +632,34 @@ def test_html_preview_link_popup_opens_new_tab(browser, tmp_path, sandbox_events
     url = fixture_page_url(target_page, '#destination')
     source = '<p><a style="font:12px/1 sans-serif" href="' + html.escape(url, quote=True) + '"><strong>Example link</strong></a></p>'
     item = mount_split_file(browser, tmp_path, source, '/home/test/links.html', 'xml', sandbox_events=sandbox_events, mode='preview')
+    frame_element = wait_for_html_preview(browser, item, 'strong', require_links=True)
+    frame_before = _frame_identity_diagnostics(browser, item, 'before-link-hit-test', enable=True)
     point = wait.until(lambda driver: driver.execute_script("""
-      const frame = panelNodes.get(arguments[0])?.querySelector('iframe');
+      const [item, expectedFrame] = arguments;
+      window.__captureHtmlFrameIdentityDiagnostic?.(item, 'before-hit-test');
+      const frame = htmlEditorPreviewFrame(panelNodes.get(item));
+      if (frame !== expectedFrame) return false;
       const link = frame?.contentDocument?.querySelector('strong');
       if (!link) return false;
       link.addEventListener('pointerover', () => { window.__htmlLinkEntered = performance.now(); }, {once: true});
       const inner = link.getBoundingClientRect(), outer = frame.getBoundingClientRect();
       return {x: outer.x + inner.x + inner.width / 2, y: outer.y + inner.bottom - 1,
         linkTop: outer.y + inner.top, linkBottom: outer.y + inner.bottom};
-    """, item))
+    """, item, frame_element))
     pointer = {axis: point[axis] for axis in ('x', 'y')}
     browser.execute_cdp_cmd('Input.dispatchMouseEvent', {'type': 'mouseMoved', **pointer})
-    popup = wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, '.viewedit-link-tooltip a'))
-    assert popup.text == url
-    assert popup.get_dom_attribute('target') == '_blank'
-    assert browser.execute_script('return performance.now() - window.__htmlLinkEntered') >= 1500
-    assert browser.execute_script("return panelNodes.get(arguments[0]).querySelector('iframe').getAttribute('sandbox')", item) == 'allow-same-origin'
+    _frame_identity_diagnostics(browser, item, 'after-pointer-move')
+    try:
+        popup = wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, '.viewedit-link-tooltip a'))
+    except TimeoutException as error:
+        raise TimeoutException(f'{error.msg}; frame identity diagnostics: '
+                               f'{_frame_identity_diagnostics(browser, item, "popup-timeout")!r}') from error
+    assert popup.text == url, (popup.text, frame_before, _frame_identity_diagnostics(browser, item, 'popup-text'))
+    assert popup.get_dom_attribute('target') == '_blank', (frame_before, _frame_identity_diagnostics(browser, item, 'popup-target'))
+    assert browser.execute_script('return performance.now() - window.__htmlLinkEntered') >= 1500, (
+        frame_before, _frame_identity_diagnostics(browser, item, 'popup-delay'))
+    assert browser.execute_script("return panelNodes.get(arguments[0]).querySelector('iframe').getAttribute('sandbox')", item) == 'allow-same-origin', (
+        frame_before, _frame_identity_diagnostics(browser, item, 'popup-sandbox'))
     handles = set(browser.window_handles)
     original = browser.current_window_handle
     try:
@@ -574,13 +671,27 @@ def test_html_preview_link_popup_opens_new_tab(browser, tmp_path, sandbox_events
             'type': 'mouseMoved', 'x': point['x'] + 2,
             'y': popup_box['top'] + 2 if below else popup_box['bottom'] - 2,
         })
-        assert browser.find_elements(By.CSS_SELECTOR, '.viewedit-link-tooltip a'), 'Popup closed on the path from its link'
+        _frame_identity_diagnostics(browser, item, 'after-popup-path-hover')
+        assert browser.find_elements(By.CSS_SELECTOR, '.viewedit-link-tooltip a'), (
+            'Popup closed on the path from its link', frame_before,
+            _frame_identity_diagnostics(browser, item, 'popup-path-assertion'))
         ActionChains(browser).move_to_element(popup).pause(0.4).click().perform()
-        added = wait.until(lambda driver: set(driver.window_handles) - handles)
+        frame_after_popup_click = _frame_identity_diagnostics(browser, item, 'after-popup-click')
+        try:
+            added = wait.until(lambda driver: set(driver.window_handles) - handles)
+        except TimeoutException as error:
+            raise TimeoutException(f'{error.msg}; frame identities before/after popup click: '
+                                   f'{frame_before!r}, {frame_after_popup_click!r}') from error
         browser.switch_to.window(added.pop())
-        wait.until(lambda driver: driver.current_url == url)
-        assert browser.find_element(By.ID, 'destination').text == 'Destination'
-        assert browser.execute_script('return window.opener === null')
+        try:
+            wait.until(lambda driver: driver.current_url == url)
+        except TimeoutException as error:
+            raise TimeoutException(f'{error.msg}; frame identities before/after popup click: '
+                                   f'{frame_before!r}, {frame_after_popup_click!r}') from error
+        assert browser.find_element(By.ID, 'destination').text == 'Destination', (
+            frame_before, frame_after_popup_click)
+        assert browser.execute_script('return window.opener === null'), (
+            frame_before, frame_after_popup_click)
     finally:
         for handle in set(browser.window_handles) - handles:
             browser.switch_to.window(handle)
@@ -1123,7 +1234,9 @@ def test_editor_preview_mode_hides_codemirror_only_toolbar_buttons(browser, tmp_
                 setFileEditorViewMode(path, mode, item);
                 renderFileEditorPanel(panel, item);
                 const toolbar = panel.querySelector('.file-editor-toolbar')?.getBoundingClientRect();
+                const left = panel.querySelector('.file-editor-toolbar-left')?.getBoundingClientRect();
                 const font = panel.querySelector('.file-editor-preview-font-panel')?.getBoundingClientRect();
+                const right = panel.querySelector('.file-editor-toolbar-right')?.getBoundingClientRect();
                 return {{
                   gutterHidden: panel.querySelector('.file-editor-gutter-panel')?.hidden === true,
                   wrapHidden: panel.querySelector('.file-editor-wrap-panel')?.hidden === true,
@@ -1140,7 +1253,7 @@ def test_editor_preview_mode_hides_codemirror_only_toolbar_buttons(browser, tmp_
                   fontHidden: panel.querySelector('.file-editor-preview-font-panel')?.hidden === true,
                   pathText: panel.querySelector('.file-editor-path')?.textContent || '',
                   pathTitle: panel.querySelector('.file-editor-path')?.title || '',
-                  fontCenterDelta: toolbar && font ? Math.abs((font.left + font.width / 2) - (toolbar.left + toolbar.width / 2)) : 999,
+                  fontBetweenZones: Boolean(toolbar && left && font && right && left.right <= font.left + 1 && font.right <= right.left + 1),
                 }};
               }};
               setFileEditorViewMode(path, 'edit', item);
@@ -1169,7 +1282,7 @@ def test_editor_preview_mode_hides_codemirror_only_toolbar_buttons(browser, tmp_
     assert metrics["preview"]["fontHidden"] is False, metrics
     assert metrics["preview"]["pathText"] == "~/repo/DONE.md", metrics
     assert metrics["preview"]["pathTitle"] == "/home/test/repo/DONE.md", metrics
-    assert metrics["preview"]["fontCenterDelta"] <= 1.5, metrics
+    assert metrics["preview"]["fontBetweenZones"], metrics
     assert metrics["split"]["modeHidden"] is False, metrics
     assert metrics["split"]["gutterHidden"] is False, metrics
     assert metrics["split"]["wrapHidden"] is False, metrics
@@ -1985,7 +2098,7 @@ def test_markdown_prosemirror_blockquoted_fence_keeps_event_loop_responsive(brow
               timeoutMs: 1000,
               description: 'event loop after blockquoted JSON ViewEditor',
             });
-            const modeButton = panel.querySelector('[data-action="editor-mode"][data-editor-mode="split"]');
+            const modeButton = panel.querySelector('[data-action="editor-mode"][data-editor-mode="edit"]');
             const actionStarted = performance.now();
             modeButton.click();
             const actionSyncMs = performance.now() - actionStarted;
@@ -2603,11 +2716,13 @@ def test_markdown_viewedit_noop_flush_preserves_source_and_skips_autosave(browse
             const view = panel._pmView;
             view.focus();
             view.dispatch(view.state.tr.setSelection(YOmuxProseMirror.TextSelection.near(view.state.doc.resolve(1))));
-            flushProseMirrorSource(panel, path);
+            const flushed = flushProseMirrorSource(panel, path);
+            const hasPendingAutosave = Boolean(panel._pmAutosaveTimer) || fileEditorAutosaveTimers.has(path);
             destroyProseMirrorPanel(panel);
-            await new Promise(resolve => setTimeout(resolve, 50));
             const state = fileState.get(path);
             done({
+              flushed,
+              hasPendingAutosave,
               content: state?.content || '',
               original: state?.original || '',
               dirty: state?.dirty === true,
@@ -2790,9 +2905,11 @@ def test_markdown_prosemirror_image_paste_uses_view_selection(browser, tmp_path)
             await window.__yomuxTestWaitFor(() => typeof releaseUpload === 'function');
             view.dispatch(view.state.tr.setSelection(YOmuxProseMirror.TextSelection.create(view.state.doc, 1)));
             releaseUpload();
-            await new Promise(resolve => setTimeout(resolve, 2250));
+            const expectedMarkdown = '![screen](PASTE-VIEW/screen.png)';
+            await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content.includes(expectedMarkdown)
+              && panel._pmView.dom.querySelector('img'), {timeoutMs: 8000, description: 'pasted Markdown image and source'});
             const image = panel._pmView.dom.querySelector('img');
-            await new Promise(resolve => image?.naturalWidth > 0 ? resolve() : image?.addEventListener('load', resolve, {once: true}));
+            await image.decode();
             const afterPaste = {source: fileEditorPanelState(panel).content, serialized: serializeProseMirrorSource(panel), image: Boolean(image), imageSource: image?.dataset.resolvedPath || '', imageReady: image?.naturalWidth > 0, pmText: panel._pmView.state.doc.textContent};
             if (!afterPaste.source.includes('![screen](PASTE-VIEW/screen.png)')) throw new Error(JSON.stringify(afterPaste));
             done({prevented: event.defaultPrevented, source: afterPaste.source, serialized: afterPaste.serialized, image: afterPaste.image, imageSource: afterPaste.imageSource, imageReady: afterPaste.imageReady, pmText: afterPaste.pmText, cm: panel._cmView.state.doc.toString(), selection: panel._pmView.state.selection.from, errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
@@ -2965,7 +3082,6 @@ def test_markdown_vieweditor_failure_claims_image_paste_without_terminal_fallbac
             transfer.items.add(new File([png], 'screen.png', {type: 'image/png'}));
             const event = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: transfer});
             panel.querySelector('[data-editor-surface="view-editor"]').dispatchEvent(event);
-            await new Promise(resolve => setTimeout(resolve, 100));
             window.uploadFiles = originalUploadFiles;
             done({prevented: event.defaultPrevented, terminalUploads: terminalUploads.length, error: panel._pmError, status: document.getElementById('status')?.textContent || '', errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
           } catch (error) {
@@ -3047,8 +3163,12 @@ def test_markdown_prosemirror_supports_safe_html_round_trip(browser, tmp_path):
             panelNodes.set(item, panel);
             document.getElementById('grid').append(panel);
             renderFileEditorPanel(panel, item);
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await window.__yomuxTestWaitFor(() => panel._pmView || panel._pmError,
+              {timeoutMs: 12000, description: 'safe HTML ProseMirror initialization'});
             if (!panel._pmView) throw new Error(panel._pmError || 'safe HTML ProseMirror ViewEditor did not initialize');
+            await window.__yomuxTestWaitFor(() => panel._pmView.dom.querySelector('details > summary')
+              && panel._pmView.dom.querySelector('mark') && panel._pmView.dom.querySelector('img'),
+              {timeoutMs: 5000, description: 'safe HTML ViewEdit DOM'});
             const serialized = serializeProseMirrorSource(panel);
             const dom = panel._pmView.dom;
             const reopened = prosemirrorMarkdownParser(window.YOmuxProseMirror, prosemirrorMarkdownSchema(window.YOmuxProseMirror)).parse(serialized);
@@ -3111,8 +3231,12 @@ def test_markdown_prosemirror_supports_tables_round_trip(browser, tmp_path):
             panelNodes.set(item, panel);
             document.getElementById('grid').append(panel);
             renderFileEditorPanel(panel, item);
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await window.__yomuxTestWaitFor(() => panel._pmView || panel._pmError,
+              {timeoutMs: 12000, description: 'table ProseMirror initialization'});
             if (!panel._pmView) throw new Error(panel._pmError || 'table ProseMirror ViewEditor did not initialize');
+            await window.__yomuxTestWaitFor(() => panel._pmView.dom.querySelectorAll('th').length === 3
+              && panel._pmView.dom.querySelectorAll('tr').length === 3,
+              {timeoutMs: 5000, description: 'table ViewEdit DOM'});
             const dom = panel._pmView.dom;
             done({
               serialized: serializeProseMirrorSource(panel),
@@ -3624,11 +3748,13 @@ def test_markdown_split_click_lines_up_both_sides_like_html(browser, tmp_path):
           const marker = [...rich.dom.querySelectorAll('.split-editor-caret')].find(node => node.getClientRects().length);
           const layer = splitCodeMirrorCarets.get(text), guide = layer && text.state.field(layer.field);
           const head = text.hasFocus ? text.state.selection.main.head : guide?.head;
+          const toolbar = panel.querySelector('.file-editor-toolbar');
           return {
             textFocused: text.hasFocus, richFocused: rich.hasFocus(),
             text: Number.isInteger(head) ? text.coordsAtPos(head)?.top : null,
             rich: rich.hasFocus() ? rich.coordsAtPos(rich.state.selection.head).top : marker?.getBoundingClientRect().top,
             line: Number.isInteger(head) ? text.state.doc.lineAt(head).text : null,
+            toolbar: toolbar && {height: toolbar.getBoundingClientRect().height, hidden: toolbar.hidden, undoHidden: toolbar.querySelector('[data-editor-undo]')?.hidden},
           };
         """, item)
 
@@ -3663,9 +3789,15 @@ def test_markdown_split_click_lines_up_both_sides_like_html(browser, tmp_path):
       fileEditorSourceElement(panel, 'preview').scrollTop = 0;
       return offset;
     """, item)
-    point = WebDriverWait(browser, 4).until(lambda driver: driver.execute_script("""
-      const coords = panelNodes.get(arguments[0])._cmView.coordsAtPos(arguments[1]);
-      return coords && {x: coords.left + 1, y: (coords.top + coords.bottom) / 2};
+    point = WebDriverWait(browser, 10).until(lambda driver: driver.execute_script("""
+      const text = panelNodes.get(arguments[0])._cmView;
+      const coords = text.coordsAtPos(arguments[1]);
+      if (!coords) return null;
+      const x = coords.left + 1, y = (coords.top + coords.bottom) / 2;
+      const bounds = text.scrollDOM.getBoundingClientRect();
+      const hit = text.posAtCoords({x, y});
+      return coords.top >= bounds.top && coords.bottom <= bounds.bottom
+        && Number.isInteger(hit) && Math.abs(hit - arguments[1]) <= 1 ? {x, y} : null;
     """, item, offset))
     _cdp_click_point(browser, point)
     wait_lined_up("textFocused", "Paragraph 90 words.")
@@ -3694,11 +3826,15 @@ def test_markdown_split_source_and_viewedit_converge_after_each_surface_blurs(br
           await window.__yomuxTestWaitFor(() => panel._pmView && panel._cmView);
           panel._pmView.dispatch(panel._pmView.state.tr.insertText('V'));
           panel._pmView.dom.dispatchEvent(new FocusEvent('blur', {bubbles: false}));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content === 'Vone two'
+            && panel._cmView.state.doc.toString() === 'Vone two',
+            {timeoutMs: 5000, description: 'ViewEdit blur source and TextEdit synchronization'});
           const afterViewBlur = {source: fileEditorPanelState(panel).content, cm: panel._cmView.state.doc.toString()};
           panel._cmView.dispatch({changes: {from: panel._cmView.state.doc.length, insert: ' T'}});
           panel._cmView.contentDOM.dispatchEvent(new FocusEvent('blur', {bubbles: false}));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content === 'Vone two T'
+            && panel._pmView.state.doc.textContent === 'Vone two T',
+            {timeoutMs: 5000, description: 'TextEdit blur source and ViewEdit synchronization'});
           done({
             afterViewBlur,
             source: fileEditorPanelState(panel).content,
@@ -3745,18 +3881,26 @@ def test_markdown_split_enter_middle_and_end_have_distinct_markdown_results(brow
           middleView.dispatch(middleView.state.tr.setSelection(YOmuxProseMirror.TextSelection.create(middleView.state.doc, 6)));
           middleView.someProp('handleKeyDown', handler => handler(middleView, new KeyboardEvent('keydown', {key: 'Enter'})));
           middleView.dom.dispatchEvent(new FocusEvent('blur'));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          const paragraphBreak = String.fromCharCode(10).repeat(2);
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(middle).content === `hello${paragraphBreak}world`
+            && middle._cmView.state.doc.toString() === `hello${paragraphBreak}world`,
+            {timeoutMs: 5000, description: 'middle Enter source and TextEdit synchronization'});
           const middleSource = fileEditorPanelState(middle).content;
           const end = await makePanel('/home/test/yolomux.dev/END.md', 'helloworld');
           const endView = end._pmView;
           endView.dispatch(endView.state.tr.setSelection(YOmuxProseMirror.TextSelection.create(endView.state.doc, endView.state.doc.content.size - 1)));
           endView.someProp('handleKeyDown', handler => handler(endView, new KeyboardEvent('keydown', {key: 'Enter'})));
           endView.dom.dispatchEvent(new FocusEvent('blur'));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(end).content.endsWith(paragraphBreak)
+            && end._cmView.state.doc.toString() === fileEditorPanelState(end).content,
+            {timeoutMs: 5000, description: 'end Enter source and TextEdit synchronization'});
           const endSource = fileEditorPanelState(end).content;
           endView.dispatch(endView.state.tr.insertText('typed'));
           endView.dom.dispatchEvent(new FocusEvent('blur'));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(end).content.includes('typed')
+            && end._cmView.state.doc.toString() === fileEditorPanelState(end).content
+            && serializeProseMirrorSource(end) === fileEditorPanelState(end).content,
+            {timeoutMs: 5000, description: 'end paragraph typing source and TextEdit synchronization'});
           const result = {
             middleSource,
             endSource,
@@ -3773,6 +3917,7 @@ def test_markdown_split_enter_middle_and_end_have_distinct_markdown_results(brow
         })().catch(error => done({error: String(error?.stack || error)}));
         """
     )
+    assert "error" not in metrics, metrics
     assert metrics["middleSource"] == "hello\n\nworld", metrics
     assert metrics["endSource"].endswith("\n\n"), metrics
     assert "<br>" not in metrics["endAfterTyping"], metrics
@@ -3805,7 +3950,10 @@ def test_markdown_viewedit_never_renders_literal_br_and_keeps_explicit_breaks(br
               panel._pmView.dispatch(panel._pmView.state.tr.insertText('!', panel._pmView.state.doc.content.size - 1));
               await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content.includes('!'));
               panel._pmView.dom.dispatchEvent(new FocusEvent('blur'));
-          await new Promise(resolve => setTimeout(resolve, 100));
+          const explicitBreak = `before<br>${String.fromCharCode(10)}after!`;
+          await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content === explicitBreak
+            && panel._cmView.state.doc.toString() === explicitBreak,
+            {timeoutMs: 5000, description: 'explicit break blur source and TextEdit synchronization'});
           const metrics = {
             html: panel._pmView.dom.innerHTML,
             text: panel._pmView.state.doc.textContent,
@@ -4154,6 +4302,84 @@ def test_markdown_viewedit_table_link_context_menu_opens(browser, tmp_path):
     ], metrics
     assert metrics["labels"][-2:] == ["Delete row", "Delete column"], metrics
     assert metrics["errors"] == [] and metrics["rejections"] == [], metrics
+
+
+@pytest.mark.parametrize("action", ["add", "edit"])
+@pytest.mark.parametrize("mutation", ["before", "replace", "remark", "destroy"])
+def test_markdown_link_dialog_tracks_its_original_target(browser, tmp_path, action, mutation):
+    load_live_runtime_boot_fixture(browser, tmp_path, "?sessions=1", sessions=["1"])
+    metrics = browser.execute_async_script(
+        """
+        const [action, mutation, done] = arguments;
+        (async () => {
+          const originalDialog = showFileEditorDecisionDialog;
+          let cleanupPath = null, cleanupItem = null, cleanupSource = null;
+          let finish = null, pending = null, result = null;
+          try {
+            const path = '/fixture/link-dialog.md', source = action === 'edit'
+              ? 'Before [target](https://example.com/old) after' : 'Before target after';
+            const item = fileEditorItemFor(path);
+            cleanupPath = path;
+            cleanupItem = item;
+            cleanupSource = source;
+            setFileState(path, {kind: 'text', content: source, original: source, dirty: false, language: 'markdown'});
+            setFileEditorViewMode(path, 'split', item);
+            addFileEditorTabItem(path, item);
+            const panel = createFileEditorPanel(item);
+            panelNodes.set(item, panel);
+            document.getElementById('grid').append(panel);
+            renderFileEditorPanel(panel, item);
+            await window.__yomuxTestWaitFor(() => panel._pmView);
+            const view = panel._pmView;
+            showFileEditorDecisionDialog = () => new Promise(resolve => { finish = resolve; });
+            view.dispatch(view.state.tr.setSelection(YOmuxProseMirror.TextSelection.create(view.state.doc, 8, 14)));
+            pending = action === 'edit' ? modifyMarkdownLinkUrl(view, view.dom.querySelector('a')) : addMarkdownLinkUrl(view);
+            if (mutation === 'before') view.dispatch(view.state.tr.insertText('new ', 1));
+            if (mutation === 'replace') view.dispatch(view.state.tr.insertText('CHANGED', 8, 14));
+            if (mutation === 'remark') view.dispatch(view.state.tr.addMark(8, 14, view.state.schema.marks.strong.create()));
+            const before = view.state.doc.toJSON();
+            if (mutation === 'destroy') destroyProseMirrorPanel(panel);
+            view._markdownLinkUrlDialogValue = 'https://example.com/new';
+            finish('save');
+            finish = null;
+            const applied = await pending;
+            result = {applied, before, after: view.state.doc.toJSON(), text: view.state.doc.textContent,
+              links: JSON.stringify(view.state.doc.toJSON()), errors: jsDebugFailureEvents('error')};
+          } catch (error) { result = {failure: String(error.stack || error)}; }
+          finally {
+            showFileEditorDecisionDialog = originalDialog;
+            if (finish) {
+              finish('cancel');
+              finish = null;
+            }
+            if (pending) await Promise.allSettled([pending]);
+            if (cleanupPath && cleanupItem) {
+              clearFileAutosaveTimer(cleanupPath);
+              releaseFileEditorItem(cleanupPath, cleanupItem);
+              clearFileAutosaveTimer(cleanupPath);
+              const state = fileStateFor(cleanupPath);
+              if (state) {
+                state.content = cleanupSource;
+                state.original = cleanupSource;
+                state.dirty = false;
+              }
+              deleteFileState(cleanupPath);
+            }
+          }
+          done(result);
+        })();
+        """, action, mutation,
+    )
+    assert "failure" not in metrics, metrics
+    assert metrics["applied"] is (mutation == "before"), metrics
+    if mutation == "before":
+        assert metrics["text"] == "new Before target after", metrics
+        assert 'https://example.com/new' in metrics["links"], metrics
+        text_nodes = metrics["after"]["content"][0]["content"]
+        assert [node["text"] for node in text_nodes if any(mark["type"] == "link" for mark in node.get("marks", []))] == ["target"], metrics
+    else:
+        assert metrics["after"] == metrics["before"], metrics
+    assert metrics["errors"] == [], metrics
 
 
 def test_markdown_viewedit_selected_text_context_menu_adds_url(browser, tmp_path):
@@ -4534,7 +4760,7 @@ def test_editor_preview_direct_media_formats_use_shared_dispatch(browser, tmp_pa
             hasInlineSvg: Boolean(panel.querySelector('svg')),
             mode: editorViewModeFor(panel.dataset.filePath, panel.dataset.layoutItem),
             editButtonHidden: panel.querySelector('[data-editor-mode="edit"]')?.hidden === true,
-            splitButtonHidden: panel.querySelector('[data-editor-mode="split"]')?.hidden === true,
+            splitButtonAbsent: !panel.querySelector('[data-editor-mode="split"]'),
             previewButtonHidden: panel.querySelector('[data-editor-mode="preview"]')?.hidden === true,
             zoomToolbarExists: Boolean(panel.querySelector('.file-editor-image-panel .file-editor-preview-zoom-toolbar')),
             zoomActions: Array.from(panel.querySelectorAll('.file-editor-image-panel [data-preview-zoom-action]')).map(button => button.dataset.previewZoomAction),
@@ -4570,7 +4796,7 @@ def test_editor_preview_direct_media_formats_use_shared_dispatch(browser, tmp_pa
             sandbox: pdfFrame?.getAttribute('sandbox'),
             fallbackText: pdf.panel.querySelector('.file-editor-preview-fallback')?.textContent || '',
             editButtonHidden: pdf.panel.querySelector('[data-editor-mode="edit"]')?.hidden === true,
-            splitButtonHidden: pdf.panel.querySelector('[data-editor-mode="split"]')?.hidden === true,
+            splitButtonAbsent: !pdf.panel.querySelector('[data-editor-mode="split"]'),
             previewButtonHidden: pdf.panel.querySelector('[data-editor-mode="preview"]')?.hidden === true,
           },
           audio: {
@@ -4620,7 +4846,7 @@ def test_editor_preview_direct_media_formats_use_shared_dispatch(browser, tmp_pa
         assert metrics[key]["mode"] == "preview", metrics
         assert metrics[key]["previewButtonHidden"] is False, metrics
         assert metrics[key]["editButtonHidden"] is True, metrics
-        assert metrics[key]["splitButtonHidden"] is True, metrics
+        assert metrics[key]["splitButtonAbsent"] is True, metrics
         assert metrics[key]["zoomToolbarExists"] is True, metrics
         assert metrics[key]["zoomActions"] == ["out", "fit", "actual", "in"], metrics
         assert metrics[key]["zoomPan"] == "1", metrics
@@ -4654,7 +4880,7 @@ def test_editor_preview_direct_media_formats_use_shared_dispatch(browser, tmp_pa
     assert "spec.pdf" in metrics["pdf"]["iframeSrc"], metrics
     assert metrics["pdf"]["sandbox"] is None, metrics
     assert "Open" in metrics["pdf"]["fallbackText"] and "Download" in metrics["pdf"]["fallbackText"], metrics
-    assert metrics["pdf"]["editButtonHidden"] is True and metrics["pdf"]["splitButtonHidden"] is True, metrics
+    assert metrics["pdf"]["editButtonHidden"] is True and metrics["pdf"]["splitButtonAbsent"] is True, metrics
     assert metrics["pdf"]["previewButtonHidden"] is False, metrics
     assert metrics["audio"]["mediaSrc"].startswith("blob:"), metrics
     assert metrics["audio"]["controls"] is True, metrics
@@ -4975,9 +5201,13 @@ def test_editor_opens_jsonl_table_preview_by_default_and_keeps_raw_edit(browser,
             const editButton = panel?.querySelector('[data-editor-mode="edit"]');
             editButton?.click();
             await frame();
+            const afterTextEdit = editorViewModeFor(path, item);
+            panel?.querySelector('[data-editor-mode="preview"]')?.click();
+            await frame();
             done({
               initial,
               editButtonVisible: editButton?.hidden === false,
+              afterTextEdit,
               finalMode: editorViewModeFor(path, item),
               editorHidden: panel?.querySelector('.file-editor-codemirror-panel')?.hidden === true,
               errors: jsDebugFailureEvents('error'),
@@ -4994,6 +5224,7 @@ def test_editor_opens_jsonl_table_preview_by_default_and_keeps_raw_edit(browser,
     assert metrics["initial"]["headers"] == ["type", "session", "message"], metrics
     assert metrics["initial"]["rows"] == 3 and metrics["initial"]["unparsed"] == "{still-streaming", metrics
     assert metrics["editButtonVisible"] is True, metrics
+    assert metrics["afterTextEdit"] == "split", metrics
     assert metrics["finalMode"] == "edit" and metrics["editorHidden"] is False, metrics
     assert metrics["errors"] == [] and metrics["rejections"] == [], metrics
 
@@ -5901,7 +6132,7 @@ def test_preview_registry_structured_table_and_offline_markdown(browser, tmp_pat
     assert "JSONL preview" in metrics["jsonl"]["header"], metrics
     assert metrics["jsonl"]["headers"] == ["timestamp", "type", "payload"], metrics
     assert metrics["jsonl"]["cells"][0:3] == ["2026-07-12T19:00:00Z", "assistant", '{"message":"short"}'], metrics
-    assert metrics["jsonl"]["modeButtons"][:3] == ["edit", "preview", "split"], metrics
+    assert metrics["jsonl"]["modeButtons"] == ["edit", "preview"], metrics
     assert metrics["jsonl"]["tableOverflowX"] == "auto", metrics
     for theme in ("darkTheme", "lightTheme"):
         assert abs(metrics["jsonl"][theme]["headingLeft"] - metrics["jsonl"][theme]["cellLeft"]) < 0.5, metrics
@@ -7551,6 +7782,7 @@ def test_markdown_preview_html_callout_uses_dark_highlight_in_dark_mode(browser,
         document.head.append(highlightCss);
         window.hljs = {highlightElement(block) { block.classList.add('hljs'); }};
         window.marked = {...window.marked,
+          Marked: class { parse(...args) { return window.marked.parse(...args); } },
           parse() {
             return `
               <table id="normal"><tr><td id="normal-cell">Normal dark preview table</td></tr></table>
@@ -7605,12 +7837,14 @@ python -V
         preview.style.position = 'static';
         container.append(preview);
         document.querySelector('#grid').replaceChildren(container);
-        renderEditorPreviewPane(preview, path, content, {context: 'preview'});
+        renderEditorPreviewPane(preview, path, content, {context: 'preview', force: true});
         document.querySelectorAll('.markdown-html-light-bg').forEach(element => element.classList.remove('markdown-html-light-bg'));
         const alertSourceAnchor = document.createElement('span');
         alertSourceAnchor.className = 'markdown-source-anchor';
         alertSourceAnchor.dataset.sourceLine = '1';
-        document.querySelector('#md-caution-list').append(alertSourceAnchor);
+        const cautionList = document.querySelector('#md-caution-list');
+        if (!cautionList) throw new Error(`missing rendered callout; marked=${typeof window.marked}/${typeof window.marked?.parse}/${typeof window.marked?.Marked}; parser=${markdownPreviewHtml(content).slice(0, 500)}; preview=${preview.innerHTML.slice(0, 500)}`);
+        cautionList.append(alertSourceAnchor);
         const style = selector => getComputedStyle(document.querySelector(selector));
         const firstVisibleNode = selector => {
           const element = document.querySelector(selector);

@@ -36,7 +36,6 @@ TEXT_SHAPE_ASSERTION_ALLOWLIST: Final[dict[str, str]] = {
     "tests/test_fixture_content_root.py:test_identical_worker_sequence_and_name_are_isolated_by_process_root": "Reading each emitted page proves two fixture owners with identical worker and file names preserve their distinct content rather than overwrite one another.",
     "tests/test_fixture_content_root.py:test_process_crash_leaves_no_repository_fixture_artifact": "The crashed child must leave its actual page content in the private fixture root while leaving the repository empty, checked alongside the child's exit status and root identity.",
     "tests/test_gate_agent_state.py:test_f6_record_does_not_claim_the_retired_clause_for_a_current_failure": "The emitted diagnostic record must omit the retired verdict at every nesting level while preserving the actual stalled-consumer evidence checked in adjacent assertions.",
-    "tests/test_live_browser_soak.py:test_write_artifact_preserves_identity_and_failure_shape": "The emitted private soak artifact must retain the concrete failed request ID alongside the file mode and complete identity contract exercised by this writer test.",
     "tests/test_local_services_launch.py:test_registry_reclaims_dead_legacy_record_for_inert_socket_without_signalling": "Registry cleanup must preserve the actual inert socket placeholder content while removing only the stale record and sending no signals.",
     "tests/test_migrate_yomux_data.py:test_apply_backups_then_rollback_restores_roots_without_losing_sidecars": "A completed migration and rollback must preserve the actual original authentication file text, database sidecars and recovery tree signature.",
     "tests/test_migrate_yomux_data.py:test_partial_apply_keeps_recovery_mapping_and_can_roll_back": "After an injected second-root move failure, rollback must restore the original first-root file content and remove only its moved target.",
@@ -48,7 +47,7 @@ TEXT_SHAPE_ASSERTION_ALLOWLIST: Final[dict[str, str]] = {
     "tests/test_settings.py:test_settings_round_trip_with_atomic_template": "The persisted settings template's user-facing heading is an intentional format contract alongside the test's parsed settings round-trip assertions.",
     "tests/test_static_build.py:test_write_asset_removes_temporary_file_after_write_or_fsync_failure": "Injected write and fsync failures must leave the actual published asset content unchanged and remove every staged temporary file.",
     "tests/test_yostats_active_browser_window.py:test_active_browser_window_reads_service_records_without_starting_another_app": "The capture tool must inspect existing service records through the exercised runtime_service_pids owner and must not regain the retired app-starting runtime-report source path.",
-    "tests/test_stats_current_prune_schedule.py:test_preferences_panel_offers_the_schedule_in_the_stats_section": "The client must render the server-owned prune-time choices and must never spell its own copy of the default; that wiring is the contract, and the values themselves are proven behaviourally at test_default_prune_time_is_half_past_two_and_is_offered.",
+    "tests/test_stats_current_prune_schedule.py:test_preferences_panel_offers_the_schedule_in_the_stats_section": "The client must render the server-owned prune-time choices and must never spell its own copy of the default; that wiring is the contract, and the settings admission tests retain valid choices and reject malformed local-time values.",
     "tests/test_auth_config.py:test_missing_auth_yaml_creates_commented_starter": "The shipped starter-file comments are the user-facing configuration contract.",
     "tests/test_auth_config.py:test_legacy_placeholder_auth_yaml_is_replaced_with_commented_starter": "The migration writes the same documented starter-file contract.",
     "tests/test_auth_config.py:test_uncommented_auth_yaml_is_active": "The parser's active-versus-commented configuration grammar is intentionally text-defined.",
@@ -105,7 +104,7 @@ TEXT_SHAPE_ASSERTION_ALLOWLIST: Final[dict[str, str]] = {
 # text-shape assertion to an already allowlisted function still fails the guard
 # until a reviewer deliberately updates this value and its reason. The sequence
 # is stable when unrelated code moves an assertion to a different source line.
-TEXT_SHAPE_ASSERTION_INVENTORY_SHA256: Final[str] = "bbbc450e0d0a518e74b2209fbb98b755e9f945f3f8c666c874e55195876ae301"
+TEXT_SHAPE_ASSERTION_INVENTORY_SHA256: Final[str] = "2b5bc3855fe3489e1251ca993aee90e3bde35e25c55c0f1615cf133866803197"
 
 
 @dataclass(frozen=True, slots=True)

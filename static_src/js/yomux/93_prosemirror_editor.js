@@ -125,6 +125,7 @@ function prosemirrorMarkdownSchema(api) {
     attrs: {
       ...nodes.get('image').attrs,
       width: {default: null},
+      height: {default: null},
     },
   });
   nodes = nodes.addBefore('blockquote', 'details', {
@@ -237,6 +238,11 @@ function prosemirrorInlineCodeEnd(tokens, index) {
 function prosemirrorMarkdownParser(api, schema) {
   const parser = api.defaultMarkdownParser;
   const tokenizer = new api.MarkdownIt({html: true, breaks: false});
+  // markdown-it rejects data:image/svg+xml, so an embedded drawing (Embed SVG, embedded drag)
+  // would reopen as literal text. A picture cannot run the SVG's scripts, so it is accepted like
+  // the raster data URIs markdown-it already allows; links still use the stock check.
+  const validateLink = tokenizer.validateLink.bind(tokenizer);
+  tokenizer.validateLink = url => /^\s*data:image\/svg\+xml[;,]/i.test(url) || validateLink(url);
   tokenizer.enable('strikethrough');
   tokenizer.inline.ruler.before('escape', 'tex_math', (state, silent) => {
     const math = markdownTexMathAt(state.src, state.pos);
@@ -288,7 +294,8 @@ function prosemirrorMarkdownParser(api, schema) {
         src: image.getAttribute('src'),
         alt: image.getAttribute('alt'),
         title: image.getAttribute('title'),
-        width: prosemirrorImageWidth(image.getAttribute('width')),
+        width: pictureSizeAttribute(image.getAttribute('width')),
+        height: pictureSizeAttribute(image.getAttribute('height')),
       };
     };
     const detailsOpenerEnds = new Map();
@@ -548,6 +555,15 @@ function prosemirrorMarkdownParser(api, schema) {
     softbreak: {node: 'soft_break'},
     html_break: {node: 'hard_break'},
     html_image: {node: 'image', getAttrs: token => token.meta},
+    // markdown-it splits escaped alt text ("\\_svg") into several children; the stock spec keeps only
+    // the first, so a move or edit would rewrite the alt as "_". Join every child's unescaped text.
+    image: {
+      ...parser.tokens.image,
+      getAttrs: (token, stream, index) => ({
+        ...parser.tokens.image.getAttrs(token, stream, index),
+        alt: (token.children || []).map(child => child.content).join('') || null,
+      }),
+    },
     markdown_comment_block: {node: 'markdown_comment_block', getAttrs: token => token.meta},
     markdown_comment_inline: {node: 'markdown_comment_inline', getAttrs: token => token.meta},
     markdown_literal_block: {node: 'markdown_literal_block', getAttrs: token => token.meta},
@@ -568,18 +584,13 @@ function prosemirrorMarkdownParser(api, schema) {
   return new api.MarkdownParser(schema, tokenizer, tokens);
 }
 
-function prosemirrorImageWidth(value) {
-  const width = String(value || '').trim();
-  return /^[1-9]\d*$/.test(width) ? width : null;
-}
-
 function prosemirrorImageFitPlugin(api) {
   const decorate = doc => {
     const decorations = [];
     doc.forEach((node, position) => {
       const image = node.firstChild;
       if (node.type.name === 'paragraph' && node.childCount === 1 && image.type.name === 'image' &&
-          markdownAutoFitSvg(image.attrs.src, image.attrs.width)) {
+          markdownAutoFitSvg(image.attrs.src, image.attrs.width || image.attrs.height)) {
         decorations.push(api.Decoration.node(position, position + node.nodeSize, {class: 'markdown-fit-svg'}));
       }
     });
@@ -630,7 +641,8 @@ function prosemirrorMarkdownSerializer(api, {explicitInline = false} = {}) {
   return new api.MarkdownSerializer({
     ...api.defaultMarkdownSerializer.nodes,
     image(state, node) {
-      if (!node.attrs.width) {
+      const width = pictureSizeAttribute(node.attrs.width), height = pictureSizeAttribute(node.attrs.height);
+      if (!width && !height) {
         api.defaultMarkdownSerializer.nodes.image(state, node);
         return;
       }
@@ -642,7 +654,8 @@ function prosemirrorMarkdownSerializer(api, {explicitInline = false} = {}) {
         "'": '&#39;',
       }[character]));
       const title = node.attrs.title ? ` title="${attr(node.attrs.title)}"` : '';
-      state.write(`<img src="${attr(node.attrs.src)}" alt="${attr(node.attrs.alt)}"${title} width="${node.attrs.width}">`);
+      const size = `${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''}`;
+      state.write(`<img src="${attr(node.attrs.src)}" alt="${attr(node.attrs.alt)}"${title}${size}>`);
     },
     paragraph(state, node, parent) {
       if (explicitInline) {
@@ -801,7 +814,7 @@ function bindProseMirrorSourceSelection(panel, dom, getPos, kind) {
     const range = sharedProseMirrorCoordinates(panel, 100)?.atoms.find(range => range.atom === kind && range.rich === position);
     if (!range) return;
     const view = panel._cmView;
-    revealSplitEditorSourceSelection(panel, range.source, range.sourceEnd);
+    revealSplitEditorSourceSelection(panel, range.source, range.sourceEnd, dom.getBoundingClientRect().top);
     panel._pmAtomSourceSelection = {dom, view, selection: view.state.selection};
   };
   dom.addEventListener('click', select);
@@ -811,19 +824,66 @@ function bindProseMirrorSourceSelection(panel, dom, getPos, kind) {
   };
 }
 
+// What a drag, copy or download needs to know about one picture node: where it is in ViewEdit and, in
+// Split, in TextEdit, and how its picture is described to other tabs, Finder and the clipboard.
+function prosemirrorImageMoveSource(panel, markdownPath, view, richFrom, coordinates) {
+  const node = view.state.doc.nodeAt(richFrom);
+  if (node?.type.name !== 'image') return null;
+  const range = panel._cmView
+    ? coordinates?.atoms.find(entry => entry.atom === 'Image' && entry.rich === richFrom)
+    : {source: richFrom, sourceEnd: richFrom + node.nodeSize};
+  if (!range) return null;
+  return {
+    panel, path: markdownPath, surface: 'view-editor', view,
+    from: range.source, to: range.sourceEnd,
+    richFrom, richTo: richFrom + node.nodeSize, sourceDoc: view.state.doc, node,
+    textDoc: panel._cmView?.state.doc || null,
+    imagePath: view.nodeDOM(richFrom)?.dataset?.resolvedPath || '', imageSrc: node.attrs.src || '', imageAlt: node.attrs.alt || '',
+  };
+}
+
 function prosemirrorImageNodeView(node, panel, markdownPath, getPos) {
   const image = document.createElement('img');
   const original = String(node.attrs.src || '');
   image.className = 'markdown-preview-image prosemirror-image';
+  image.draggable = true;
   image.alt = node.attrs.alt || '';
   if (node.attrs.title) image.title = node.attrs.title;
-  const width = prosemirrorImageWidth(node.attrs.width);
-  if (width) image.setAttribute('width', width);
+  for (const name of ['width', 'height']) {
+    const size = pictureSizeAttribute(node.attrs[name]);
+    if (size) image.setAttribute(name, size);
+  }
+  applyMarkdownPictureSize(image);
   image.dataset.originalSrc = original;
   image.loading = 'eager';
   image.decoding = 'async';
   image.style.display = 'inline-block';
   image.style.verticalAlign = 'text-bottom';
+  let dragId = null;
+  image.addEventListener('dragstart', event => {
+    const view = panel._pmView, richFrom = getPos();
+    // ViewEdit without the Split source pane has no CodeMirror source to map into. View-editor moves
+    // and cross-tab links only use the rich node range, so it stands in for the source range there.
+    const coordinates = view && panel._cmView ? sharedProseMirrorCoordinates(panel, 100) : null;
+    // Grabbing one of several selected pictures drags them all; grabbing any other picture drags only it.
+    const selected = prosemirrorSelectedPictures(panel);
+    const positions = selected.length > 1 && selected.includes(richFrom) ? selected : [richFrom];
+    const sources = view ? positions.map(position => prosemirrorImageMoveSource(panel, markdownPath, view, position, coordinates)) : [];
+    const source = sources[positions.indexOf(richFrom)];
+    if (!source || sources.some(entry => !entry)) {
+      event.preventDefault();
+      return;
+    }
+    if (sources.length > 1) source.group = sources.map(entry => (entry === source ? {...source} : entry));
+    // The dragged image is the highlighted source while the drop caret marks the target.
+    else if (view.state.selection.node !== source.node) {
+      view.dispatch(view.state.tr.setSelection(YOmuxProseMirror.Selection.fromJSON(view.state.doc, {type: 'node', anchor: richFrom})));
+    }
+    dragId = window.beginFileEditorImageMove?.(event, source) || null;
+    if (!dragId) event.preventDefault();
+    else event.stopPropagation();
+  });
+  image.addEventListener('dragend', () => window.finishFileEditorImageMove?.(dragId));
   let active = true;
   let loadFrame = 0;
   let resolveScheduledLoad = null;
@@ -1238,10 +1298,78 @@ function prosemirrorSupportedSource(path, state) {
     (!state._shareActive || fileEditorStateWritable(state));
 }
 
+// Myers' O(ND) character diff. The shared line diff builds a length-by-length grid and refuses past
+// a fixed size, so a long list whose re-serialization only re-spells a few escapes ("1." as "1\.")
+// could not be mapped at all. Here the cost follows the number of differences instead. Edits use
+// the fileMergeEdits shape: base[from, to) is replaced by `lines`.
+const SHARED_PROSEMIRROR_MAX_DIFFERENCES = 1000;
+
+function sharedProseMirrorCharacterEdits(base, target) {
+  let start = 0, baseEnd = base.length, targetEnd = target.length;
+  while (start < baseEnd && start < targetEnd && base[start] === target[start]) start += 1;
+  while (baseEnd > start && targetEnd > start && base[baseEnd - 1] === target[targetEnd - 1]) {
+    baseEnd -= 1;
+    targetEnd -= 1;
+  }
+  const a = base.slice(start, baseEnd), b = target.slice(start, targetEnd);
+  const n = a.length, m = b.length;
+  if (!n && !m) return [];
+  const limit = Math.min(n + m, SHARED_PROSEMIRROR_MAX_DIFFERENCES);
+  const offset = limit + 1;
+  const frontier = new Int32Array(2 * limit + 3);
+  const trace = [];
+  let steps = -1;
+  for (let d = 0; d <= limit && steps < 0; d += 1) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && frontier[offset + k - 1] < frontier[offset + k + 1])
+        ? frontier[offset + k + 1] : frontier[offset + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x += 1; y += 1; }
+      frontier[offset + k] = x;
+      if (x >= n && y >= m) { steps = d; break; }
+    }
+    trace.push(frontier.slice(offset - d - 1, offset + d + 2));
+  }
+  if (steps < 0) return null;
+  // Walk back from the end; each step is one deletion from `a` or one insertion from `b`.
+  const operations = [];
+  let x = n, y = m;
+  for (let d = steps; d > 0; d -= 1) {
+    const previous = trace[d - 1], at = k => previous[k + d];
+    const k = x - y;
+    const fromBelow = k === -d || (k !== d && at(k - 1) < at(k + 1));
+    const previousK = fromBelow ? k + 1 : k - 1;
+    const previousX = at(previousK), previousY = previousX - previousK;
+    while (x > previousX && y > previousY) { x -= 1; y -= 1; }
+    if (fromBelow) operations.push({at: x, insert: b[y - 1]});
+    else operations.push({at: x - 1, delete: true});
+    x = previousX;
+    y = previousY;
+  }
+  operations.reverse();
+  const edits = [];
+  for (const operation of operations) {
+    const position = start + operation.at;
+    let edit = edits.at(-1);
+    if (!edit || (operation.delete ? position !== edit.to : position !== edit.to)) {
+      edit = {from: position, to: position, lines: []};
+      edits.push(edit);
+    }
+    if (operation.delete) edit.to = position + 1;
+    else edit.lines.push(operation.insert);
+  }
+  return edits.flatMap(edit => edit.to - edit.from === edit.lines.length
+    ? edit.lines.flatMap((line, index) => {
+      const from = edit.from + index;
+      return line === base[from] ? [] : [{from, to: from + 1, lines: [line]}];
+    })
+    : [edit]);
+}
+
 function sharedProseMirrorSourceChanges(doc, start, raw, canonical, replacement) {
   const base = Array.from(canonical);
-  const local = fileMergeEdits(base, Array.from(replacement));
-  const spelling = raw === canonical ? [] : fileMergeEdits(base, Array.from(raw));
+  const local = sharedProseMirrorCharacterEdits(base, Array.from(replacement));
+  const spelling = raw === canonical ? [] : sharedProseMirrorCharacterEdits(base, Array.from(raw));
   if (!local || !spelling) return null;
   const rawOffsets = [start];
   for (const character of raw) rawOffsets.push(rawOffsets.at(-1) + character.length);
@@ -1440,37 +1568,55 @@ function sharedProseMirrorEdit(panel, transaction, includeNeighbors = false) {
   return includeNeighbors ? null : sharedProseMirrorEdit(panel, transaction, true);
 }
 
+// Undo a ViewEdit change that cannot be written into the shared Markdown. The rejected transaction is
+// never applied, so ProseMirror's state already equals TextEdit. The rendered DOM may not: node views
+// such as the task checkbox flip their own DOM and tell ProseMirror's mutation observer to ignore it,
+// and updateState with an identical state does not repaint. Marking every node dirty repaints them all.
+function undoUnmappedProseMirrorChange(panel, path, view) {
+  syncProseMirrorPanelSource(panel, path, fileEditorPanelState(panel));
+  view.docView?.markDirty?.(0, view.state.doc.content.size);
+  view.updateState(view.state);
+  setFileEditorPanelStatus(panel, t('editor.changeUndone'), 'warn');
+  return false;
+}
+
 function applySharedProseMirrorTransaction(panel, path, view, transaction) {
-  const state = fileEditorPanelState(panel);
   let edit;
   try {
     normalizeSharedProseMirrorEdit(transaction);
     edit = sharedProseMirrorEdit(panel, transaction);
   } catch (_) { edit = null; }
-  if (!edit) {
-    syncProseMirrorPanelSource(panel, path, state);
-    view.updateState(view.state);
-    setFileEditorPanelStatus(panel, 'This edit could not be mapped to the shared Markdown. Use TextEdit for this change.', 'warn');
-    return;
-  }
-  if (!edit.selectionOnly) {
-    panel._pmSource = edit.source;
-    if (panel._pmSourceLineMetadata !== edit.metadata) transaction.setMeta(panel._pmSourceLinePlugin, edit.metadata);
-    panel._pmSourceLineMetadata = edit.metadata;
-  }
-  view.updateState(view.state.apply(transaction));
-  panel._pmSourceDocument = view.state.doc;
-  if (!edit.selectionOnly) {
-    panel._pmApplyingSharedEdit = true;
-    try {
-      panel._cmView.dispatch({changes: edit.changes, annotations: panel._cmApi.Transaction.addToHistory.of(false)});
-      panel._pmSharedSourceDoc = panel._cmView.state.doc;
-    } finally {
-      panel._pmApplyingSharedEdit = false;
+  if (!edit) return undoUnmappedProseMirrorChange(panel, path, view);
+  const previous = {state: view.state, source: panel._pmSource, metadata: panel._pmSourceLineMetadata,
+    document: panel._pmSourceDocument};
+  try {
+    if (!edit.selectionOnly) {
+      panel._pmSource = edit.source;
+      if (panel._pmSourceLineMetadata !== edit.metadata) transaction.setMeta(panel._pmSourceLinePlugin, edit.metadata);
+      panel._pmSourceLineMetadata = edit.metadata;
     }
+    view.updateState(view.state.apply(transaction));
+    panel._pmSourceDocument = view.state.doc;
+    if (!edit.selectionOnly) {
+      panel._pmApplyingSharedEdit = true;
+      try {
+        panel._cmView.dispatch({changes: edit.changes, annotations: panel._cmApi.Transaction.addToHistory.of(false)});
+        panel._pmSharedSourceDoc = panel._cmView.state.doc;
+      } finally {
+        panel._pmApplyingSharedEdit = false;
+      }
+    }
+  } catch (_) {
+    // TextEdit refused the change after ViewEdit took it: put ViewEdit back so both show the old document.
+    panel._pmSource = previous.source;
+    panel._pmSourceLineMetadata = previous.metadata;
+    panel._pmSourceDocument = previous.document;
+    view.updateState(previous.state);
+    return undoUnmappedProseMirrorChange(panel, path, view);
   }
   restartProseMirrorCursorBlink(view);
   scheduleSplitEditorCaret(panel);
+  return true;
 }
 
 function refreshSharedProseMirrorAccess(panel) {
@@ -1915,7 +2061,7 @@ function scheduleSplitEditorCaret(panel, revealCaret = false) {
     }
     const textFocused = text?.hasFocus;
     const richFocused = rich?.hasFocus();
-    let source = null, rendered = -1, renderedSelection = null;
+    let source = null, rendered = -1, renderedSelection = null, reveal = null;
     const htmlGuide = frame && rememberSharedHtmlSelection(panel, frame);
     if (panel.isConnected && text && rich?.editable && fileEditorPanelMode(panel) === 'split') {
       if (textFocused) {
@@ -1924,7 +2070,8 @@ function scheduleSplitEditorCaret(panel, revealCaret = false) {
         const head = prosemirrorCaretDestination(rich, mapSharedProseMirrorPosition(coordinates, range.head, 'source').offset);
         if (range.empty) rendered = head;
         else renderedSelection = projectMarkdownSplitSelection(coordinates, range, 'source');
-        if (selection === text.state.selection && head >= 0) revealProseMirrorSplitCaret(panel, rich, text, range, head);
+        // The guide caret widget changes ViewEdit's line box, so the reveal measures after it is painted.
+        if (selection === text.state.selection && head >= 0) reveal = () => revealProseMirrorSplitCaret(panel, rich, text, range, head);
       } else if (richFocused) {
         const coordinates = sharedProseMirrorCoordinates(panel), range = rich.state.selection;
         if (range.empty) {
@@ -1936,23 +2083,30 @@ function scheduleSplitEditorCaret(panel, revealCaret = false) {
           }
         }
         // Like an HTML page caret, the ViewEdit caret's height is where TextEdit lines up its own.
-        if (source) source.clientTop = rich.coordsAtPos(range.head).top;
+        // A selected picture is measured from its top, which is where its source starts; aligning
+        // the source end there would put a wrapped image line several rows above the picture.
+        if (source) {
+          const atom = range.node && !range.empty;
+          if (atom) source.head = source.from;
+          source.clientTop = rich.coordsAtPos(atom ? range.from : range.head).top;
+        }
       }
     }
     const htmlSplitGuide = fileEditorPanelMode(panel) === 'split' ? htmlGuide : null;
     const guide = htmlSplitGuide || source;
     paintSplitCodeMirrorGuide(text, panel._cmApi, textFocused ? null : guide, guide ? panel : null);
-    if (!layer || richFocused) return;
-    const api = window.YOmuxProseMirror;
-    const marks = rendered >= 0
-      ? [api.Decoration.widget(rendered, createSplitEditorCaret, {key: 'split-editor-caret', side: 1})]
-      : Array.from(renderedSelection || [], ({from, to, node}) => {
-        const attrs = {class: node ? 'split-editor-selection split-editor-selection-atom' : 'split-editor-selection'};
-        return node ? api.Decoration.node(from, to, attrs) : api.Decoration.inline(from, to, attrs);
-      });
-    const decorations = api.DecorationSet.create(rich.state.doc, marks);
-    if (layer.getState(rich.state).eq(decorations)) return;
-    rich.updateState(rich.state.apply(rich.state.tr.setMeta(layer, decorations)));
+    if (layer && !richFocused) {
+      const api = window.YOmuxProseMirror;
+      const marks = rendered >= 0
+        ? [api.Decoration.widget(rendered, createSplitEditorCaret, {key: 'split-editor-caret', side: 1})]
+        : Array.from(renderedSelection || [], ({from, to, node}) => {
+          const attrs = {class: node ? 'split-editor-selection split-editor-selection-atom' : 'split-editor-selection'};
+          return node ? api.Decoration.node(from, to, attrs) : api.Decoration.inline(from, to, attrs);
+        });
+      const decorations = api.DecorationSet.create(rich.state.doc, marks);
+      if (!layer.getState(rich.state).eq(decorations)) rich.updateState(rich.state.apply(rich.state.tr.setMeta(layer, decorations)));
+    }
+    reveal?.();
   });
 }
 
@@ -2286,6 +2440,12 @@ function deleteProseMirrorBoundary(api, direction) {
       dispatch?.(state.tr.setSelection(api.TextSelection.create(state.doc, point.pos)).scrollIntoView());
       return true;
     }
+    const adjacentBreak = direction < 0 ? point.nodeBefore : point.nodeAfter;
+    if (adjacentBreak?.type.name === 'hard_break') {
+      const from = direction < 0 ? point.pos - adjacentBreak.nodeSize : point.pos;
+      if (dispatch) dispatch(state.tr.delete(from, from + adjacentBreak.nodeSize).scrollIntoView());
+      return true;
+    }
     if (!$from.parent.isTextblock || $from.parentOffset !== (direction < 0 ? 0 : $from.parent.content.size)) return false;
     if (prosemirrorTableCell($from.parent, state.schema)) return true;
     const adjacent = direction < 0 ? state.doc.resolve($from.before()).nodeBefore : state.doc.resolve($from.after()).nodeAfter;
@@ -2529,52 +2689,65 @@ async function markdownLinkUrlDialog(view, currentUrl, title) {
   return action === 'save' ? nextUrl : null;
 }
 
-async function modifyMarkdownLinkUrl(view, link) {
-  const currentUrl = link?.getAttribute?.('href') || '';
-  const nextUrl = await markdownLinkUrlDialog(view, currentUrl, t('contextmenu.modifyUrl'));
-  if (nextUrl === null) return false;
-  if (nextUrl === currentUrl) return false;
-  const textNode = link?.firstChild;
-  const position = textNode ? view.posAtDOM(textNode, 0) : NaN;
-  if (!Number.isFinite(position)) return false;
-  const linkMark = view.state.doc.resolve(position + 1).marks().find(
-    mark => mark.type.name === 'link' && mark.attrs.href === currentUrl,
+function markdownLinkRange(view, link) {
+  if (!link || !view.dom.contains(link)) return null;
+  const from = view.posAtDOM(link, 0);
+  const to = view.posAtDOM(link, link.childNodes.length);
+  if (from >= to) return null;
+  const mark = view.state.doc.nodeAt(from)?.marks.find(
+    mark => mark.type.name === 'link' && mark.attrs.href === link.getAttribute('href'),
   );
-  if (!linkMark) return false;
-  let from = position;
-  let to = position;
-  view.state.doc.nodesBetween(position, position + Math.max(1, link.textContent.length + 1), (node, nodePosition) => {
-    if (!node.isText || !node.marks.some(mark => mark.eq(linkMark))) return;
-    from = Math.min(from, nodePosition);
-    to = Math.max(to, nodePosition + node.nodeSize);
-  });
-  if (from === to) return false;
-  view.dispatch(view.state.tr.removeMark(from, to, linkMark.type).addMark(
-    from,
-    to,
-    linkMark.type.create({...linkMark.attrs, href: nextUrl}),
+  return mark ? {from, to, mark} : null;
+}
+
+function mapMarkdownLinkDialogTargets(view, transaction) {
+  for (const target of view?._markdownLinkDialogTargets || []) {
+    if (!target.valid || !transaction.docChanged) continue;
+    for (const mapping of transaction.mapping.maps) {
+      mapping.forEach((from, to) => {
+        if (from < target.to && to > target.from) target.valid = false;
+      });
+      target.from = mapping.map(target.from, 1);
+      target.to = mapping.map(target.to, -1);
+    }
+    if (target.from >= target.to || !transaction.doc.slice(target.from, target.to).eq(target.content)) target.valid = false;
+    target.doc = transaction.doc;
+  }
+}
+
+async function markdownLinkDialogTarget(view, range, currentUrl, title) {
+  const target = {...range, valid: true, doc: view.state.doc,
+    content: view.state.doc.slice(range.from, range.to)};
+  const targets = view._markdownLinkDialogTargets ||= new Set();
+  targets.add(target);
+  try {
+    const nextUrl = await markdownLinkUrlDialog(view, currentUrl, title);
+    if (nextUrl === null || !target.valid || view.isDestroyed || !view.editable ||
+        !view.dom.isConnected || view.state.doc !== target.doc) return null;
+    return {...target, nextUrl};
+  } finally {
+    targets.delete(target);
+    if (!targets.size) delete view._markdownLinkDialogTargets;
+  }
+}
+
+async function modifyMarkdownLinkUrl(view, link) {
+  const range = markdownLinkRange(view, link);
+  if (!range) return false;
+  const currentUrl = range.mark.attrs.href;
+  const target = await markdownLinkDialogTarget(view, range, currentUrl, t('contextmenu.modifyUrl'));
+  if (!target || target.nextUrl === currentUrl) return false;
+  const {from, to, mark, nextUrl} = target;
+  view.dispatch(view.state.tr.removeMark(from, to, mark.type).addMark(
+    from, to, mark.type.create({...mark.attrs, href: nextUrl}),
   ));
   return true;
 }
 
 function removeMarkdownLinkUrl(view, link) {
-  const currentUrl = link?.getAttribute?.('href') || '';
-  const textNode = link?.firstChild;
-  const position = textNode ? view.posAtDOM(textNode, 0) : NaN;
-  if (!Number.isFinite(position)) return false;
-  const linkMark = view.state.doc.resolve(position + 1).marks().find(
-    mark => mark.type.name === 'link' && mark.attrs.href === currentUrl,
-  );
-  if (!linkMark) return false;
-  let from = position;
-  let to = position;
-  view.state.doc.nodesBetween(position, position + Math.max(1, link.textContent.length + 1), (node, nodePosition) => {
-    if (!node.isText || !node.marks.some(mark => mark.eq(linkMark))) return;
-    from = Math.min(from, nodePosition);
-    to = Math.max(to, nodePosition + node.nodeSize);
-  });
-  if (from === to) return false;
-  view.dispatch(view.state.tr.removeMark(from, to, linkMark.type));
+  const range = markdownLinkRange(view, link);
+  if (!range) return false;
+  view.dispatch(view.state.tr.removeMark(range.from, range.to, range.mark.type));
   return true;
 }
 
@@ -2582,16 +2755,25 @@ async function addMarkdownLinkUrl(view) {
   const {from, to} = view.state.selection;
   if (from === to) return false;
   const label = t('contextmenu.addUrl');
-  const nextUrl = await markdownLinkUrlDialog(view, '', label === 'contextmenu.addUrl' ? 'Add URL' : label);
-  if (!nextUrl) return false;
+  const target = await markdownLinkDialogTarget(view, {from, to}, '', label === 'contextmenu.addUrl' ? 'Add URL' : label);
+  if (!target?.nextUrl) return false;
   const link = view.state.schema.marks.link;
-  view.dispatch(view.state.tr.addMark(from, to, link.create({href: nextUrl})));
+  view.dispatch(view.state.tr.addMark(target.from, target.to, link.create({href: target.nextUrl})));
   return true;
 }
 
 function prosemirrorLinkHoverPlugin(api) {
+  let currentView = null;
   return new api.Plugin({
+    state: {
+      init() { return null; },
+      apply(transaction) {
+        mapMarkdownLinkDialogTargets(currentView, transaction);
+        return null;
+      },
+    },
     view(view) {
+      currentView = view;
       const hover = installPreviewLinkHover(view.dom, {
         resolve: link => previewLinkDestination(link, view.dom.dataset.mdPath),
         isCurrent: () => view.editable && Boolean(view.dom.getClientRects().length),
@@ -2601,7 +2783,11 @@ function prosemirrorLinkHoverPlugin(api) {
         update(current, previous) {
           if (current.state.doc !== previous.doc || !current.editable) hover.close();
         },
-        destroy: hover.destroy,
+        destroy() {
+          for (const target of view._markdownLinkDialogTargets || []) target.valid = false;
+          currentView = null;
+          hover.destroy();
+        },
       };
     },
   });
@@ -2674,6 +2860,221 @@ function editProseMirrorTable(panel, view, cell, {axis, offset, align}) {
   view.focus();
 }
 
+// Markdown has no inline <svg>, so an embedded drawing becomes a data URI image of the file's own bytes.
+async function embedProseMirrorSvgImage(view, image, svgPath) {
+  const bytes = await fetchRawFileBlob(svgPath);
+  if (!bytes.ok) {
+    statusErr(esc(userMessageText(bytes.error, t('common.requestFailed'))));
+    return false;
+  }
+  const data = new Uint8Array(await bytes.blob.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < data.length; index += 0x8000) binary += String.fromCharCode(...data.subarray(index, index + 0x8000));
+  return setProseMirrorImageAttrs(view, image, {src: `data:image/svg+xml;base64,${btoa(binary)}`});
+}
+
+// Change attributes of the image node a still-rendered picture element shows.
+function setProseMirrorImageAttrs(view, image, attrs) {
+  if (!image.isConnected) return false;
+  const position = view.posAtDOM(image, 0);
+  const at = [position, position - 1].find(candidate => view.state.doc.nodeAt(candidate)?.type.name === 'image');
+  if (at === undefined) return false;
+  const node = view.state.doc.nodeAt(at);
+  view.dispatch(view.state.tr.setNodeMarkup(at, null, {...node.attrs, ...attrs}));
+  return true;
+}
+
+// ViewEdit's picture selection: the positions of the selected image nodes, in document order. One of them is
+// the editor's own node selection (the anchor); Shift-click extends the range from it and Cmd/Ctrl-click
+// adds or removes a picture, as in Finder. Any other selection change (a click in text, an arrow key,
+// Escape) leaves only what the editor itself selected.
+function prosemirrorPictureSelectionPlugin(api, panel) {
+  const imageAt = (doc, position) => doc.nodeAt(position)?.type.name === 'image';
+  const anchorOf = selection => (selection.node?.type.name === 'image' ? selection.from : -1);
+  const ordered = positions => [...new Set(positions)].sort((left, right) => left - right);
+  const handlePictureKey = (view, event) => {
+    const positions = plugin.getState(view.state);
+    if (!positions.length || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return false;
+    if (event.key === 'Escape') {
+      const caret = view.state.doc.resolve(Math.max(...positions) + 1);
+      view.dispatch(view.state.tr.setSelection(api.TextSelection.near(caret, 1)));
+      return true;
+    }
+    if (positions.length > 1 && (event.key === 'Backspace' || event.key === 'Delete')) {
+      return replaceProseMirrorPictures(panel, view, positions);
+    }
+    return false;
+  };
+  const plugin = new api.Plugin({
+    state: {
+      init: () => [],
+      apply(transaction, positions) {
+        const chosen = transaction.getMeta(plugin);
+        const anchor = anchorOf(transaction.selection);
+        if (chosen) return ordered(chosen).filter(position => imageAt(transaction.doc, position));
+        if (transaction.selectionSet) return anchor < 0 ? [] : [anchor];
+        if (!transaction.docChanged) return positions;
+        const kept = ordered(positions.map(position => transaction.mapping.mapResult(position, 1))
+          .filter(result => !result.deletedAfter).map(result => result.pos))
+          .filter(position => imageAt(transaction.doc, position));
+        return kept.includes(anchor) ? kept : [];
+      },
+    },
+    props: {
+      decorations(state) {
+        const positions = plugin.getState(state);
+        return positions.length ? api.DecorationSet.create(state.doc, positions.map(position => api.Decoration.node(
+          position, position + 1, {'data-picture-selected': 'true'}))) : api.DecorationSet.empty;
+      },
+      handleKeyDown: (view, event) => handlePictureKey(view, event),
+      handleDOMEvents: {
+        // ProseMirror ignores keys in a read-only editor, which still has to refuse Delete and keep Escape.
+        keydown: (view, event) => (view.editable ? false : handlePictureKey(view, event)),
+        mousedown(view, event) {
+          const image = event.target?.closest?.('img.prosemirror-image');
+          const extend = event.shiftKey, toggle = appModifier(event);
+          if (!image || !view.dom.contains(image) || event.button !== 0 || event.altKey || !(extend || toggle)) return false;
+          const position = prosemirrorImageDomPosition(view, image);
+          if (position < 0) return false;
+          event.preventDefault();
+          const current = plugin.getState(view.state);
+          const anchor = anchorOf(view.state.selection);
+          let next = [position], nextAnchor = position;
+          if (extend && anchor >= 0) {
+            const low = Math.min(anchor, position), high = Math.max(anchor, position);
+            const between = [];
+            view.state.doc.descendants((node, at) => {
+              if (node.type.name === 'image' && at >= low && at <= high) between.push(at);
+            });
+            next = toggle ? [...current, ...between] : between;
+            nextAnchor = anchor;
+          } else if (!extend) {
+            const removing = current.includes(position);
+            next = removing ? current.filter(entry => entry !== position) : [...current, position];
+            nextAnchor = removing ? next.at(-1) ?? -1 : position;
+          }
+          const transaction = view.state.tr.setMeta(plugin, next);
+          transaction.setSelection(nextAnchor >= 0
+            ? api.Selection.fromJSON(view.state.doc, {type: 'node', anchor: nextAnchor})
+            : api.TextSelection.near(view.state.doc.resolve(position + 1), 1));
+          view.dispatch(transaction);
+          // A read-only editor is not focusable until it is asked to be, and Delete or Cmd-X need the focus.
+          if (view.editable) view.focus();
+          else {
+            view.dom.tabIndex = -1;
+            view.dom.focus({preventScroll: true});
+          }
+          return true;
+        },
+        paste(view, event) {
+          const pictures = readFileEditorPicturesClipboard(event.clipboardData);
+          return Boolean(pictures) && pasteFileEditorPictures(event, pictures);
+        },
+        copy: (view, event) => copyProseMirrorPictures(panel, view, event, false),
+        cut: (view, event) => copyProseMirrorPictures(panel, view, event, true),
+      },
+    },
+  });
+  return plugin;
+}
+
+function prosemirrorSelectedPictures(panel) {
+  const view = panel?._pmView, plugin = panel?._pmPictureSelection;
+  return view && plugin ? plugin.getState(view.state) : [];
+}
+
+function prosemirrorImageDomPosition(view, image) {
+  try {
+    const parent = image.parentNode;
+    const before = view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, image));
+    return [before, before - 1].find(position => view.state.doc.nodeAt(position)?.type.name === 'image') ?? -1;
+  } catch (_error) {
+    return -1;
+  }
+}
+
+// One edit, one undo step: the surrounding closeHistory calls keep neighboring typing out of its undo event.
+function dispatchProseMirrorPictureEdit(panel, path, view, transaction) {
+  const {closeHistory} = window.YOmuxProseMirror;
+  view.dispatch(closeHistory(view.state.tr));
+  closeHistory(transaction);
+  // Split maps the edit into TextEdit's Markdown at once; one TextEdit cannot take is undone as a whole.
+  // ViewEdit alone has no TextEdit to map into, so the view's own dispatch serializes and autosaves it.
+  if (panel._cmView) return applySharedProseMirrorTransaction(panel, path, view, transaction);
+  view.dispatch(transaction);
+  return true;
+}
+
+// Deletes every selected picture (and writes `text` where the first one was) as one edit. Read-only
+// files keep their pictures and say so.
+function replaceProseMirrorPictures(panel, view, positions, text = '') {
+  if (!markdownFormattingWritable(panel, 'view-editor')) {
+    statusErr(esc(t('common.readOnly')));
+    return true;
+  }
+  const {TextSelection} = window.YOmuxProseMirror;
+  let transaction = view.state.tr;
+  for (const position of [...positions].sort((left, right) => right - left)) {
+    transaction = transaction.delete(position, position + view.state.doc.nodeAt(position).nodeSize);
+  }
+  const first = Math.min(...positions);
+  if (text) transaction = transaction.insertText(text, first);
+  const caret = transaction.doc.resolve(Math.min(transaction.doc.content.size, first + text.length));
+  dispatchProseMirrorPictureEdit(panel, panel._pmPath, view,
+    transaction.setSelection(TextSelection.near(caret, -1)).scrollIntoView());
+  view.focus();
+  return true;
+}
+
+// Copy and Cut take every selected picture, in order; Cut deletes them as one edit.
+function copyProseMirrorPictures(panel, view, event, cut) {
+  const positions = prosemirrorSelectedPictures(panel);
+  if (!positions.length || !event.clipboardData) return false;
+  if (cut && !markdownFormattingWritable(panel, 'view-editor')) {
+    event.preventDefault();
+    statusErr(esc(t('common.readOnly')));
+    return true;
+  }
+  const sources = positions.map(position => ({node: view.state.doc.nodeAt(position), image: view.nodeDOM(position)}))
+    .map(({node, image}) => ({imagePath: image?.dataset?.resolvedPath || '', imageSrc: node.attrs.src || '', imageAlt: node.attrs.alt || '', node}));
+  const schema = panel._pmSchema;
+  const text = panel._pmSerializer.serialize(schema.nodes.doc.create(null,
+    [schema.nodes.paragraph.create(null, sources.map(source => source.node))])).trim();
+  if (!writeFileEditorPicturesClipboard(event.clipboardData, sources, text)) return false;
+  event.preventDefault();
+  if (cut) replaceProseMirrorPictures(panel, view, positions);
+  return true;
+}
+
+// Resizes every selected picture in one edit.
+function setProseMirrorImagesAttrs(panel, view, positions, attrs) {
+  let transaction = view.state.tr;
+  for (const position of positions) {
+    const node = view.state.doc.nodeAt(position);
+    if (node?.type.name === 'image') transaction = transaction.setNodeMarkup(position, null, {...node.attrs, ...attrs});
+  }
+  if (!transaction.docChanged) return false;
+  return dispatchProseMirrorPictureEdit(panel, panel._pmPath, view, transaction);
+}
+
+// Right-click on one of several selected pictures: only what makes sense for all of them.
+function showProseMirrorPictureSelectionMenu(panel, view, image, positions, event) {
+  const writable = markdownFormattingWritable(panel, 'view-editor');
+  const downloads = positions.map(position => () => {
+    const node = view.state.doc.nodeAt(position), element = view.nodeDOM(position);
+    const url = element?.currentSrc || element?.src || '';
+    const path = element?.dataset?.resolvedPath || '';
+    const carried = fileEditorImageCarried({imagePath: path, imageSrc: node.attrs.src || '', imageAlt: node.attrs.alt || ''});
+    if (url) downloadContextMenuUrl(url, path || node.attrs.src || url, carried?.name);
+  });
+  showPictureSelectionContextMenu(event.clientX, event.clientY, {
+    count: positions.length, graphic: image, downloads,
+    resize: writable ? size => markdownFormattingWritable(panel, 'view-editor')
+      && setProseMirrorImagesAttrs(panel, view, prosemirrorSelectedPictures(panel), size) : null,
+    remove: writable ? () => replaceProseMirrorPictures(panel, view, prosemirrorSelectedPictures(panel)) : null,
+  });
+}
+
 function installProseMirrorInteractions(panel, path, view, schema, api) {
   view.dom.addEventListener('focus', () => clearLinkedCodeMirrorSelection(panel, path));
   view.dom.addEventListener('blur', () => flushProseMirrorSource(panel, path));
@@ -2684,10 +3085,21 @@ function installProseMirrorInteractions(panel, path, view, schema, api) {
       ? {align: cell.style.textAlign || null, edit: change => editProseMirrorTable(panel, view, cell, change)}
       : null;
     const image = event.target?.closest?.('img');
+    const selected = prosemirrorSelectedPictures(panel);
+    if (!table && image && view.dom.contains(image) && selected.length > 1 && selected.includes(prosemirrorImageDomPosition(view, image))) {
+      event.preventDefault();
+      event.stopPropagation();
+      showProseMirrorPictureSelectionMenu(panel, view, image, selected, event);
+      return;
+    }
     if (!table && image && view.dom.contains(image)) {
       event.preventDefault();
       event.stopPropagation();
-      showImageContextMenu(image, event.clientX, event.clientY);
+      const svgPath = /\.svg$/i.test(image.dataset.resolvedPath || '') ? image.dataset.resolvedPath : '';
+      showImageContextMenu(image, event.clientX, event.clientY, {
+        embedSvg: canFormat && svgPath ? () => embedProseMirrorSvgImage(view, image, svgPath) : null,
+        resize: canFormat ? size => markdownFormattingWritable(panel, 'view-editor') && setProseMirrorImageAttrs(view, image, size) : null,
+      });
       return;
     }
     const link = event.target?.closest?.('a[href]');
@@ -2763,7 +3175,9 @@ function createProseMirrorPanel(panel, item, path, state, parts, api) {
   const sourceLinePlugin = prosemirrorSourceLinePlugin(api, panel);
   const sharePresence = prosemirrorCaretPlugin(api);
   const splitCaret = prosemirrorCaretPlugin(api);
+  const pictureSelection = prosemirrorPictureSelectionPlugin(api, panel);
   const plugins = [
+    pictureSelection,
     api.keymap({
       'Mod-s': () => {
         if (!fileEditorPanelState(panel)?._shareActive) flushProseMirrorSource(panel, path);
@@ -2804,6 +3218,9 @@ function createProseMirrorPanel(panel, item, path, state, parts, api) {
     state: editorState,
     editable: () => prosemirrorPanelEditable(panel),
     handleTextInput(view, from, to, text) {
+      // Typing over several selected pictures replaces them all with the text.
+      const pictures = prosemirrorSelectedPictures(panel);
+      if (pictures.length > 1) return replaceProseMirrorPictures(panel, view, pictures, text);
       const tr = replaceProseMirrorProtectedSelection(api, view.state, from, to);
       if (!tr) return false;
       view.dispatch(tr.insertText(text).scrollIntoView());
@@ -2873,6 +3290,7 @@ function createProseMirrorPanel(panel, item, path, state, parts, api) {
   panel._pmParser = parser;
   panel._pmSerializer = serializer;
   panel._pmPlugins = plugins;
+  panel._pmPictureSelection = pictureSelection;
   panel._pmSourceLinePlugin = sourceLinePlugin;
   panel._pmSharePresence = sharePresence;
   panel._pmSplitCaret = splitCaret;

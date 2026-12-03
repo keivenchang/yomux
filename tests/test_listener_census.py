@@ -11,8 +11,7 @@ import pytest
 
 from tools import system_status_latency_probe
 from tools import yostats_active_browser_window
-from yomux_lib import live_browser_soak
-from yomux_lib.infra import listener_census
+from tools.infra import listener_census
 
 
 SS_LISTENER = (
@@ -514,7 +513,6 @@ def test_all_python_listener_census_consumers_import_the_shared_owner():
     assert system_status_latency_probe.listener_census is listener_census.listener_census
     assert system_status_latency_probe.canonical_listener_pids is listener_census.canonical_listener_pids
     assert system_status_latency_probe.require_unique_listener_pid is listener_census.require_unique_listener_pid
-    assert live_browser_soak.unique_listener_pid is listener_census.unique_listener_pid
     assert yostats_active_browser_window.unique_listener_pid is listener_census.unique_listener_pid
 
 

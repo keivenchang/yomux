@@ -46,12 +46,12 @@ if "--dump-fixtures" in sys.argv[1:]:
     mock_agent_common.print_mock_fixture_dump()
     raise SystemExit(0)
 
-from yomux_lib.agent_comms.codex_app_server import CodexAppServerProtocol
-from yomux_lib.agent_comms.json_rpc import json_rpc_error
-from yomux_lib.agent_comms.json_rpc import json_rpc_notification
-from yomux_lib.agent_comms.json_rpc import json_rpc_request
-from yomux_lib.agent_comms.json_rpc import json_rpc_response
-from yomux_lib.agent_comms.stream_events import normalize_codex_app_server_message
+from tools.agent_comms.codex_app_server import CodexAppServerProtocol
+from tools.agent_comms.json_rpc import json_rpc_error
+from tools.agent_comms.json_rpc import json_rpc_notification
+from tools.agent_comms.json_rpc import json_rpc_request
+from tools.agent_comms.json_rpc import json_rpc_response
+from tools.agent_comms.stream_events import normalize_codex_app_server_message
 from tools.mockers.text_client_common import (
     CODEX_CONFIG_KEYS,
     CODEX_OUTPUT_TERMS,

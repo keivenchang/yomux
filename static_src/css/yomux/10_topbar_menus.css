@@ -439,7 +439,7 @@ body.tabber-mode-normal .topbar .topbar-center-tools {
   color: var(--muted);
   background: transparent;
 }
-/* Cross-session AI activity status line in the top bar (opens the YO!agent summary). */
+/* Cross-session AI activity status line in the top bar (opens the YO!Agent summary). */
 .topbar-activity {
   gap: var(--space-4);
   padding: 0 var(--space-6);

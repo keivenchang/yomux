@@ -52,10 +52,10 @@ func (a *sessionFileAttribution) add(agent SessionFileAgent, marker string, mtim
 		"kind": agent.Kind, "window": agent.Window, "window_index": agent.WindowIndex,
 		"pane": agent.Pane, "pane_target": agent.PaneTarget,
 	}
-	windowKey := agent.Kind + "\x00" + agent.Window + "\x00" + agent.Pane + "\x00" + agent.PaneTarget
+	windowKey := attributionWindowKey(window)
 	hasWindow := false
 	for _, existing := range a.windows {
-		key := strings.Join([]string{stringValue(existing["kind"]), stringValue(existing["window"]), stringValue(existing["pane"]), stringValue(existing["pane_target"])}, "\x00")
+		key := attributionWindowKey(existing)
 		if key == windowKey {
 			hasWindow = true
 			break
@@ -68,6 +68,10 @@ func (a *sessionFileAttribution) add(agent SessionFileAgent, marker string, mtim
 	if mtime > a.mtime {
 		a.mtime = mtime
 	}
+}
+
+func attributionWindowKey(window map[string]any) string {
+	return strings.Join([]string{stringValue(window["kind"]), stringValue(window["window"]), stringValue(window["pane"]), stringValue(window["pane_target"])}, "\x00")
 }
 
 func containsString(values []string, wanted string) bool {
@@ -146,43 +150,43 @@ var claudeFileOperations = tailfile.RegisterProjection(func(_ []byte, record map
 		if tool == "Write" {
 			marker = "A"
 		}
-		operations = append(operations, transcriptFileOperation{path: stringValue(input["file_path"]), marker: marker})
+		operations = append(operations, transcriptFileOperation{Path: stringValue(input["file_path"]), Marker: marker})
 	}
 	return operations
 })
 
 func applyClaudeFileOperations(changes map[string]*sessionFileAttribution, agent SessionFileAgent, mtime int64, operations []transcriptFileOperation) {
 	for _, operation := range operations {
-		recordSessionTranscriptPath(changes, operation.path, agent.CWD, agent, operation.marker, mtime)
+		recordSessionTranscriptPath(changes, operation.Path, agent.CWD, agent, operation.Marker, mtime)
 	}
 }
 
 type transcriptFileOperation struct {
-	path   string
-	marker string
+	Path   string
+	Marker string
 }
 
 type codexTranscriptOperations struct {
-	recordedCWD string
-	patches     []transcriptFileOperation
-	commands    []codexShellCommand
+	RecordedCWD string
+	Patches     []transcriptFileOperation
+	Commands    []codexShellCommand
 }
 
 // codexShellCommand is one shell command and the workdir Codex recorded for it, if any.
 type codexShellCommand struct {
-	command string
-	cwd     string
+	Command string
+	CWD     string
 }
 
 var codexFileOperations = tailfile.RegisterProjection(func(line []byte, record map[string]any) codexTranscriptOperations {
 	operations := codexTranscriptOperations{}
 	for _, match := range codexPatchHeader.FindAllStringSubmatch(string(line), -1) {
 		marker := map[string]string{"Add": "A", "Update": "M", "Delete": "D"}[match[1]]
-		operations.patches = append(operations.patches, transcriptFileOperation{path: strings.Clone(match[2]), marker: marker})
+		operations.Patches = append(operations.Patches, transcriptFileOperation{Path: strings.Clone(match[2]), Marker: marker})
 	}
 	payload, _ := record["payload"].(map[string]any)
 	if stringValue(record["type"]) == "session_meta" {
-		operations.recordedCWD = strings.TrimSpace(stringValue(payload["cwd"]))
+		operations.RecordedCWD = strings.TrimSpace(stringValue(payload["cwd"]))
 	}
 	toolType := stringValue(payload["type"])
 	if toolType != "function_call" && toolType != "custom_tool_call" {
@@ -190,7 +194,7 @@ var codexFileOperations = tailfile.RegisterProjection(func(line []byte, record m
 	}
 	tool := stringValue(payload["name"])
 	if tool == "exec" && toolType == "custom_tool_call" {
-		operations.commands = codexCodeModeCommands(stringValue(payload["input"]))
+		operations.Commands = codexCodeModeCommands(stringValue(payload["input"]))
 		return operations
 	}
 	if tool != "exec_command" && tool != "shell_command" && tool != "shell" {
@@ -198,8 +202,8 @@ var codexFileOperations = tailfile.RegisterProjection(func(line []byte, record m
 	}
 	arguments := codexArguments(payload["arguments"])
 	command := newCodexShellCommand(func(key string) string { return stringValue(arguments[key]) })
-	if command.command != "" {
-		operations.commands = append(operations.commands, command)
+	if command.Command != "" {
+		operations.Commands = append(operations.Commands, command)
 	}
 	return operations
 })
@@ -207,12 +211,12 @@ var codexFileOperations = tailfile.RegisterProjection(func(line []byte, record m
 // newCodexShellCommand reads one command from Codex tool arguments, which name the command
 // "cmd" or "command" and its directory "workdir" or "cwd" depending on the tool.
 func newCodexShellCommand(field func(string) string) codexShellCommand {
-	command := codexShellCommand{command: field("cmd"), cwd: field("workdir")}
-	if command.command == "" {
-		command.command = field("command")
+	command := codexShellCommand{Command: field("cmd"), CWD: field("workdir")}
+	if command.Command == "" {
+		command.Command = field("command")
 	}
-	if command.cwd == "" {
-		command.cwd = field("cwd")
+	if command.CWD == "" {
+		command.CWD = field("cwd")
 	}
 	return command
 }
@@ -232,7 +236,7 @@ func codexCodeModeCommands(script string) []codexShellCommand {
 		fields, end := codexCodeModeObject(script, offset)
 		offset = end
 		command := newCodexShellCommand(func(key string) string { return fields[key] })
-		if command.command != "" {
+		if command.Command != "" {
 			commands = append(commands, command)
 		}
 	}
@@ -367,7 +371,7 @@ func applyCodexTranscriptOperations(changes map[string]*sessionFileAttribution, 
 	// A command's recorded workdir is where its relative paths were applied; the transcript
 	// header directory is only the agent's start directory and is used when none was recorded.
 	commandDirectory := func(command codexShellCommand) string {
-		if recorded := resolveSessionTranscriptPath(command.cwd, agent.CWD); recorded != "" {
+		if recorded := resolveSessionTranscriptPath(command.CWD, agent.CWD); recorded != "" {
 			return recorded
 		}
 		return agent.CWD
@@ -375,15 +379,15 @@ func applyCodexTranscriptOperations(changes map[string]*sessionFileAttribution, 
 	// Patch text carried inside a single command applies in that command's workdir. A code-mode
 	// script with several commands has no single workdir for its patches.
 	patchDirectory := agent.CWD
-	if len(operations.commands) == 1 {
-		patchDirectory = commandDirectory(operations.commands[0])
+	if len(operations.Commands) == 1 {
+		patchDirectory = commandDirectory(operations.Commands[0])
 	}
-	for _, patch := range operations.patches {
-		recordSessionTranscriptPath(changes, patch.path, patchDirectory, agent, patch.marker, mtime)
+	for _, patch := range operations.Patches {
+		recordSessionTranscriptPath(changes, patch.Path, patchDirectory, agent, patch.Marker, mtime)
 	}
-	for _, command := range operations.commands {
+	for _, command := range operations.Commands {
 		cwd := commandDirectory(command)
-		for path, markers := range scanShellChanges(command.command, cwd) {
+		for path, markers := range scanShellChanges(command.Command, cwd) {
 			for _, marker := range markers {
 				recordSessionTranscriptPath(changes, path, cwd, agent, marker, mtime)
 			}
@@ -644,10 +648,10 @@ func mergeSessionFileAttribution(target map[string]*sessionFileAttribution, path
 		}
 	}
 	for _, window := range incoming.windows {
-		key := strings.Join([]string{stringValue(window["kind"]), stringValue(window["window"]), stringValue(window["pane"]), stringValue(window["pane_target"])}, "\x00")
+		key := attributionWindowKey(window)
 		found := false
 		for _, current := range existing.windows {
-			currentKey := strings.Join([]string{stringValue(current["kind"]), stringValue(current["window"]), stringValue(current["pane"]), stringValue(current["pane_target"])}, "\x00")
+			currentKey := attributionWindowKey(current)
 			if currentKey == key {
 				found = true
 				break

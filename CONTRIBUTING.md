@@ -1,6 +1,6 @@
 # Contributing
 
-YOmux accepts contributions only under the [contributor terms](CONTRIBUTOR_TERMS.md). By opening a pull request, sending a patch, or otherwise submitting a contribution, you confirm that you wrote it or have the right to submit it under those terms.
+YOmux accepts contributions only under the [contributor terms](docs/legal/CONTRIBUTOR_TERMS.md). By opening a pull request, sending a patch, or otherwise submitting a contribution, you confirm that you wrote it or have the right to submit it under those terms.
 
 - Do not submit code, assets, generated output, or documentation copied from another project unless its license is compatible with YOmux's PolyForm Noncommercial license and the commercial sublicensing grant in the contributor terms.
 - Do not remove or rewrite third-party copyright or license notices. Vendored dependency notices must stay with the files or bundles they cover.

@@ -1,6 +1,6 @@
 # Backend architecture
 
-This page describes how the Go backend is put together: which process owns what, where data is stored, and the filesystem rules. Routes and capabilities are listed in [Go backend status](../../GO_MIGRATION.md); build and test commands are in [Development](../DEVELOPMENT.md).
+This page describes how the Go backend is put together: which process owns what, where data is stored, and the filesystem rules. Routes and capabilities are listed in [Go backend status](../GO_BACKEND.md); build and test commands are in [Development](../DEVELOPMENT.md).
 
 ## Processes
 
@@ -26,14 +26,14 @@ The `yomux-go` server process owns:
 - tmux discovery, session creation and deletion, and PTY/WebSocket terminal I/O.
 - The SSE event broker and the durable operation journal: accepted-operation receipts, acknowledgements, cancellation, and repair after restart.
 - Finder and Differ: descriptor-bound filesystem access, Git subprocesses, watches, uploads, and previews.
-- Settings, YO!stats, YO!chat, YO!agent (conversations, jobs, watches, skills, reviewed sends), and YO auto-approve.
+- Settings, YO!stats, YO!chat, YO!Agent (conversations, jobs, watches, skills, reviewed sends), and YO auto-approve.
 - Bounded in-process schedulers for interactive Finder work, background refresh, bulk work, and streamed search. A full queue returns a typed busy error.
 
 Finder may start one private native index worker process.
 
 `yomux-go --operator` is the launcher. It plans config and state roots (as captured `unset`/`assign` steps), checks the executable and version, takes a census of listeners, waits for authenticated readiness, discovers sessions, dispatches profiles, and publishes native assets. Explicit profiles keep their own configuration, state, certificates, and ports. An installation records its source checkout separately from the installed files; self-update verifies that checkout, builds the selected revision with native tools, refreshes the same install prefix, and restarts the installed binary.
 
-Runtime JSON lives in `assets/runtime/`. Built-in YO!agent skill and context files are packaged as data. `make build` publishes generated browser assets under the shared checkout writer declaration, and the private-output `tools/staticgen` executable is the Bazel and self-update asset builder.
+Runtime JSON lives in `assets/runtime/`. Built-in YO!Agent skill and context files are packaged as data. `make build` publishes generated browser assets under the shared checkout writer declaration, and the private-output `tools/staticgen` executable is the Bazel and self-update asset builder.
 
 ## Source owners
 
@@ -44,6 +44,7 @@ Runtime JSON lives in `assets/runtime/`. Built-in YO!agent skill and context fil
 | `cmd/yomux-go/event_operations.go` | Durable event and operation state |
 | `cmd/yomux-go/server_lifecycle.go` | Background work ownership and shutdown |
 | `cmd/yomux-go/tmux_metadata.go` | Session roster and metadata state |
+| `cmd/yomux-go/tmux_control.go` | Observer tmux control-mode client that feeds the live window inventory |
 | `cmd/yomux-go/finder_jobs.go` | Bounded interactive, background, bulk, and streaming Finder admission and completion |
 | `cmd/yomux-go/differ_routes.go` | Session-file request identity, persistent cache, and Git-backed Differ data |
 | `cmd/yomux-go/settings_native.go` | Settings validation, migration, atomic persistence, pricing history, and writer locking |
@@ -144,7 +145,7 @@ Differ keeps file attribution in a private SQLite index (`attribution/attributio
 
 ## YO!stats
 
-YO!stats writes `stats-v9.sqlite3` directly and owns its writer lock. Schema upgrades and rollback are described in [Go backend status](../../GO_MIGRATION.md#yostats).
+YO!stats writes `stats-v9.sqlite3` directly and owns its writer lock. Schema upgrades and rollback are described in [Go backend status](../GO_BACKEND.md#yostats).
 
 - Host CPU, memory, and mounted-filesystem usage, process CPU and RSS, agent inventory, and daemon CPU and RSS are collected on Linux and macOS. macOS uses Mach host counters and libproc. Other systems report these as unavailable. New samples use the normal cadence; older gaps stay unavailable.
 - Disk usage is collected every five minutes, with stable source IDs from the exact mountpoint bytes. Healthy rows survive partial `df` failures, invalid samples become unavailable spans, and collector errors are counted.
@@ -155,3 +156,7 @@ YO!stats writes `stats-v9.sqlite3` directly and owns its writer lock. Schema upg
 ### Transcript reading
 
 `internal/tailfile` frames transcript records with bounded reads and reuses incomplete bytes only within the same file snapshot. If the snapshot changes, it rereads the unfinished record from the last complete boundary, so rewrites in the middle of a file are handled within the per-poll byte and record limits; a growing unfinished record can need extra reads. Complete records already read stay cached across appends: a changed snapshot keeps them only when the file grew and 4 KiB samples at its start and before the last complete-record boundary still match the cached bytes; truncation, replacement, same-size changes, and sample mismatches drop every cached byte of the file. A rewrite confined to earlier complete records is not detected, which matches the checks consumer positions already rely on. Claude path lookup advances a bounded discovery cursor across requests using the same traversal as token discovery; transcript attribution stays separate. Attribution admits a cycle at 4 MiB and 4,096 records. Each admitted source gets enough budget to finish or reject one frame up to the shared 8 MiB limit; counting actual reads, including failed ones, caps a cycle at 12.25 MiB without limiting it to one source.
+
+### Live tmux window feed
+
+One tmux control-mode client (`attach-session -f ignore-size,no-output`, started by `startTmuxControlWatcher`) watches every session, so window, session, and layout changes reach the browser from any tmux client without polling. Its notifications are debounced for 50 ms and published at most every 250 ms as `tmux_signals_changed`, carrying the same inventory `/api/tmux-signals` serves. `%sessions-changed` and `%session-renamed` also refresh the roster at once. The client never sizes a window, receives no pane output, and sends no keys. It is not attached read-only: tmux runs a detached `send-keys` from another script or agent on behalf of the most recently focused client, so a read-only observer would make every such `send-keys` fail with "client is read-only". `tmuxSignalSnapshot` removes control-mode clients from the client list, `session_attached`, and `window_active_clients`, so no surface counts it as a viewer. If it exits or the tmux server restarts, it reconnects with bounded backoff, and the roster poll wakes it when a session exists. While it is down, each 1-second roster tick runs one `list-windows -a` and publishes only when the window signature changes. While it is attached that extra call is skipped, so the steady-state cost is the idle control connection plus the existing roster tick. The browser redraws the Tabber from every snapshot producer only when the window list changed.

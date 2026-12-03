@@ -43,7 +43,7 @@ func (s *server) agentAuthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	status, err := s.pageAgentStatus(r.Context(), true)
 	if err != nil {
-		slog.Error("YO!agent authentication status unavailable", "error", err)
+		slog.Error("YO!Agent authentication status unavailable", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "agent_auth_unavailable"})
 		return
 	}
@@ -68,7 +68,7 @@ func (s *server) nativeYOAgentSettings(ctx context.Context) (map[string]any, err
 	settings := settingsObject(payload["settings"])
 	config := settingsObject(settings["yoagent"])
 	if len(config) == 0 {
-		return nil, errors.New("YO!agent settings are missing")
+		return nil, errors.New("YO!Agent settings are missing")
 	}
 	return config, nil
 }
@@ -91,7 +91,7 @@ func (s *server) yoagentChat(w http.ResponseWriter, r *http.Request) {
 		StreamID  string `json:"stream_id"`
 	}
 	if err := decodeJSONBody(r.Body, 64*1024, &request); err != nil {
-		writeChatError(w, chatRequestError("invalid", "invalid YO!agent request"))
+		writeChatError(w, chatRequestError("invalid", "invalid YO!Agent request"))
 		return
 	}
 	if request.Message == "" {
@@ -109,7 +109,7 @@ func (s *server) yoagentChat(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	sessions, rosterErr := s.tmuxSessionRoster()
 	if rosterErr != nil {
-		slog.Warn("YO!agent model-intent session inventory unavailable", "error", rosterErr)
+		slog.Warn("YO!Agent model-intent session inventory unavailable", "error", rosterErr)
 		sessions = nil
 	}
 	answer, backend, err := s.yoagent.AnswerWithSessions(r.Context(), request.Message, locale, request.RequestID, request.StreamID, user.role, sessions)
@@ -120,14 +120,14 @@ func (s *server) yoagentChat(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, context.Canceled) {
 			jsonResponse(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true, "request_id": request.RequestID, "stream_id": request.StreamID})
 		} else {
-			slog.Error("YO!agent request failed", "error", err)
+			slog.Error("YO!Agent request failed", "error", err)
 			jsonResponse(w, http.StatusBadGateway, map[string]any{"error": "agent_backend_failed", "message": "The configured agent backend could not complete the request."})
 		}
 		return
 	}
 	conversation, err := s.yoagentConversationPayload(r)
 	if err != nil {
-		slog.Error("YO!agent conversation read after answer failed", "error", err)
+		slog.Error("YO!Agent conversation read after answer failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "conversation_unavailable"})
 		return
 	}
@@ -184,7 +184,7 @@ func (s *server) yoagentConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, err := s.yoagentConversationPayload(r)
 	if err != nil {
-		slog.Error("YO!agent conversation load failed", "error", err)
+		slog.Error("YO!Agent conversation load failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "conversation_unavailable"})
 		return
 	}
@@ -203,7 +203,7 @@ func (s *server) yoagentJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs, issues, err := s.yoagentState.LoadJobs(r.Context())
 	if err != nil {
-		slog.Error("YO!agent jobs load failed", "error", err)
+		slog.Error("YO!Agent jobs load failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "jobs_unavailable"})
 		return
 	}
@@ -211,14 +211,14 @@ func (s *server) yoagentJobs(w http.ResponseWriter, r *http.Request) {
 	for _, job := range jobs {
 		clean, err := yoagent.PublicJob(job)
 		if err != nil {
-			slog.Error("YO!agent job response copy failed", "error", err)
+			slog.Error("YO!Agent job response copy failed", "error", err)
 			jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "jobs_unavailable"})
 			return
 		}
 		public = append(public, clean)
 	}
 	for _, issue := range issues {
-		slog.Warn("YO!agent state record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
+		slog.Warn("YO!Agent state record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
 	}
 	jsonResponse(w, http.StatusOK, map[string]any{"ok": true, "jobs": public, "recovery_issues": issues})
 }
@@ -282,7 +282,7 @@ func (s *server) yoagentJobCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	sessions, err := s.tmuxSessionRoster()
 	if err != nil {
-		slog.Error("YO!agent job session inventory failed", "error", err)
+		slog.Error("YO!Agent job session inventory failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "session_roster_unavailable"})
 		return
 	}
@@ -290,7 +290,7 @@ func (s *server) yoagentJobCreate(w http.ResponseWriter, r *http.Request) {
 	job, err := yoagent.BuildJob(payload, sessions, user.username, time.Now())
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.HasPrefix(err.Error(), "unknown YO!agent target session") {
+		if strings.HasPrefix(err.Error(), "unknown YO!Agent target session") {
 			status = http.StatusNotFound
 		}
 		jsonResponse(w, status, map[string]any{"ok": false, "error": "invalid_job", "message": err.Error()})
@@ -300,13 +300,13 @@ func (s *server) yoagentJobCreate(w http.ResponseWriter, r *http.Request) {
 	created, inserted, err := s.yoagentState.CreateJob(r.Context(), job)
 	s.yoagentJobMu.Unlock()
 	if err != nil {
-		slog.Error("YO!agent job persistence failed", "error", err)
+		slog.Error("YO!Agent job persistence failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "job_persistence_failed"})
 		return
 	}
 	public, err := yoagent.PublicJob(created)
 	if err != nil {
-		slog.Error("YO!agent job response failed", "error", err)
+		slog.Error("YO!Agent job response failed", "error", err)
 		jsonResponse(w, http.StatusInternalServerError, map[string]any{"error": "job_response_failed"})
 		return
 	}
@@ -315,7 +315,7 @@ func (s *server) yoagentJobCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.publishNativeYOAgentJobChange("yoagent_job_created", created); err != nil {
-		slog.Error("YO!agent job event publication failed after persistence", "job_id", created["id"], "error", err)
+		slog.Error("YO!Agent job event publication failed after persistence", "job_id", created["id"], "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "job_event_failed", "job": public})
 		return
 	}
@@ -331,7 +331,7 @@ func (s *server) yoagentJobTransition(w http.ResponseWriter, r *http.Request, id
 			jsonResponse(w, http.StatusNotFound, map[string]any{"ok": false, "error": "job_not_found"})
 			return
 		}
-		slog.Error("YO!agent job load failed", "job_id", id, "error", err)
+		slog.Error("YO!Agent job load failed", "job_id", id, "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "jobs_unavailable"})
 		return
 	}
@@ -366,7 +366,7 @@ func (s *server) yoagentJobTransition(w http.ResponseWriter, r *http.Request, id
 	}
 	changed, err := s.yoagentState.TransitionJob(r.Context(), id, expected, job)
 	if err != nil {
-		slog.Error("YO!agent job transition failed", "job_id", id, "error", err)
+		slog.Error("YO!Agent job transition failed", "job_id", id, "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "job_transition_failed"})
 		return
 	}
@@ -380,7 +380,7 @@ func (s *server) yoagentJobTransition(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	if err := s.publishNativeYOAgentJobChange(eventType, job); err != nil {
-		slog.Error("YO!agent job event publication failed after transition", "job_id", id, "error", err)
+		slog.Error("YO!Agent job event publication failed after transition", "job_id", id, "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "job_event_failed", "job": public})
 		return
 	}
@@ -440,7 +440,7 @@ func (s *server) yoagentJobsCancelSession(w http.ResponseWriter, r *http.Request
 	}
 	s.yoagentJobMu.Unlock()
 	if err != nil {
-		slog.Error("YO!agent session jobs cancellation failed", "session", session, "error", err)
+		slog.Error("YO!Agent session jobs cancellation failed", "session", session, "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "jobs_unavailable"})
 		return
 	}
@@ -455,7 +455,7 @@ func (s *server) yoagentJobsCancelSession(w http.ResponseWriter, r *http.Request
 	}
 	if len(public) > 0 {
 		if err := s.publishNativeYOAgentJobChange("yoagent_jobs_cancelled_for_session", map[string]any{"session": session, "jobs": public}); err != nil {
-			slog.Error("YO!agent cancellation event publication failed after persistence", "session", session, "error", err)
+			slog.Error("YO!Agent cancellation event publication failed after persistence", "session", session, "error", err)
 			jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "job_event_failed", "jobs": public})
 			return
 		}
@@ -499,13 +499,13 @@ func yoagentValues(value any) []any {
 
 func (s *server) publishNativeYOAgentJobChange(kind string, job map[string]any) error {
 	if s.events == nil {
-		return errors.New("YO!agent event owner is unavailable")
+		return errors.New("YO!Agent event owner is unavailable")
 	}
 	payload := map[string]any{"reason": kind}
 	if _, exists := job["id"]; exists {
 		public, err := yoagent.PublicJob(job)
 		if err != nil {
-			return fmt.Errorf("redact YO!agent job event: %w", err)
+			return fmt.Errorf("redact YO!Agent job event: %w", err)
 		}
 		payload["job"] = public
 	} else {
@@ -524,7 +524,7 @@ func (s *server) yoagentSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, err := yoagent.LoadSkillSnapshot(s.root, s.config)
 	if err != nil {
-		slog.Error("YO!agent skills load failed", "error", err)
+		slog.Error("YO!Agent skills load failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "skills_unavailable"})
 		return
 	}
@@ -548,7 +548,7 @@ func (s *server) yoagentSkillFiles(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
-		slog.Warn("YO!agent skill file read failed", "name", name, "error", err)
+		slog.Warn("YO!Agent skill file read failed", "name", name, "error", err)
 		jsonResponse(w, status, map[string]any{"error": "skill_file_unavailable", "kind": r.URL.Query().Get("kind"), "name": name})
 		return
 	}
@@ -592,7 +592,7 @@ func (s *server) yoagentSkillFileUpsert(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.publishNativeYOAgentSkillChange(r.Context(), file, false); err != nil {
-		slog.Error("YO!agent skill update event failed", "error", err)
+		slog.Error("YO!Agent skill update event failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "skill_file_event_failed"})
 		return
 	}
@@ -639,7 +639,7 @@ func (s *server) yoagentSkillFileDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.publishNativeYOAgentSkillChange(r.Context(), file, true); err != nil {
-		slog.Error("YO!agent skill deletion event failed", "error", err)
+		slog.Error("YO!Agent skill deletion event failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "skill_file_event_failed"})
 		return
 	}
@@ -675,16 +675,16 @@ func (s *server) yoagentReset(w http.ResponseWriter, r *http.Request) {
 		backups, err = s.yoagentState.Reset(r.Context())
 	}
 	if err != nil {
-		slog.Error("YO!agent conversation reset failed", "error", err)
+		slog.Error("YO!Agent conversation reset failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "conversation_reset_failed"})
 		return
 	}
 	if len(backups) > 0 {
-		slog.Info("YO!agent reset preserved recovery backups", "count", len(backups))
+		slog.Info("YO!Agent reset preserved recovery backups", "count", len(backups))
 	}
 	payload, err := s.yoagentConversationPayload(r)
 	if err != nil {
-		slog.Error("YO!agent conversation read after reset failed", "error", err)
+		slog.Error("YO!Agent conversation read after reset failed", "error", err)
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "conversation_unavailable"})
 		return
 	}
@@ -697,14 +697,14 @@ func (s *server) yoagentConversationPayload(r *http.Request) (map[string]any, er
 
 func (s *server) yoagentConversationPayloadContext(ctx context.Context) (map[string]any, error) {
 	if s.yoagentState == nil {
-		return nil, errors.New("YO!agent state is unavailable")
+		return nil, errors.New("YO!Agent state is unavailable")
 	}
 	messages, issues, err := s.yoagentState.LoadMessages(ctx, yoagent.ConversationLimit)
 	if err != nil {
 		return nil, err
 	}
 	for _, issue := range issues {
-		slog.Warn("YO!agent conversation record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
+		slog.Warn("YO!Agent conversation record skipped during recovery", "path", issue.Path, "line", issue.Line, "reason", issue.Reason)
 	}
 	path := s.yoagentState.ConversationPath()
 	displayPath := path
@@ -730,7 +730,7 @@ func (s *server) yoagentConversationPayloadContext(ctx context.Context) (map[str
 
 func (s *server) publishNativeYOAgentConversationChanged(reason string) error {
 	if s.events == nil {
-		return errors.New("YO!agent conversation event owner is unavailable")
+		return errors.New("YO!Agent conversation event owner is unavailable")
 	}
 	_, err := s.events.publish("yoagent_conversation_changed", map[string]any{"reason": reason})
 	return err

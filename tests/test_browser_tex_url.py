@@ -26,7 +26,7 @@ def test_real_xterm_codex_tex_link_before_prose(browser, isolated_dev_server_fac
       (async()=>{
         const rows=[
           'Open the TeX example (https://localhost:7111/?',
-          'layout=left&tabs=left:file%3A%2Fhome%2Fkeivenc%2Fdev%2Fyomux%2Fyo7111%2Fexamples%2Ftex%2Fpaper.',
+          'layout=left&tabs=left:file%3A%2Fhome%2Ffixture%2Fdev%2Fyomux%2Fyo7111%2Fexamples%2Ftex%2Fpaper.',
           'tex*) and choose Preview or Split.',
         ];
         const host=document.createElement('div');host.className='terminal';

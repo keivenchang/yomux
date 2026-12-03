@@ -882,10 +882,10 @@ function renderShareManager(state) {
     }
     detail.querySelector('input[name=limit]').min = String(Math.max(1, grant.claimed));
     const guests = detail.querySelector('[data-share-peers]');
-    const peerKey = JSON.stringify(peers.map(peer => [peer.name, peer.ip, peer.browser, peer.browser_version, connectedPeers.has(peer)]));
+    const peerKey = JSON.stringify([i18nActiveLocaleId(), ...peers.map(peer => [peer.name, peer.ip, peer.browser, peer.browser_version, connectedPeers.has(peer)])]);
     if (guests.dataset.key !== peerKey) {
       guests.dataset.key = peerKey;
-      const {table, rows} = shareTable(['Guest', 'IP address', 'Browser', 'Version']);
+      const {table, rows} = shareTable([t('sharing.guest'), t('sharing.ipAddress'), t('sharing.browser'), t('menu.help.about.version')]);
       for (const peer of peers) {
         const address = document.createElement('span'); address.className = 'share-peer-address'; address.textContent = peer.ip;
         if (connectedPeers.has(peer)) {
@@ -893,9 +893,9 @@ function renderShareManager(state) {
           connected.textContent = t('sharing.connected'); connected.setAttribute('aria-label', t('sharing.connected'));
           address.appendChild(connected);
         }
-        shareTableRow(rows, [peer.name, address, peer.browser || 'Unknown', peer.browser_version || 'Unknown']);
+        shareTableRow(rows, [peer.name, address, peer.browser || t('common.unknown'), peer.browser_version || t('common.unknown')]);
       }
-      guests.replaceChildren(peers.length ? table : 'No guests have joined.');
+      guests.replaceChildren(peers.length ? table : t('sharing.noGuests'));
     }
   }
 }
@@ -946,7 +946,7 @@ function buildShareManagerDetails(state, grant, detail) {
   settingsStatus.setAttribute('role', 'status');
   const settings = [
     ['minutes', 'Expires in (minutes)', t('sharing.expiryMinutes'), expiryMinutes, 1, maxMinutes],
-    ['limit', 'Guest limit', 'Guest limit', grant.limit, Math.max(1, grant.claimed), 1024],
+    ['limit', t('sharing.guestLimit'), t('sharing.guestLimit'), grant.limit, Math.max(1, grant.claimed), 1024],
   ].map(([name, label, accessibleLabel, value, min, max]) => {
     const row = document.createElement('label'); row.className = 'share-expiry-control';
     const input = document.createElement('input'); input.type = 'number'; input.name = name;
@@ -964,7 +964,7 @@ function buildShareManagerDetails(state, grant, detail) {
       } catch (error) {
         input.value = String(value);
         settingsStatus.textContent = error.message === 'guest_limit_below_claimed'
-          ? 'Guest limit cannot be lower than the number of claimed slots.' : error.message;
+          ? t('sharing.claimedSlots') : error.message;
         void refreshShareManager();
       } finally { controls.filter(control => control.isConnected).forEach(control => { control.disabled = false; }); }
     });
@@ -1022,14 +1022,14 @@ function shareSidebarChat(container, {id, label, endpoint, keepOpenWhileActive =
   const standalone = container.classList.contains('file-explorer-pane');
   const sidebar = standalone ? container.appendChild(createShareSidebar()) : container;
   const root = document.createElement('details'); root.className = 'share-sidebar-chat'; root.open = true;
-  root.dataset.shareChat = id; root.setAttribute('aria-label', 'YO!Chat');
-  const summary = document.createElement('summary'); summary.textContent = 'YO!Chat';
+  root.dataset.shareChat = id; root.setAttribute('aria-label', t('brand.tab.chat'));
+  const summary = document.createElement('summary'); summary.textContent = t('brand.tab.chat');
   const status = document.createElement('span'); status.className = 'share-chat-status'; summary.appendChild(status);
   const log = document.createElement('div'); log.setAttribute('role', 'log');
   const form = document.createElement('form'), input = document.createElement('textarea'); input.maxLength = 4096;
   input.rows = 2; input.className = 'share-chat-input';
   input.setAttribute('aria-label', t('sharing.messageTo', {guest: label}));
-  const send = shareManagerButton('Send', () => {}); send.type = 'submit';
+  const send = shareManagerButton(t('yoagent.action.send'), () => {}); send.type = 'submit';
   form.append(input, send); root.append(summary, log, form); sidebar.appendChild(root);
   let live = true, sending = false, messages = '';
   if (keepOpenWhileActive) {
@@ -1153,7 +1153,7 @@ async function publishSharedTeX(state, paths, {savedOnly = false} = {}) {
     state.status.textContent = t('preview.tex.compiling');
     try {
       const file = fileState.get(path);
-      if (!file || file.kind !== 'text') throw new Error('Open the source file before publishing.');
+      if (!file || file.kind !== 'text') throw new Error(t('sharing.openBeforePublishing'));
       if (!savedOnly) syncOpenFileContentFromPanels(path, file.contentOwnerPanel);
       const content = savedOnly ? file.original : file.content;
       const response = await fetch('/api/tex/preview', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path, content, publish: true})});
@@ -1186,7 +1186,7 @@ async function refreshShareRecovery(state) {
       const source = document.createElement('pre');
       summary.textContent = draft.path;
       source.textContent = draft.text;
-      row.append(summary, source, shareManagerButton('Replace disk content with shared draft', async () => {
+      row.append(summary, source, shareManagerButton(t('sharing.replaceDiskDraft'), async () => {
         if (!window.confirm(t('sharing.confirmRestore', {path: draft.path}))) return;
         try {
           await api.post('/api/share/recovery', {path: draft.path, action: 'restore'});
@@ -1208,8 +1208,8 @@ function buildShareCreateForm(state, disclosure) {
   description.textContent = t('sharing.createHelp');
   body.appendChild(description);
   const fields = {};
-  for (const [key, label, value, type] of [['guest', 'Guest name', api.guestName(), 'text'],
-    ['minutes', 'Duration (minutes)', 30, 'number'], ['limit', 'Guest limit', 1, 'number']]) {
+  for (const [key, label, value, type] of [['guest', t('sharing.guestName'), api.guestName(), 'text'],
+    ['minutes', t('sharing.durationMinutes'), 30, 'number'], ['limit', t('sharing.guestLimit'), 1, 'number']]) {
     const row = document.createElement('label'); row.textContent = label;
     const input = document.createElement('input'); input.type = type; input.value = String(value); input.name = key;
     if (type === 'number') { input.min = '1'; input.step = '1'; if (key === 'minutes') input.max = String(bootstrap.shareMaxMinutes); }
@@ -1221,7 +1221,7 @@ function buildShareCreateForm(state, disclosure) {
   const createButton = shareManagerButton(t('sharing.createShare'), async () => {
     createButton.disabled = true;
     try {
-      if (!picker.choices.some(choice => choice.selected.checked)) throw new Error('Select at least one tab to share.');
+      if (!picker.choices.some(choice => choice.selected.checked)) throw new Error(t('sharing.selectAtLeastOneTab'));
       if (![fields.minutes, fields.limit].every(field => field.reportValidity())) return;
       const invitation = {guest: fields.guest.value, minutes: Number(fields.minutes.value),
         limit: Number(fields.limit.value), terminal_write_confirmed: picker.terminalWriteConfirmed,

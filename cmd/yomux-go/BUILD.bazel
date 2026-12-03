@@ -65,7 +65,9 @@ go_test_pair(
         ["*_test.go"],
         exclude = ["agent_window_browser_test.go"],
     ),
-    data = ["//:go_cmd_test_support"],
+    data = [
+        "//:go_cmd_test_support",
+    ],
     embed = [":yomux_go_lib"],
     race_shard_count = 8,
     repo_root_runfile = "yomux/go_cmd_test_support",

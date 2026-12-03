@@ -506,7 +506,7 @@
           "message": {
             "id": 3,
             "created_at_utc": 1700000000.5,
-            "username": "YO!agent",
+            "username": "YO!Agent",
             "sender_ip": "",
             "sender_instance_id": "yolomux-yoagent",
             "client_message_uuid": "yo-reply-1",
@@ -531,7 +531,7 @@
           "message": {
             "id": 3,
             "created_at_utc": 1700000000.5,
-            "username": "YO!agent",
+            "username": "YO!Agent",
             "sender_ip": "",
             "sender_instance_id": "yolomux-yoagent",
             "client_message_uuid": "yo-reply-1",
@@ -699,7 +699,7 @@
           {
             "id": 3,
             "created_at_utc": 1700000000.5,
-            "username": "YO!agent",
+            "username": "YO!Agent",
             "sender_ip": "",
             "sender_instance_id": "yolomux-yoagent",
             "client_message_uuid": "yo-reply-1",
@@ -721,5 +721,8 @@
         "retention_days": 7
       }
     }
-  ]
+  ],
+  "reviewed_text_changes": {
+    "YO!agent": "YO!Agent product casing; other historical contract values retained"
+  }
 }

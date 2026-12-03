@@ -154,7 +154,7 @@ func (c *memoryCache) put(kind, key string, data []byte, meta any, size int64) {
 	c.admitLocked(key, entry, false)
 }
 
-// remove drops key, for example when a TeX entry's inputs changed.
+// removeIfSame drops only the entry validated by the caller; a newer compile keeps its slot.
 func (c *memoryCache) removeIfSame(key string, expected *memoryCacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

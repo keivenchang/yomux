@@ -350,6 +350,14 @@ function settingsConfigPath() {
   return clientSettingsPayload.path || clientSettingsPayload.display_path || '~/.config/yomux/settings.yaml';
 }
 
+function authConfigPath() {
+  const settingsPath = settingsConfigPath();
+  const settingsFilename = 'settings.yaml';
+  return settingsPath.endsWith(settingsFilename)
+    ? `${settingsPath.slice(0, -settingsFilename.length)}auth.yaml`
+    : settingsPath;
+}
+
 // Map the global theme mode to the terminal_theme setting value for the lockstep View -> Theme toggle.
 function terminalThemeSettingForGlobalMode(mode) {
   if (mode === 'system') return 'follow-app';
@@ -860,7 +868,7 @@ function fileMenuPanelCommands() {
   return virtualCommands;
 }
 
-function appMenuTree() {
+function appMenuTree({includeTabs = true} = {}) {
   if (bootstrap.guestWorkspace) return shareWorkspaceMenus();
   const activeTmux = currentTmuxMenuTarget();
   const openItems = orderedPaneItems(activePaneItems());
@@ -944,11 +952,11 @@ function appMenuTree() {
         ]
       ),
     },
-    {
+    ...(includeTabs ? [{
       id: 'tabs',
       label: t('common.tabsLabel'),
       items: tabMenuItems(openItems),
-    },
+    }] : []),
     {
       id: 'help',
       label: t('menu.help'),

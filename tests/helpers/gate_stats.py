@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from yomux_lib.stats_current import migration, storage
+from tools.stats_current import migration
+from tools.stats_current import storage
 
 
 NOW = 1_700_000_000.0

@@ -612,19 +612,50 @@ const paneTabDismissSelector = '[data-pane-tab-minimize], [data-pane-tab-close]'
 const paneTabInteractiveSelector = `[data-auto-session], ${paneTabDismissSelector}`;
 
 function bindPaneTabDismissInteraction(tab) {
+  // iOS Safari can drop the synthesized click after a touch on a small tab control, so a touch or pen
+  // tap dismisses on pointerup, like tab activation, and the click that may follow is swallowed.
+  let touchStart = null;
+  let touchDismissed = false;
+  const dismiss = button => {
+    const item = tab.dataset.paneTab;
+    if (!item || button.disabled) return;
+    if (button.dataset.paneTabMinimize !== undefined) removeSessionFromLayout(item);
+    else if (isTmuxSession(item)) killTmuxSession(item);
+    else closeLayoutTabItem(item);
+  };
   for (const type of ['pointerdown', 'mousedown']) {
     tab.addEventListener(type, event => {
-      if (!event.target.closest(paneTabDismissSelector)) return;
+      const button = event.target.closest(paneTabDismissSelector);
+      if (!button) return;
+      if (event.type === 'pointerdown') {
+        touchStart = event.pointerType === 'mouse' ? null : {button, x: event.clientX, y: event.clientY};
+        touchDismissed = false;
+      }
       // Dismissal must not transfer content focus to chrome that is about to disappear.
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
   }
+  tab.addEventListener('pointerup', event => {
+    const start = touchStart;
+    touchStart = null;
+    if (!start || event.pointerType === 'mouse') return;
+    const button = event.target.closest(paneTabDismissSelector);
+    if (button !== start.button || Math.abs(event.clientX - start.x) > 10 || Math.abs(event.clientY - start.y) > 10) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    touchDismissed = true;
+    dismiss(button);
+  }, true);
+  tab.addEventListener('pointercancel', () => {
+    touchStart = null;
+  }, true);
   tab.addEventListener('keydown', event => {
     const button = event.target.closest(paneTabDismissSelector);
     if (!button || !['Enter', ' '].includes(event.key)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    touchDismissed = false;
     button.click();
   }, true);
   tab.addEventListener('click', event => {
@@ -632,11 +663,11 @@ function bindPaneTabDismissInteraction(tab) {
     if (!button) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const item = tab.dataset.paneTab;
-    if (!item || button.disabled) return;
-    if (button.dataset.paneTabMinimize !== undefined) removeSessionFromLayout(item);
-    else if (isTmuxSession(item)) killTmuxSession(item);
-    else closeLayoutTabItem(item);
+    if (touchDismissed) {
+      touchDismissed = false;
+      return;
+    }
+    dismiss(button);
   }, true);
 }
 
@@ -822,13 +853,20 @@ function createPaneTab(side, item, displayContext = {}) {
     event.stopPropagation();
     if (item === activeItemForSide(side)) setFocusedPanelItem(item, {userInitiated: true});
   });
+  const toggleTabAutoApprove = async autoTarget => {
+    const shouldRefocus = item === activeItemForSide(side);
+    await toggleAutoApprove(autoTarget.dataset.autoSession);
+    if (shouldRefocus) focusPanel(item, {userInitiated: true});
+  };
   bindActionDispatcher(tab, {
-    'pane-tab-auto-approve': async (_event, autoTarget) => {
-      const shouldRefocus = item === activeItemForSide(side);
-      await toggleAutoApprove(autoTarget.dataset.autoSession);
-      if (shouldRefocus) focusPanel(item, {userInitiated: true});
-    },
+    'pane-tab-auto-approve': (_event, autoTarget) => toggleTabAutoApprove(autoTarget),
   });
+  // The pointerdown guard above makes iOS Safari drop the tap's click, so touch toggles on release.
+  bindScopedOnce(tab, 'pane-tab-auto-touch', scope => bindTouchTapActivation(scope, tab, '[data-auto-session]', (event, autoTarget) => {
+    event.preventDefault();
+    void toggleTabAutoApprove(autoTarget);
+    return true;
+  }));
   tab.addEventListener('keydown', event => {
     if (!['Enter', ' '].includes(event.key)) return;
     event.preventDefault();

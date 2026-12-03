@@ -870,12 +870,18 @@ func linuxProcessStartedAt(pid int) (float64, error) {
 	if len(fields) <= 19 {
 		return 0, errors.New("missing proc start time")
 	}
-	startTicks, err := strconv.ParseFloat(fields[19], 64)
+	return procStartedAt("/proc", fields[19])
+}
+
+// procStartedAt converts a /proc/<pid>/stat start-tick field to Unix seconds
+// using the boot time recorded under procRoot.
+func procStartedAt(procRoot, startField string) (float64, error) {
+	startTicks, err := strconv.ParseFloat(startField, 64)
 	if err != nil || startTicks < 0 {
 		return 0, errors.New("invalid proc start time")
 	}
 	bootTime := float64(0)
-	procStat, err := os.ReadFile("/proc/stat")
+	procStat, err := os.ReadFile(filepath.Join(procRoot, "stat"))
 	if err != nil {
 		return 0, err
 	}

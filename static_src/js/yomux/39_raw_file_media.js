@@ -138,7 +138,7 @@ async function installRawFileMediaSource(media, path, options = {}) {
   }
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   media._rawFileAbortController = controller;
-  const result = await fetchRawFileBlob(path, {params: options.params, signal: controller?.signal, deadlineMs: options.deadlineMs});
+  const result = options.result || await fetchRawFileBlob(path, {params: options.params, signal: controller?.signal, deadlineMs: options.deadlineMs});
   if (media._rawFileAbortController !== controller || options.isCurrent?.() === false) return result;
   media._rawFileAbortController = null;
   if (!result.ok) {

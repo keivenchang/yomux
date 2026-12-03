@@ -29,8 +29,8 @@ func TestResolveUsagePricingProfileMatchesSettingsTimeline(t *testing.T) {
 		{name: "reverted", provider: "openai", source: "codex", at: 20, want: "default"},
 		{name: "anthropic timeline", provider: "anthropic", source: "claude", at: 5, want: "subscription"},
 		{name: "OpenCode is ineligible", provider: "openai", source: "opencode", at: 15, want: "default"},
-		{name: "YOagent CLI", provider: "openai", source: "YO!agent", endpoint: "yoagent", at: 15, want: "subscription"},
-		{name: "YOagent non-CLI", provider: "openai", source: "YO!agent", endpoint: "yoagent", at: 15, want: "default", settings: map[string]any{
+		{name: "YOagent CLI", provider: "openai", source: "YO!Agent", endpoint: "yoagent", at: 15, want: "subscription"},
+		{name: "YOagent non-CLI", provider: "openai", source: "YO!Agent", endpoint: "yoagent", at: 15, want: "default", settings: map[string]any{
 			"cost":    map[string]any{"_openai_pricing_profile_history": []any{"0|default", "10|subscription"}},
 			"yoagent": map[string]any{"invocation": "api"},
 		}},

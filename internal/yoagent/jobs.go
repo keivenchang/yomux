@@ -41,7 +41,7 @@ const (
 // Explicit confirmations and risk-classified prompts remain pending until an operator confirms them.
 func BuildJob(payload map[string]any, sessions []string, actor string, now time.Time) (map[string]any, error) {
 	if payload == nil {
-		return nil, errors.New("YO!agent job payload is required")
+		return nil, errors.New("YO!Agent job payload is required")
 	}
 	targetPayload := object(payload["target"])
 	actionPayload := object(payload["action"])
@@ -99,7 +99,7 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 		}
 		prompt := truncateJobText(firstNonEmpty(text(payload["text"]), text(actionPayload["text"])))
 		if prompt == "" {
-			return nil, errors.New("YO!agent job prompt is required")
+			return nil, errors.New("YO!Agent job prompt is required")
 		}
 		riskLabels := jobActionRiskLabels(prompt)
 		if len(riskLabels) > 0 {
@@ -131,7 +131,7 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 				maxRuns = integer(value)
 			}
 			if interval < 5 || interval > 3600 || maxRuns < 1 || maxRuns > 100 {
-				return nil, errors.New("YO!agent loop interval must be 5-3600 seconds and max runs must be 1-100")
+				return nil, errors.New("YO!Agent loop interval must be 5-3600 seconds and max runs must be 1-100")
 			}
 			predicate = map[string]any{"type": "interval", "interval_seconds": interval, "quiet_seconds": 0.0}
 			returnResult = false
@@ -153,7 +153,7 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 		}
 		prompt := truncateJobText(firstNonEmpty(text(actionPayload["text"]), text(payload["text"])))
 		if prompt == "" {
-			return nil, errors.New("YO!agent job prompt is required")
+			return nil, errors.New("YO!Agent job prompt is required")
 		}
 		riskLabels := jobActionRiskLabels(prompt)
 		if len(riskLabels) > 0 {
@@ -173,12 +173,12 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 			action["requires_confirmation"] = true
 		}
 	default:
-		return nil, fmt.Errorf("unsupported YO!agent job type %q", jobType)
+		return nil, fmt.Errorf("unsupported YO!Agent job type %q", jobType)
 	}
 	if quiet, ok := predicate["quiet_seconds"]; ok {
 		seconds := number(quiet)
 		if math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-			return nil, errors.New("YO!agent job quiet period must be finite")
+			return nil, errors.New("YO!Agent job quiet period must be finite")
 		}
 	}
 	now = now.UTC()
@@ -193,7 +193,7 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 	id := "yj_" + rand.Text()[:16]
 	encodedSignature, err := json.Marshal(map[string]any{"type": jobType, "target": target, "predicate": predicate, "action": action})
 	if err != nil {
-		return nil, fmt.Errorf("encode YO!agent job signature: %w", err)
+		return nil, fmt.Errorf("encode YO!Agent job signature: %w", err)
 	}
 	signature := sha256.Sum256(encodedSignature)
 	idempotencyKey := firstNonEmpty(text(payload["idempotency_key"]), hex.EncodeToString(signature[:]))
@@ -218,21 +218,21 @@ func BuildJob(payload map[string]any, sessions []string, actor string, now time.
 
 func requireKnownSession(session string, known map[string]bool) error {
 	if strings.TrimSpace(session) == "" {
-		return errors.New("YO!agent target session is required")
+		return errors.New("YO!Agent target session is required")
 	}
 	if !known[session] {
-		return fmt.Errorf("unknown YO!agent target session %q", session)
+		return fmt.Errorf("unknown YO!Agent target session %q", session)
 	}
 	return nil
 }
 
 func requireKnownRoster(roster []string, known map[string]bool) error {
 	if len(roster) == 0 {
-		return errors.New("YO!agent target roster is required")
+		return errors.New("YO!Agent target roster is required")
 	}
 	for _, session := range roster {
 		if !known[session] {
-			return fmt.Errorf("unknown YO!agent target session %q", session)
+			return fmt.Errorf("unknown YO!Agent target session %q", session)
 		}
 	}
 	return nil

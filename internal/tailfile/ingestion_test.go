@@ -10,8 +10,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 func TestIngestionEverySplitAndIndependentReplay(t *testing.T) {
@@ -725,5 +730,328 @@ func TestProjectionEvictionDuringUseDoesNotResurrectRecord(t *testing.T) {
 	}
 	if owner.decoded.bytes != before {
 		t.Fatal("evicted projection was readmitted")
+	}
+}
+
+func TestProjectionOwnsVisibleVariableStorage(t *testing.T) {
+	for _, name := range []string{"shortened", "offset", "substring"} {
+		t.Run(name, func(t *testing.T) {
+			owner := &Ingestion{}
+			backing := []string{"visible", strings.Repeat("a", maxCachedTranscriptBytes), strings.Repeat("z", maxCachedTranscriptBytes)}
+			visible := backing[:1]
+			if name == "offset" {
+				backing[0], backing[1] = backing[1], "visible"
+				visible = backing[1:2:2]
+			}
+			if name == "substring" {
+				visible = []string{backing[2][:1]}
+			}
+			calls := 0
+			projection := RegisterProjection(func(_ []byte, _ map[string]any) []string { calls++; return visible })
+			line := []byte(`{"owned":true}`)
+			first := projection.Read(owner, line)
+			if cap(first) != len(first) {
+				t.Fatalf("retained hidden slice capacity %d", cap(first))
+			}
+			if unsafe.StringData(first[0]) == unsafe.StringData(visible[0]) {
+				t.Fatal("retained source string allocation")
+			}
+			{
+				visible[0] = "changed"
+				second := projection.Read(owner, line)
+				if calls != 1 || second[0] == "changed" {
+					t.Fatalf("projection aliases source: calls=%d result=%v", calls, second)
+				}
+				if owner.decoded.bytes > 4096 {
+					t.Fatalf("retained hidden data: %d", owner.decoded.bytes)
+				}
+			}
+		})
+	}
+}
+
+func TestProjectionOwnsScalarSliceStorage(t *testing.T) {
+	owner := &Ingestion{}
+	backing := make([]uint64, 1<<20)
+	backing[0], backing[len(backing)-1] = 17, 23
+	visible := backing[0:1]
+	calls := 0
+	projection := RegisterProjection(func(_ []byte, _ map[string]any) []uint64 {
+		calls++
+		return visible
+	})
+	line := []byte(`{"scalar":true}`)
+	owner.Decode(line)
+	before := owner.decoded.bytes
+	first := projection.Read(owner, line)
+	if len(first) != 1 || cap(first) != len(first) || &first[0] == &visible[0] {
+		t.Fatalf("scalar slice retained its backing array: len=%d cap=%d", len(first), cap(first))
+	}
+	retained := owner.decoded.bytes - before
+	if retained < int64(len(first))*8 || retained > int64(len(first))*8+256 {
+		t.Fatalf("scalar slice accounting includes hidden capacity or misses visible data: %d", retained)
+	}
+	visible[0] = 99
+	second := projection.Read(owner, line)
+	if calls != 1 || second[0] != 17 {
+		t.Fatalf("cached scalar slice aliases source: calls=%d values=%v", calls, second)
+	}
+}
+
+func TestIngestionPhysicalReadsDoNotHoldGlobalLocks(t *testing.T) {
+	for _, operation := range []string{"page", "page-range", "frame", "generation"} {
+		t.Run(operation, func(t *testing.T) {
+			owner := &Ingestion{}
+			open := func(name string) *os.File {
+				path := filepath.Join(t.TempDir(), name)
+				data := []byte("first\nsecond\n")
+				if operation == "page-range" && name == "slow" {
+					data = bytes.Repeat([]byte("r"), 2*ingestionPageBytes)
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				file, err := os.Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { file.Close() })
+				return file
+			}
+			slow, other := open("slow"), open("other")
+			first, err := owner.Snapshot(slow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			warm, err := owner.Snapshot(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := warm.page(0); err != nil {
+				t.Fatal(err)
+			}
+			if operation == "page-range" {
+				if _, err := first.page(1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if operation == "generation" {
+				if _, err := first.page(0); err != nil {
+					t.Fatal(err)
+				}
+				appendFile, err := os.OpenFile(slow.Name(), os.O_APPEND|os.O_WRONLY, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, writeErr := appendFile.WriteString("third\n")
+				closeErr := appendFile.Close()
+				if writeErr != nil || closeErr != nil {
+					t.Fatalf("append: %v %v", writeErr, closeErr)
+				}
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			var slowReads atomic.Int32
+			owner.readAt = func(file *os.File, data []byte, offset int64) (int, error) {
+				if file.Name() == slow.Name() {
+					slowReads.Add(1)
+					once.Do(func() { close(entered); <-release })
+				}
+				return file.ReadAt(data, offset)
+			}
+			defer func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			}()
+			read := func() error {
+				switch operation {
+				case "generation":
+					_, err := owner.Snapshot(slow)
+					return err
+				case "frame":
+					_, _, _, _, err := owner.ReadFrame(context.Background(), first, 0, 1024)
+					return err
+				default:
+					_, err := first.page(0)
+					return err
+				}
+			}
+			finished := make(chan error, 2)
+			go func() { finished <- read() }()
+			<-entered
+			go func() { finished <- read() }()
+			unrelated := make(chan error, 1)
+			go func() {
+				if operation == "page-range" {
+					_, err := first.page(1)
+					unrelated <- err
+				} else {
+					_, err := warm.page(0)
+					unrelated <- err
+				}
+			}()
+			select {
+			case err := <-unrelated:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("unrelated warm read blocked on physical I/O")
+			}
+			close(release)
+			for range 2 {
+				if err := <-finished; err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := int32(1)
+			if operation == "generation" {
+				want = 2
+			}
+			if got := slowReads.Load(); got != want {
+				t.Fatalf("physical reads=%d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestIngestionPollingReadDecodeAndChurnMeasurements(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "polling.jsonl")
+	var source strings.Builder
+	for index := range 300 {
+		fmt.Fprintf(&source, "{\"type\":\"progress\",\"sequence\":%d}\n", index)
+	}
+	if err := os.WriteFile(path, []byte(source.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	owner := &Ingestion{}
+	decodes := 0
+	projection := RegisterProjection(func(_ []byte, object map[string]any) string {
+		decodes++
+		kind, _ := object["type"].(string)
+		return kind
+	})
+	poll := func() int64 {
+		t.Helper()
+		before, _ := owner.Metrics()
+		text, err := owner.ReadTail(path, 80, 64<<10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
+			projection.Read(owner, []byte(line))
+		}
+		after, _ := owner.Metrics()
+		return after - before
+	}
+	cold := poll()
+	coldDecodes := decodes
+	warm := poll()
+	if cold == 0 || warm != 0 || decodes != coldDecodes {
+		t.Fatalf("cold/warm bytes=%d/%d projections=%d/%d", cold, warm, coldDecodes, decodes)
+	}
+	for index := range maxCachedTranscriptRecords + 1 {
+		owner.Decode([]byte(fmt.Sprintf(`{"archive":%d}`, index)))
+	}
+	churn := poll()
+	if churn != 0 || decodes != coldDecodes*2 {
+		t.Fatalf("churn bytes=%d projections=%d want %d", churn, decodes, coldDecodes*2)
+	}
+	t.Logf("polling 80 records: cold_bytes=%d warm_bytes=%d churn_bytes=%d cold_decodes=%d warm_decodes=0 eviction_redecodes=%d retained_records=%d retained_bytes=%d", cold, warm, churn, coldDecodes, decodes-coldDecodes, owner.decoded.recency.Len(), owner.decoded.bytes)
+}
+
+func TestProjectionRejectsUncertainAliases(t *testing.T) {
+	owner := &Ingestion{}
+	calls := 0
+	value := "value"
+	pointer := RegisterProjection(func(_ []byte, _ map[string]any) *string { calls++; return &value })
+	for range 2 {
+		if *pointer.Read(owner, []byte("{}")) != value {
+			t.Fatal("pointer result changed")
+		}
+	}
+	if calls != 2 {
+		t.Fatal("pointer identity was cloned or retained")
+	}
+}
+
+func TestIngestionOlderPageCompletionCannotRestoreRewrittenPartial(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "late-page.jsonl")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("complete\n")
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	owner := &Ingestion{}
+	base, err := owner.Snapshot(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, err := base.page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("complete\nolder line\n")
+	old, err := owner.Snapshot(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldData, err := old.readPage(0, old.Size(), prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("complete\ndifferent continuation\n")
+	current, err := owner.Snapshot(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.generation != old.generation {
+		t.Fatal("fixture did not retain the append-only generation")
+	}
+	owner.mu.Lock()
+	old.cachePageLocked(pageKey{old.fileID, old.generation, 0}, 0, len(prefix), oldData)
+	owner.cacheFrameLocked(old, frameKey{old.fileID, old.generation, int64(len(prefix))}, oldData[len(prefix):])
+	owner.mu.Unlock()
+	got, err := current.page(0)
+	if err != nil || string(got) != "complete\ndifferent continuation\n" {
+		t.Fatalf("late read restored an old partial: %q err=%v", got, err)
+	}
+	frame, _, complete, _, err := owner.ReadFrame(context.Background(), current, int64(len(prefix)), 1024)
+	if err != nil || !complete || string(frame) != "different continuation\n" {
+		t.Fatalf("late frame restored older bytes: %q complete=%v err=%v", frame, complete, err)
+	}
+}
+
+func TestProjectionCacheIdentityDoesNotOwnProjectorClosures(t *testing.T) {
+	owner := &Ingestion{}
+	line := []byte(`{"identity":true}`)
+	source := strings.Repeat("retained", maxCachedTranscriptBytes/len("retained")+1)
+	firstCalls, secondCalls := 0, 0
+	first := RegisterProjection(func(_ []byte, _ map[string]any) string { firstCalls++; return source[:1] })
+	second := RegisterProjection(func(_ []byte, _ map[string]any) string { secondCalls++; return source[1:2] })
+	if first.id == 0 || first.id == second.id {
+		t.Fatalf("projection identities collide: %d/%d", first.id, second.id)
+	}
+	for range 2 {
+		if first.Read(owner, line) != "r" || second.Read(owner, line) != "e" {
+			t.Fatal("same-type projection values collided")
+		}
+	}
+	record := owner.decodedRecord(line)
+	if key := reflect.TypeOf(record.projections).Key(); key.Kind() != reflect.Uint64 {
+		t.Fatalf("cache key %s can retain projector closure captures", key)
+	}
+	if firstCalls != 1 || secondCalls != 1 || len(record.projections) != 2 || owner.decoded.bytes > 4096 {
+		t.Fatalf("projection memoization/bounds: calls=%d/%d entries=%d bytes=%d", firstCalls, secondCalls, len(record.projections), owner.decoded.bytes)
 	}
 }

@@ -18,7 +18,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -51,6 +50,9 @@ type shareRegistry struct {
 	// Owner browser tabs that have a file open, by path and tab. Two or more
 	// open tabs collaborate through the same document as a share would.
 	editors map[string]map[string]shareLocalEditor
+	// A rejected preparation retains its reservation until Finder confirms the release.
+	pendingReleases map[*finder.GrantedFile]*shareDocument
+	releaseCancel   context.CancelFunc
 }
 
 type shareLocalEditor struct {
@@ -161,9 +163,11 @@ type sharePermission struct {
 }
 
 type shareResource struct {
-	Assets             map[string]string `json:"assets,omitempty"`
-	images             map[string]shareImage
-	ownerCaret         *shareOwnerCaret
+	Assets     map[string]string `json:"assets,omitempty"`
+	images     map[string]shareImage
+	ownerCaret *shareOwnerCaret
+	// preparedSource exists only while admitting a request's new writable resource.
+	preparedSource     *string
 	pdfSource          string
 	pdfSerial          uint64
 	ID                 string `json:"id"`
@@ -381,15 +385,20 @@ func (s *server) shareLocalEditing(w http.ResponseWriter, r *http.Request) {
 	s.shares.mu.Lock()
 	defer s.shares.mu.Unlock()
 	s.shareInitLocked()
-	for _, editors := range s.shares.editors {
+	for path, editors := range s.shares.editors {
 		delete(editors, b.Client)
+		if len(editors) == 0 {
+			delete(s.shares.editors, path)
+		}
 	}
 	failures := map[string]string{}
-	for _, file := range b.Files {
+	for index := range b.Files {
+		file := &b.Files[index]
 		if !filepath.IsAbs(file.Path) {
 			failures[file.Path] = "invalid_path"
 			continue
 		}
+		file.Path = filepath.Clean(file.Path)
 		if s.shares.editors[file.Path] == nil {
 			s.shares.editors[file.Path] = make(map[string]shareLocalEditor)
 		}
@@ -412,6 +421,9 @@ func (s *server) openShareLocalDocumentLocked(ctx context.Context, path string) 
 	if len(s.shares.documents) >= 32 {
 		return "document_capacity"
 	}
+	// Filesystem admission can wait on a disk or a Finder write. Keep unrelated grants usable.
+	s.shares.mu.Unlock()
+	defer s.shares.mu.Lock()
 	file, failure := s.finder.GrantFile(ctx, path)
 	if failure != nil {
 		return failure.Code
@@ -430,7 +442,25 @@ func (s *server) openShareLocalDocumentLocked(ctx context.Context, path string) 
 	if failure := file.ReserveWrites(ctx); failure != nil {
 		return failure.Code
 	}
-	s.shares.documents[path] = doc
+	currentData, _, failure := file.ReadCurrent(ctx, shareTextLimit)
+	if failure != nil || !bytes.Equal(data, currentData) {
+		s.releasePrivateShareDocument(ctx, doc)
+		return "file_unavailable"
+	}
+	s.shares.mu.Lock()
+	count, clean := s.shareLocalEditorsLocked(path, time.Now())
+	current := s.shares.documents[path]
+	admitted := current == nil && count >= 2 && clean && len(s.shares.documents) < 32 && ctx.Err() == nil
+	if admitted {
+		s.shares.documents[path] = doc
+	}
+	s.shares.mu.Unlock()
+	if !admitted {
+		s.releasePrivateShareDocument(ctx, doc)
+		if current == nil && count >= 2 && clean {
+			return "document_capacity"
+		}
+	}
 	return ""
 }
 func shareLive(g *shareGrant) bool { return g != nil && !g.stopped && time.Now().Before(g.Expires) }
@@ -609,7 +639,9 @@ func (s *server) shareAdmin(w http.ResponseWriter, r *http.Request) {
 	pending := map[string]*shareDocument{}
 	seen := make(map[string]bool, len(b.Resources))
 	for _, selection := range b.Resources {
+		s.shares.mu.Unlock()
 		resource, err := s.prepareShareResource(r.Context(), selection, b.TerminalWriteConfirmed, pending)
+		s.shares.mu.Lock()
 		if err != nil {
 			shareFailure(w, 400, err.Error())
 			return
@@ -620,16 +652,21 @@ func (s *server) shareAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		g.Resources = append(g.Resources, resource)
 	}
-	if len(pending)+len(s.shares.documents) > 32 {
-		shareFailure(w, 429, "document_capacity")
+	if code := s.reserveShareDocumentsLocked(r.Context(), pending, g.Resources); code != "" {
+		shareFailure(w, 409, code)
 		return
 	}
-	reserved := []*finder.GrantedFile{}
-	for _, doc := range pending {
-		reserved = append(reserved, doc.file)
+	// Preparation released the registry; recheck the name and capacity before publishing.
+	for _, current := range s.shares.grants {
+		if shareLive(current) && strings.EqualFold(current.Guest, g.Guest) {
+			s.releaseShareDocumentsLocked(r.Context(), pending)
+			shareFailure(w, 409, "guest_name_in_use")
+			return
+		}
 	}
-	if failure := s.finder.ReserveGrantedWrites(r.Context(), reserved...); failure != nil {
-		shareFailure(w, 409, failure.Code)
+	if len(s.shares.grants) >= 128 || s.shares.grants[id] != nil || r.Context().Err() != nil {
+		s.releaseShareDocumentsLocked(r.Context(), pending)
+		shareFailure(w, 409, "share_capacity")
 		return
 	}
 	for path, doc := range pending {
@@ -843,9 +880,6 @@ func (s *server) prepareShareResource(ctx context.Context, b shareSelection, wri
 			return nil, err
 		}
 		resource.document = doc
-		if s.shares.documents[resource.Path] == nil {
-			pending[resource.Path] = doc
-		}
 	}
 	return resource, nil
 }
@@ -888,7 +922,17 @@ func (s *server) prepareShareImages(ctx context.Context, markdownPath string, pa
 }
 
 func (s *server) prepareShareDocument(ctx context.Context, resource *shareResource, saved *string, pending map[string]*shareDocument) (*shareDocument, error) {
-	data, info, failure := resource.file.ReadCurrent(ctx, shareTextLimit)
+	s.shares.mu.Lock()
+	doc := s.shares.documents[resource.Path]
+	s.shares.mu.Unlock()
+	if doc == nil {
+		doc = pending[resource.Path]
+	}
+	file := resource.file
+	if doc != nil {
+		file = doc.file
+	}
+	data, _, failure := file.ReadCurrent(ctx, shareTextLimit)
 	if failure != nil {
 		return nil, errors.New(failure.Code)
 	}
@@ -898,18 +942,195 @@ func (s *server) prepareShareDocument(ctx context.Context, resource *shareResour
 	if saved == nil || normalizeShareText(*saved) != normalizeShareText(string(data)) {
 		return nil, errors.New("save_host_draft_first")
 	}
-	doc := s.shares.documents[resource.Path]
-	if doc == nil {
-		doc = pending[resource.Path]
-	}
+	source := normalizeShareText(string(data))
+	resource.preparedSource = &source
 	if doc != nil {
-		_, current, failure := doc.file.ReadCurrent(ctx, shareTextLimit)
-		if failure != nil || !os.SameFile(info, current) {
-			return nil, errors.New("file_unavailable")
-		}
 		return doc, nil
 	}
-	return newShareDocument(resource.file, shareDiskRecord(resource.Path, data))
+	// A read-only resource can survive several failed admissions. Each private document needs
+	// its own reservation owner so an older rollback cannot release a later admission's writes.
+	doc, err := newShareDocument(resource.file.Fork(), shareDiskRecord(resource.Path, data))
+	if err == nil {
+		pending[resource.Path] = doc
+	}
+	return doc, err
+}
+
+// The caller holds shares.mu; all Finder work runs outside it. Pending documents are private
+// until publication, while existing documents must still have the identity preparation used.
+func (s *server) reserveShareDocumentsLocked(ctx context.Context, pending map[string]*shareDocument, resources []*shareResource) string {
+	if len(pending)+len(s.shares.documents) > 32 {
+		return "document_capacity"
+	}
+	files := make([]*finder.GrantedFile, 0, len(pending))
+	for _, doc := range pending {
+		files = append(files, doc.file)
+	}
+	s.shares.mu.Unlock()
+	var failure *finder.Error
+	if len(files) > 0 {
+		failure = s.finder.ReserveGrantedWrites(ctx, files...)
+	}
+	code := ""
+	if failure != nil {
+		code = failure.Code
+	} else {
+		for _, resource := range resources {
+			if resource.preparedSource == nil {
+				continue
+			}
+			doc := resource.document
+			doc.mu.Lock()
+			data, _, readFailure := doc.file.ReadCurrent(ctx, shareTextLimit)
+			valid := readFailure == nil && shareTextSupported(data) && normalizeShareText(string(data)) == *resource.preparedSource && doc.Saved == *resource.preparedSource
+			doc.mu.Unlock()
+			if !valid {
+				code = "file_unavailable"
+				break
+			}
+		}
+	}
+	s.shares.mu.Lock()
+	if code == "" && (ctx.Err() != nil || len(pending)+len(s.shares.documents) > 32) {
+		code = "document_capacity"
+	}
+	if code == "" {
+		for _, resource := range resources {
+			doc := resource.document
+			if doc == nil {
+				continue
+			}
+			current := s.shares.documents[doc.Path]
+			if current != doc && (current != nil || pending[doc.Path] != doc) {
+				code = "document_session_changed"
+				break
+			}
+			if resource.preparedSource != nil {
+				doc.mu.Lock()
+				valid := doc.Saved == *resource.preparedSource
+				doc.mu.Unlock()
+				if !valid {
+					code = "file_unavailable"
+					break
+				}
+			}
+		}
+	}
+	if code != "" && failure == nil {
+		s.releaseShareDocumentsLocked(ctx, pending)
+	}
+	if code == "" {
+		for _, resource := range resources {
+			resource.preparedSource = nil
+		}
+	}
+	return code
+}
+
+// The caller holds shares.mu. Releasing a private reservation must not block other shares.
+func (s *server) releaseShareDocumentsLocked(ctx context.Context, pending map[string]*shareDocument) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.releaseShareDocumentsWithContextLocked(ctx, pending)
+}
+
+func (s *server) releasePrivateShareDocument(ctx context.Context, doc *shareDocument) {
+	s.shares.mu.Lock()
+	defer s.shares.mu.Unlock()
+	s.releaseShareDocumentsLocked(ctx, map[string]*shareDocument{doc.Path: doc})
+}
+
+// The caller holds shares.mu. Retain ownership before yielding to a bounded Finder operation.
+func (s *server) releaseShareDocumentsWithContextLocked(ctx context.Context, pending map[string]*shareDocument) {
+	if s.shares.pendingReleases == nil {
+		s.shares.pendingReleases = make(map[*finder.GrantedFile]*shareDocument)
+	}
+	for _, doc := range pending {
+		s.shares.pendingReleases[doc.file] = doc
+	}
+	s.shares.mu.Unlock()
+	for _, doc := range pending {
+		s.tryShareDocumentRelease(ctx, doc)
+	}
+	s.shares.mu.Lock()
+	s.startShareReleaseWorkerLocked()
+}
+
+func (s *server) tryShareDocumentRelease(ctx context.Context, doc *shareDocument) {
+	if failure := doc.file.ReleaseWrites(ctx); failure != nil {
+		slog.Warn("Share preparation reservation release failed; cleanup retained", "path", doc.Path, "error", failure)
+		return
+	}
+	s.shares.mu.Lock()
+	if s.shares.pendingReleases[doc.file] == doc {
+		delete(s.shares.pendingReleases, doc.file)
+	}
+	s.shares.mu.Unlock()
+}
+
+// The caller holds shares.mu. Retry work uses the server's existing owned background lifecycle.
+func (s *server) startShareReleaseWorkerLocked() {
+	if len(s.shares.pendingReleases) == 0 || s.shares.releaseCancel != nil {
+		return
+	}
+	parent := s.producerContext
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.shares.releaseCancel = cancel
+	if !s.startBackgroundWork(func() {
+		defer func() {
+			restart := ctx.Err() == nil
+			cancel()
+			s.shares.mu.Lock()
+			s.shares.releaseCancel = nil
+			if restart {
+				s.startShareReleaseWorkerLocked()
+			}
+			s.shares.mu.Unlock()
+		}()
+		for ctx.Err() == nil {
+			s.shares.mu.Lock()
+			documents := make([]*shareDocument, 0, len(s.shares.pendingReleases))
+			for _, doc := range s.shares.pendingReleases {
+				documents = append(documents, doc)
+			}
+			s.shares.mu.Unlock()
+			if len(documents) == 0 {
+				return
+			}
+			attempt, stop := context.WithTimeout(ctx, 5*time.Second)
+			for _, doc := range documents {
+				s.tryShareDocumentRelease(attempt, doc)
+			}
+			stop()
+			s.shares.mu.Lock()
+			drained := len(s.shares.pendingReleases) == 0
+			s.shares.mu.Unlock()
+			if drained {
+				return
+			}
+			retry := time.NewTimer(251 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				retry.Stop()
+				return
+			case <-retry.C:
+			}
+		}
+	}) {
+		cancel()
+		s.shares.releaseCancel = nil
+	}
+}
+
+func (s *server) stopShareReleaseWorker() {
+	s.shares.mu.Lock()
+	defer s.shares.mu.Unlock()
+	if s.shares.releaseCancel != nil {
+		s.shares.releaseCancel()
+	}
 }
 
 // shareDiskRecord starts a document from file bytes, editing with LF and saving with the file's line ending.
@@ -1360,14 +1581,24 @@ func (s *server) sharePublishPDF(path, source string, pdf []byte) error {
 }
 
 // The caller holds the registry lock and may already hold lockedDoc.mu.
-func (s *server) sharePublishPDFLocked(path, source string, pdf []byte, lockedDoc *shareDocument) error {
+func (s *server) sharePublishPDFLocked(path, source string, pdf []byte, lockedDoc *shareDocument, targets ...map[*shareGrant]int) error {
 	if len(pdf) > 32<<20 {
 		return errors.New("pdf_too_large")
 	}
 	total := 0
+	selected := func(grant *shareGrant) bool {
+		if !shareLive(grant) {
+			return false
+		}
+		if len(targets) == 0 {
+			return true
+		}
+		revision, ok := targets[0][grant]
+		return ok && revision == grant.Revision
+	}
 	for _, g := range s.shares.grants {
 		for _, resource := range g.Resources {
-			if resource.Path != path {
+			if resource.Path != path || !selected(g) {
 				total += len(resource.pdf)
 			} else {
 				total += len(pdf)
@@ -1379,7 +1610,7 @@ func (s *server) sharePublishPDFLocked(path, source string, pdf []byte, lockedDo
 	}
 	s.shares.publication++
 	for _, g := range s.shares.grants {
-		if !shareLive(g) {
+		if !selected(g) {
 			continue
 		}
 		for _, r := range g.Resources {
@@ -1459,6 +1690,10 @@ func (s *server) shareHostChat(w http.ResponseWriter, r *http.Request) {
 	s.shareChatRequest(w, r, g, user.username, hue, user.username == g.owner)
 }
 func (s *server) sharePruneLocked() {
+	s.startShareReleaseWorkerLocked()
+	for path := range s.shares.editors {
+		s.shareLocalEditorsLocked(path, time.Now())
+	}
 	for id, g := range s.shares.grants {
 		if !shareLive(g) {
 			if g.cancel != nil {
@@ -1558,15 +1793,14 @@ func (s *server) changeShareMembershipLocked(w http.ResponseWriter, r *http.Requ
 							return
 						}
 					} else {
+						s.shares.mu.Unlock()
 						doc, err := s.prepareShareDocument(r.Context(), resource, selection.SavedContent, pending)
+						s.shares.mu.Lock()
 						if err != nil {
 							shareFailure(w, 409, err.Error())
 							return
 						}
 						resource.document = doc
-						if s.shares.documents[resource.Path] == nil {
-							pending[resource.Path] = doc
-						}
 					}
 				} else {
 					resource.document = nil
@@ -1575,7 +1809,9 @@ func (s *server) changeShareMembershipLocked(w http.ResponseWriter, r *http.Requ
 			}
 		} else {
 			var err error
+			s.shares.mu.Unlock()
 			resource, err = s.prepareShareResource(r.Context(), selection, confirmed, pending)
+			s.shares.mu.Lock()
 			if err != nil {
 				shareFailure(w, 400, err.Error())
 				return
@@ -1587,16 +1823,13 @@ func (s *server) changeShareMembershipLocked(w http.ResponseWriter, r *http.Requ
 		}
 		resources = append(resources, resource)
 	}
-	if len(pending)+len(s.shares.documents) > 32 {
-		shareFailure(w, 429, "document_capacity")
+	if code := s.reserveShareDocumentsLocked(r.Context(), pending, resources); code != "" {
+		shareFailure(w, 409, code)
 		return
 	}
-	reserved := make([]*finder.GrantedFile, 0, len(pending))
-	for _, doc := range pending {
-		reserved = append(reserved, doc.file)
-	}
-	if failure := s.finder.ReserveGrantedWrites(r.Context(), reserved...); failure != nil {
-		shareFailure(w, 409, failure.Code)
+	if !shareLive(g) || s.shares.grants[g.ID] != g || revision != g.Revision {
+		s.releaseShareDocumentsLocked(r.Context(), pending)
+		shareFailure(w, 409, "share_changed")
 		return
 	}
 	retained := make(map[string]bool, len(resources))

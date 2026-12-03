@@ -684,7 +684,16 @@ function endTerminalMobileAccessoryLauncherPress(session, event, button) {
   window.clearTimeout(press.timer);
   state.launcherPress = null;
   button?.releasePointerCapture?.(event.pointerId);
-  if (!press.longPressed && !press.dragging) return false;
+  if (!press.longPressed && !press.dragging) {
+    // iOS Safari can drop the click after a tap on this pointer-captured launcher, so a touch or
+    // pen tap opens the keyboard on pointerup and the click that may follow is swallowed.
+    if (event.type !== 'pointerup' || event.pointerType === 'mouse') return false;
+    state.suppressLauncherClick = true;
+    event.preventDefault();
+    event.stopPropagation();
+    sendTerminalMobileAccessoryInput(session, 'open');
+    return true;
+  }
   state.suppressLauncherClick = true;
   event.preventDefault();
   event.stopPropagation();
@@ -3342,6 +3351,20 @@ function bindMobileAccessoryControls(panel, session) {
     if (consumeTerminalMobileAccessoryKeyClick(targetSession, action)) return;
     sendTerminalMobileAccessoryInput(targetSession, action);
   });
+  // Repeating keys already send on pointerdown; the others and Close would otherwise wait for a
+  // click that iOS Safari can drop.
+  bindScopedOnce(panel, 'terminal-mobile-touch-tap', scope => bindTouchTapActivation(scope, panel, '[data-terminal-mobile-close], [data-terminal-mobile-key]', (event, button) => {
+    if (button.dataset.terminalMobileClose !== undefined) {
+      event.preventDefault();
+      sendTerminalMobileAccessoryInput(button.dataset.terminalMobileClose || session, 'close');
+      return true;
+    }
+    const action = button.dataset.terminalMobileKey;
+    if (terminalMobileAccessoryRepeats(action)) return false;
+    event.preventDefault();
+    sendTerminalMobileAccessoryInput(button.dataset.terminalMobileSession || session, action);
+    return true;
+  }));
 }
 
 function bindPanelControls(panel, session) {
@@ -3467,6 +3490,7 @@ function insertFileDragPayloadIntoTerminal(session, payload) {
 }
 
 function bindClipboardPaste() {
+  bindFileEditorImageDrop();
   if (readOnlyMode) return;
   return bindScopedOnce(document, 'clipboard-image-paste', scope => scope.ownEvent('paste', document, 'paste', async event => {
     if (!dataTransferHasImagePayload(event.clipboardData)) return;
@@ -3481,7 +3505,7 @@ function bindClipboardPaste() {
         statusErr(esc(editorTarget.panel?._pmError || t('editor.prosemirrorDidNotInitialize')));
         return;
       }
-      const files = await dataTransferImageFiles(event.clipboardData);
+      const files = await dataTransferImageFiles(event.clipboardData, {editorUpload: true});
       if (!files.length) {
         statusErr(localizedHtml('status.selectPaneForImagePaste'));
         return;
@@ -3509,6 +3533,894 @@ function bindClipboardPaste() {
       pasteUploadInFlight = false;
     });
   }, {capture: true}));
+}
+
+// Pictures copied from a ViewEdit land in Markdown ViewEdit at the caret, or after the selected pictures
+// (its paste event reaches here from the picture-selection plugin). TextEdit takes the plain-text source
+// natively, and HTML ViewEdit pastes through its own frame.
+function pasteFileEditorPictures(event, pictures) {
+  const target = markdownEditorPasteTarget(event);
+  if (target?.surface !== 'view-editor') return false;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!fileEditorImageDropAllowed(target)) {
+    statusErr(esc(t('common.readOnly')));
+    return true;
+  }
+  const picked = prosemirrorSelectedPictures(target.panel);
+  const end = picked.length ? Math.max(...picked) + 1 : null;
+  const insertion = end === null ? target : {...target, selection: {from: end, to: end}};
+  if (!insertFileEditorCarriedImages(insertion, pictures)) statusErr(localizedHtml('status.selectPaneForImagePaste'));
+  return true;
+}
+
+function bindFileEditorImageDrop() {
+  return bindScopedOnce(document, 'file-editor-image-drop', scope => {
+    scope.ownEvent('dragover', document, 'dragover', event => {
+      const editorTarget = fileEditorImageDropTarget(event);
+      handleFileEditorImageDragOver(event, editorTarget);
+    }, {capture: true});
+    // The layout's split preview opens on dragenter. A picture headed into editor text drops at the
+    // caret, so the layout must never see that drag and draw its dashed split box.
+    scope.ownEvent('dragenter', document, 'dragenter', event => {
+      const editorTarget = fileEditorImageDropTarget(event);
+      const payload = editorTarget ? fileEditorImageDropPayload(event) : null;
+      if (!payload || payload.kind === 'cancelled') return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, {capture: true});
+    scope.ownEvent('dragleave', document, 'dragleave', event => {
+      const editorTarget = fileEditorImageDropTarget(event);
+      if (!editorTarget || !editorTarget.panel.contains(event.relatedTarget)) {
+        editorTarget?.panel.classList.remove(CLS.fileDragOver);
+        clearFileEditorImageDropCaret(editorTarget?.panel || null);
+      }
+    }, {capture: true});
+    scope.ownEvent('drop', document, 'drop', event => {
+      const editorTarget = fileEditorImageDropTarget(event);
+      const payload = fileEditorImageDropPayload(event);
+      if (!editorTarget && (payload?.kind === 'internal' || payload?.kind === 'cancelled')) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation?.();
+        finishFileEditorImageMove(payload.id);
+        clearFileEditorImageDropCaret(editorTarget?.panel || null);
+        return;
+      }
+      if (!editorTarget || !payload) {
+        clearFileEditorImageDropCaret();
+        return;
+      }
+      handleFileEditorImageDrop(event, editorTarget);
+    }, {capture: true});
+    scope.ownEvent('dragend', document, 'dragend', () => {
+      finishFileEditorImageMove();
+      clearFileEditorImageDropCaret();
+    });
+    scope.ownEvent('keydown', document, 'keydown', event => {
+      if (event.key === 'Escape') {
+        cancelFileEditorImageMove();
+        clearFileEditorImageDropCaret();
+      }
+    }, {capture: true});
+  });
+}
+
+const fileEditorImageDropCaretState = {element: null, frame: 0, pending: null, visible: null};
+const fileEditorImageMoveState = {nextId: 0, active: null, sources: new Map()};
+const fileEditorImageMoveTransferType = 'application/x-yomux-editor-image';
+
+// The long side of the thumbnail that follows the pointer while a picture is dragged out of the editor.
+const fileEditorImageDragThumbnailMax = 96;
+
+// setDragImage needs a node from the document the drag starts in; HTML ViewEdit drags start in its iframe.
+// The thumbnail is a canvas copy of the picture the browser already decoded, so it works for files,
+// data URIs, web pictures and SVG alike, and it is removed again when the drag finishes.
+function fileEditorImageDragThumbnail(doc, picture) {
+  doc.querySelector('[data-yomux-drag-thumbnail]')?.remove();
+  const shown = picture?.getBoundingClientRect?.();
+  let width = shown?.width || picture?.naturalWidth || 0, height = shown?.height || picture?.naturalHeight || 0;
+  if (!(width > 0 && height > 0)) width = height = fileEditorImageDragThumbnailMax / 2;
+  const scale = Math.min(1, fileEditorImageDragThumbnailMax / Math.max(width, height));
+  width = Math.max(1, Math.round(width * scale));
+  height = Math.max(1, Math.round(height * scale));
+  if (picture?.localName === 'svg') return fileEditorSvgDragThumbnail(doc, picture, width, height);
+  const ratio = doc.defaultView?.devicePixelRatio || 1;
+  const node = doc.createElement('canvas');
+  node.dataset.yomuxDragThumbnail = '';
+  node.width = Math.ceil(width * ratio);
+  node.height = Math.ceil(height * ratio);
+  node.style.cssText = `position:fixed;left:-10000px;top:-10000px;width:${width}px;height:${height}px;` +
+    'opacity:0.85;pointer-events:none;border-radius:3px';
+  if (picture?.complete && picture.naturalWidth > 0) {
+    try {
+      node.getContext('2d').drawImage(picture, 0, 0, node.width, node.height);
+    } catch {
+      // An undrawable picture still drags with an empty thumbnail of the right size.
+    }
+  }
+  (doc.body || doc.documentElement).append(node);
+  return node;
+}
+
+// An inline <svg> cannot be drawn into a canvas synchronously (it must be loaded as an image first),
+// but setDragImage snapshots a live element, so the thumbnail is a scaled copy of the drawing itself.
+function fileEditorSvgDragThumbnail(doc, picture, width, height) {
+  const node = picture.cloneNode(true);
+  const box = picture.getBoundingClientRect();
+  node.removeAttribute('id');
+  if (!node.hasAttribute('viewBox') && box.width > 0 && box.height > 0) node.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  node.dataset.yomuxDragThumbnail = '';
+  node.setAttribute('width', String(width));
+  node.setAttribute('height', String(height));
+  node.style.cssText = `position:fixed!important;left:-10000px!important;top:-10000px!important;width:${width}px!important;` +
+    `height:${height}px!important;max-width:none!important;max-height:none!important;margin:0!important;` +
+    'opacity:0.85!important;pointer-events:none!important;border-radius:3px';
+  (doc.body || doc.documentElement).append(node);
+  return node;
+}
+
+const fileEditorImageMimeByExtension = Object.freeze({
+  png: 'image/png', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+  svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif',
+});
+
+// What Chromium and Edge hand a file manager when a picture is dragged out of the window: DownloadURL,
+// "mime:name:url". The name is fileEditorImageCarried's, the one every path uses (Save As suggestion,
+// right-click Download); without it the browser names the file after the served URL. An embedded
+// picture and an inline <svg> carry their own bytes as a data URL; a file or web picture is fetched
+// from the URL the page shows it with.
+function fileEditorImageNativeDownload(carried, picture) {
+  if (!carried) return '';
+  let url = '', mime = '';
+  if (carried.kind === 'svg') {
+    url = `data:image/svg+xml;base64,${utf8Base64(`${carried.svg}\n`)}`;
+    mime = 'image/svg+xml';
+  } else if (carried.kind === 'data') {
+    url = carried.src;
+    mime = String(carried.src).match(/^data:([^;,]+)/i)?.[1] || '';
+  } else {
+    // A file is fetched from the server by path: the picture the page shows may be a blob URL that
+    // only this page can read. A web picture keeps the URL it is shown with.
+    url = carried.kind === 'file' ? new URL(rawFileUrl(carried.path), location.href).href : picture?.currentSrc || picture?.src || '';
+    mime = fileEditorImageMimeByExtension[String(carried.name).split('.').pop().toLowerCase()] || 'image/png';
+  }
+  return url && mime ? `${mime}:${String(carried.name).replace(/:/g, '-')}:${url}` : '';
+}
+
+// The element a drag started on: the <img> of a <picture>, or the outermost <svg> of a drawing.
+function fileEditorImageDragElement(target) {
+  const image = target?.closest?.('picture')?.querySelector('img') || target?.closest?.('img');
+  if (image) return image;
+  let svg = target?.closest?.('svg') || null;
+  while (svg?.parentElement?.closest('svg')) svg = svg.parentElement.closest('svg');
+  return svg || target;
+}
+
+function removeFileEditorImageDragThumbnail(active) {
+  active?.thumbnail?.remove();
+  if (active) active.thumbnail = null;
+}
+
+function beginFileEditorImageMove(event, source) {
+  const transfer = event.dataTransfer;
+  if (!transfer || !source?.panel || !Number.isInteger(source.from) || !Number.isInteger(source.to) ||
+      source.from >= source.to || !source.sourceDoc) return null;
+  const id = `yomux-image-${++fileEditorImageMoveState.nextId}`;
+  fileEditorImageMoveState.active = {id, source};
+  fileEditorImageMoveState.sources.set(id, source);
+  setFileEditorImageDragSelectionSuppressed(source, true);
+  transfer.setData(fileEditorImageMoveTransferType, id);
+  transfer.effectAllowed = 'copyMove';
+  // The source stays highlighted in place and the drop caret marks the target; the small thumbnail
+  // also lets the OS show its copy or move badge, which an invisible drag image suppresses.
+  const doc = event.target?.ownerDocument || document;
+  const picture = fileEditorImageDragElement(event.target);
+  const download = fileEditorImageNativeDownload(fileEditorImageCarried(source), picture);
+  if (download) transfer.setData('DownloadURL', download);
+  const thumbnail = fileEditorImageDragThumbnail(doc, picture);
+  fileEditorImageMoveState.active.thumbnail = thumbnail;
+  transfer.setDragImage?.(thumbnail, Math.min(12, thumbnail.clientWidth / 2), Math.min(12, thumbnail.clientHeight / 2));
+  return id;
+}
+
+function beginFileEditorImagePointerMove(source) {
+  if (!source?.panel || !Number.isInteger(source.from) || !Number.isInteger(source.to) ||
+      source.from >= source.to || !source.sourceDoc) return null;
+  const state = fileEditorImageMoveState;
+  if (state.active) finishFileEditorImageMove();
+  const id = `yomux-image-${++state.nextId}`;
+  state.active = {id, source};
+  state.sources.set(id, source);
+  setFileEditorImageDragSelectionSuppressed(source, true);
+  return id;
+}
+
+function setFileEditorImageDragSelectionSuppressed(source, suppressed) {
+  document.documentElement.classList.toggle('file-editor-image-dragging', suppressed);
+  const editorDocument = source?.view?.dom?.ownerDocument;
+  editorDocument?.documentElement?.classList.toggle('file-editor-image-dragging', suppressed);
+  const frameDocument = source?.frame?.contentDocument;
+  frameDocument?.documentElement?.classList.toggle('file-editor-image-dragging', suppressed);
+  // The parent stylesheet does not reach the preview iframe, so it carries its own selection guard.
+  if (suppressed && frameDocument?.head && !frameDocument.querySelector('style[data-yomux-drag-guard]')) {
+    const style = frameDocument.createElement('style');
+    style.dataset.yomuxDragGuard = '';
+    frameDocument.head.append(style);
+    style.sheet.insertRule('.file-editor-image-dragging ::selection{background:transparent}');
+  }
+}
+
+function finishFileEditorImageMove(id = null) {
+  const state = fileEditorImageMoveState;
+  const active = state.active;
+  if (!active || id && active.id !== id) return false;
+  state.sources.delete(active.id);
+  state.active = null;
+  removeFileEditorImageDragThumbnail(active);
+  setFileEditorImageDragSelectionSuppressed(active.source, false);
+  // A cross-tab drag may have left the caret on another panel.
+  clearFileEditorImageDropCaret();
+  return true;
+}
+
+function cancelFileEditorImageMove() {
+  const active = fileEditorImageMoveState.active;
+  if (!active) return false;
+  active.cancelled = true;
+  removeFileEditorImageDragThumbnail(active);
+  setFileEditorImageDragSelectionSuppressed(active.source, false);
+  clearFileEditorImageDropCaret(active.source.panel);
+  return true;
+}
+
+function fileEditorImageMovePayload(event) {
+  const transfer = event.dataTransfer;
+  if (!transfer || !Array.from(transfer.types || []).includes(fileEditorImageMoveTransferType)) return null;
+  const id = transfer.getData(fileEditorImageMoveTransferType) || fileEditorImageMoveState.active?.id;
+  if (fileEditorImageMoveState.active?.id === id && fileEditorImageMoveState.active.cancelled) {
+    return {kind: 'cancelled', id};
+  }
+  const source = fileEditorImageMoveState.sources.get(id);
+  return source ? {kind: 'internal', id, source} : null;
+}
+
+function fileEditorImageDropCaretElement() {
+  const state = fileEditorImageDropCaretState;
+  if (state.element?.isConnected) return state.element;
+  const caret = document.createElement('span');
+  caret.className = 'file-editor-drop-caret';
+  caret.hidden = true;
+  caret.setAttribute('aria-hidden', 'true');
+  document.body.append(caret);
+  state.element = caret;
+  return caret;
+}
+
+// While the drop caret shows, it alone marks the landing point; the floating file preview would cover it.
+function setFileEditorImageDropCaretVisible(caret, visible) {
+  caret.hidden = !visible;
+  document.documentElement.classList.toggle('file-editor-drop-caret-visible', visible);
+}
+
+function clearFileEditorImageDropCaret(panel = null) {
+  const state = fileEditorImageDropCaretState;
+  if (panel) {
+    panel.classList.remove(CLS.fileDragOver);
+    const clearsVisible = state.visible?.target?.panel === panel;
+    const clearsPending = state.pending?.target?.panel === panel;
+    if (!clearsVisible && !clearsPending) return false;
+    if (clearsVisible) {
+      state.visible = null;
+      if (state.element) setFileEditorImageDropCaretVisible(state.element, false);
+    }
+    if (clearsPending) state.pending = null;
+    if (!state.pending && state.frame) {
+      cancelAnimationFrame(state.frame);
+      state.frame = 0;
+    }
+    return true;
+  }
+  new Set([state.visible?.target?.panel, state.pending?.target?.panel]
+    .filter(Boolean)).forEach(activePanel => activePanel.classList.remove(CLS.fileDragOver));
+  if (state.frame) cancelAnimationFrame(state.frame);
+  state.frame = 0;
+  state.pending = null;
+  state.visible = null;
+  if (state.element) setFileEditorImageDropCaretVisible(state.element, false);
+  return true;
+}
+
+function fileEditorImageDropCaretCoordinates(event, target) {
+  return target.surface === 'html-viewedit'
+    ? {x: Number(target.dropX ?? event.clientX), y: Number(target.dropY ?? event.clientY)}
+    : {x: Number(event.clientX), y: Number(event.clientY)};
+}
+
+function fileEditorDOMCaretPoint(doc, x, y) {
+  const point = doc.caretPositionFromPoint?.(x, y);
+  if (point) return {node: point.offsetNode, offset: point.offset};
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range ? {node: range.startContainer, offset: range.startOffset} : null;
+}
+
+function fileEditorImageDropInlineBoundary(view, position) {
+  const doc = view?.state?.doc;
+  const maximum = Number(doc?.content?.size);
+  if (!doc || !Number.isFinite(maximum)) return null;
+  const candidate = Math.max(0, Math.min(maximum, Number(position)));
+  const resolved = doc.resolve(candidate);
+  if (resolved.parent.inlineContent) return candidate;
+  let nearest = null, distance = Infinity;
+  doc.descendants((node, nodePosition) => {
+    if (!node.isTextblock || !node.inlineContent) return;
+    const from = nodePosition + 1, to = from + node.content.size;
+    const point = Math.max(from, Math.min(to, candidate));
+    const nextDistance = Math.abs(point - candidate);
+    if (nextDistance < distance) {
+      nearest = point;
+      distance = nextDistance;
+    }
+  });
+  return nearest;
+}
+
+function fileEditorImageDropPositionAt(target, x, y) {
+  if (!target || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (target.surface === 'html-viewedit') {
+    const point = target.frame._htmlViewEditDropSourcePosition?.(x, y);
+    const rect = point?.caretRect;
+    if (!point || !rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.bottom)) return null;
+    const frameRect = target.frame.getBoundingClientRect();
+    return {...target, view: target.panel._cmView, frameDocument: target.frame.contentDocument,
+      selection: {from: point.from, to: point.to}, sourceDoc: point.doc,
+      dropCaretRect: {left: frameRect.left + rect.left, top: frameRect.top + rect.top,
+        bottom: frameRect.top + rect.bottom}};
+  }
+  if (target.surface === 'view-editor') {
+    const view = target.proseMirrorView;
+    const doc = view?.dom?.ownerDocument;
+    if (!view || !doc) return null;
+    const point = fileEditorDOMCaretPoint(doc, x, y);
+    let position = null;
+    if (point && view.dom.contains(point.node)) {
+      try {
+        position = fileEditorImageDropInlineBoundary(view, view.posAtDOM(point.node, point.offset));
+      } catch (_) {
+        position = null;
+      }
+    }
+    if (!Number.isInteger(position)) {
+      const hit = view.posAtCoords({left: x, top: y});
+      position = hit && fileEditorImageDropInlineBoundary(view, hit.pos);
+    }
+    if (!Number.isInteger(position)) return null;
+    const rect = view.coordsAtPos(position);
+    return {...target, selection: {from: position, to: position}, sourceDoc: view.state.doc,
+      dropCaretRect: {left: rect.left, top: rect.top, bottom: rect.bottom}};
+  }
+  const view = target.view;
+  const position = view?.posAtCoords({x, y});
+  if (!Number.isInteger(position)) return null;
+  const rect = view.coordsAtPos(position);
+  return {...target, selection: {from: position, to: position}, sourceDoc: view.state.doc,
+    dropCaretRect: {left: rect.left, top: rect.top, bottom: rect.bottom}};
+}
+
+function scheduleFileEditorImageDropCaret(event, target) {
+  const state = fileEditorImageDropCaretState;
+  const coordinates = fileEditorImageDropCaretCoordinates(event, target);
+  if (!Number.isFinite(coordinates.x) || !Number.isFinite(coordinates.y)) {
+    clearFileEditorImageDropCaret(target.panel);
+    return;
+  }
+  state.pending = {target, ...coordinates};
+  if (state.frame) return;
+  state.frame = requestAnimationFrame(() => {
+    state.frame = 0;
+    const pending = state.pending;
+    state.pending = null;
+    if (!pending || !fileEditorImageDropAllowed(pending.target)) {
+      clearFileEditorImageDropCaret(pending?.target.panel || null);
+      return;
+    }
+    const position = fileEditorImageDropPositionAt(pending.target, pending.x, pending.y);
+    const rect = position?.dropCaretRect;
+    if (!position || !rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top) || !Number.isFinite(rect.bottom)) {
+      clearFileEditorImageDropCaret(pending.target.panel);
+      return;
+    }
+    const caret = fileEditorImageDropCaretElement();
+    caret.style.left = `${rect.left}px`;
+    caret.style.top = `${rect.top}px`;
+    caret.style.height = `${Math.max(1, rect.bottom - rect.top)}px`;
+    setFileEditorImageDropCaretVisible(caret, true);
+    state.visible = {...pending, position};
+  });
+}
+
+function handleFileEditorImageDragOver(event, target = null) {
+  const editorTarget = target || fileEditorImageDropTarget(event);
+  const payload = fileEditorImageDropPayload(event);
+  if (!editorTarget || !payload) {
+    clearFileEditorImageDropCaret();
+    return false;
+  }
+  if (payload.kind === 'cancelled') {
+    event.dataTransfer.dropEffect = 'none';
+    editorTarget.panel.classList.remove(CLS.fileDragOver);
+    clearFileEditorImageDropCaret(editorTarget.panel);
+    return true;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const crossTab = fileEditorImageCrossTabDrop(payload, editorTarget);
+  const allowed = fileEditorImageDropAllowed(editorTarget) &&
+    (payload.kind !== 'internal' || crossTab || fileEditorImageMoveTargetAllowed(payload, editorTarget));
+  event.dataTransfer.dropEffect = allowed
+    ? payload.kind === 'internal' && !crossTab ? event.altKey ? 'copy' : 'move' : 'copy'
+    : 'none';
+  if (allowed) {
+    editorTarget.panel.classList.add(CLS.fileDragOver);
+    scheduleFileEditorImageDropCaret(event, editorTarget);
+  } else {
+    clearFileEditorImageDropCaret();
+    editorTarget.panel.classList.remove(CLS.fileDragOver);
+  }
+  return true;
+}
+
+function handleFileEditorImagePointerDragOver(event, target, payload) {
+  const crossTab = fileEditorImageCrossTabDrop(payload, target);
+  if ((fileEditorImageMoveState.active?.id === payload.id && fileEditorImageMoveState.active.cancelled) ||
+      !target || payload.kind !== 'internal' ||
+      !fileEditorImageDropAllowed(target) || !(crossTab || fileEditorImageMoveTargetAllowed(payload, target))) {
+    clearFileEditorImageDropCaret(target?.panel || null);
+    return false;
+  }
+  const coordinates = fileEditorImageDropCaretCoordinates(event, target);
+  const insertion = fileEditorImageDropPositionAt(target, coordinates.x, coordinates.y);
+  if (!insertion || !(crossTab || fileEditorImageMoveTargetAllowed(payload, insertion))) {
+    clearFileEditorImageDropCaret(target.panel);
+    return false;
+  }
+  event.preventDefault();
+  target.panel.classList.add(CLS.fileDragOver);
+  scheduleFileEditorImageDropCaret(event, target);
+  return true;
+}
+
+function prepareFileEditorImageDrop(event, target) {
+  if (!target) return null;
+  const insertion = captureFileEditorImageDropPosition(event, target);
+  if (insertion) target.frame?._htmlViewEditPrepareDrop?.(insertion.sourceDoc);
+  return insertion;
+}
+
+function handleFileEditorImagePointerDrop(event, target, payload) {
+  if (payload?.kind === 'internal' && target) {
+    const insertion = fileEditorImageMoveState.active?.cancelled ? null : prepareFileEditorImageDrop(event, target);
+    if (insertion && !fileEditorImageMoveState.active?.cancelled) {
+      if (fileEditorImageCrossTabDrop(payload, target)) {
+        if (fileEditorImageDropAllowed(target)) insertFileEditorCrossTabImage(insertion, payload.source);
+      } else if (!applyFileEditorImageMove(event, payload, target, insertion)) reportFileEditorImageDropRefused(target.panel);
+    }
+  }
+  if (payload?.id) finishFileEditorImageMove(payload.id);
+  clearFileEditorImageDropCaret(target?.panel || null);
+  event.preventDefault();
+  event.stopPropagation();
+  return Boolean(payload);
+}
+
+function fileEditorImageDropTarget(event, html = null) {
+  const frame = html?.frame || event.target?.closest?.('iframe.file-editor-html-preview') || null;
+  const panel = html?.panel || frame?.closest?.('.file-editor-panel') || event.target?.closest?.('.file-editor-panel');
+  if (!panel) return null;
+  const path = fileEditorPanelPath(panel);
+  const state = fileEditorPanelState(panel) || fileState.get(path);
+  if (!path || !state) return null;
+  if (frame) {
+    const bounds = frame.getBoundingClientRect();
+    return {panel, item: fileEditorPanelItem(panel), path, state, surface: 'html-viewedit', frame,
+      dropX: html?.dropX ?? event.clientX - bounds.left, dropY: html?.dropY ?? event.clientY - bounds.top};
+  }
+  const target = event.target;
+  if (panel._pmView?.dom?.contains(target)) return {panel, item: fileEditorPanelItem(panel), path, state, surface: 'view-editor', proseMirrorView: panel._pmView};
+  if (panel._cmView?.dom?.contains(target)) return {panel, item: fileEditorPanelItem(panel), path, state, surface: 'text-editor', view: panel._cmView};
+  return panel.contains(target) ? {panel, item: fileEditorPanelItem(panel), path, state, surface: 'unsupported'} : null;
+}
+
+function fileEditorImageDropPayload(event) {
+  const internal = fileEditorImageMovePayload(event);
+  if (internal) return internal;
+  if (dataTransferHasImagePayload(event.dataTransfer)) return {kind: 'upload'};
+  const payload = fileDragPayload(event);
+  const paths = Array.from(new Set((payload?.paths || [payload?.path]).filter(Boolean)));
+  return payload?.kind === 'file' && paths.length && paths.every(fileEditorImagePath)
+    ? {kind: 'existing', paths} : null;
+}
+
+function fileEditorImagePath(path) {
+  return ['image', 'unsupported-image'].includes(previewRendererForPath(String(path || ''))?.id);
+}
+
+function fileEditorImageDropAllowed(target) {
+  return !readOnlyMode && ['text-editor', 'view-editor', 'html-viewedit'].includes(target.surface) &&
+    target.state.kind === 'text' && target.panel._cmMode !== 'diff' &&
+    fileEditorStateWritable(target.state);
+}
+
+// Another tab (or another view of the file) links the same image file; the source tab keeps its copy.
+// The one description of a dragged picture. Every picture kind (a file of any image type, an
+// embedded data URI, a web URL, an inline HTML <svg>) answers the same questions here, so moving,
+// copying to another tab, and saving into Finder treat them all alike.
+// Its name is one string everywhere (the file the OS file manager creates, the Save As suggestion,
+// right-click Download): the picture's own name when it has one, otherwise YOmux's dated pasted-image
+// name. The dated name is chosen the first time `name` is read and kept on the source, so one drag
+// advances the shared counter once, and merely hovering a drag never does.
+function fileEditorImageCarried(source) {
+  if (!source) return null;
+  const named = (carried, known, mime) => Object.defineProperty(carried, 'name', {
+    enumerable: true,
+    get: () => known || (source.datedPictureName ||= nextPasteFilename(mime)),
+  });
+  if (source.imagePath && fileEditorImagePath(source.imagePath)) {
+    return {kind: 'file', path: source.imagePath, alt: source.imageAlt || '', name: basenameOf(source.imagePath)};
+  }
+  if (typeof source.inlineSvgName === 'string' && typeof source.sourceDoc?.sliceString === 'function') {
+    const markup = source.sourceDoc.sliceString(source.from, source.to).trim();
+    return /^<svg[\s>]/i.test(markup)
+      ? named({kind: 'svg', alt: source.inlineSvgName.replace(/\.svg$/i, ''), svg: standaloneSvgMarkup(markup).trim()},
+        source.inlineSvgName, 'image/svg+xml')
+      : null;
+  }
+  const src = String(source.imageSrc || '').trim();
+  const alt = source.imageAlt || '';
+  if (/^data:image\//i.test(src)) {
+    return named({kind: 'data', src, alt}, dataImageFileName(alt, src), String(src).match(/^data:([^;,]+)/i)?.[1] || '');
+  }
+  if (/^https?:\/\//i.test(src)) return named({kind: 'url', src, alt}, webImageFileName(src), '');
+  return null;
+}
+
+// Drag, Copy, Cut, Delete and the right-click menu act on every selected picture. The grabbed picture's
+// source lists all of them in document order in `group` (each entry is a source like any lone picture's);
+// a lone picture has no group.
+function fileEditorImageSources(source) {
+  return source?.group?.length > 1 ? source.group : source ? [source] : [];
+}
+
+function fileEditorImageCarriedList(source) {
+  return fileEditorImageSources(source).map(fileEditorImageCarried).filter(Boolean);
+}
+
+// What Copy and Cut leave on the clipboard for selected pictures: each picture's description (file path,
+// data URI, web URL or inline <svg> markup) and its source text for other applications. Paste inside YOmux
+// rebuilds the pictures from the descriptions, so a file stays a link and a drawing stays embedded in any tab.
+const fileEditorPicturesClipboardType = 'application/x-yomux-editor-pictures';
+
+function writeFileEditorPicturesClipboard(clipboardData, sources, text) {
+  const pictures = sources.map(fileEditorImageCarried).filter(Boolean)
+    .map(({kind, path, src, svg, alt}) => ({kind, path, src, svg, alt}));
+  if (!pictures.length || !clipboardData) return false;
+  clipboardData.setData(fileEditorPicturesClipboardType, JSON.stringify(pictures));
+  clipboardData.setData('text/plain', text);
+  return true;
+}
+
+// The clipboard is not trusted: each description must be a picture this editor could have carried itself.
+function readFileEditorPicturesClipboard(clipboardData) {
+  let pictures = null;
+  try {
+    pictures = JSON.parse(clipboardData?.getData?.(fileEditorPicturesClipboardType) || 'null');
+  } catch (_error) {
+    return null;
+  }
+  const valid = picture => {
+    if (!picture || typeof picture !== 'object') return false;
+    const text = value => typeof value === 'string';
+    if (picture.alt !== undefined && !text(picture.alt)) return false;
+    if (picture.kind === 'file') return text(picture.path) && fileEditorImagePath(picture.path);
+    if (picture.kind === 'url') return text(picture.src) && /^https?:\/\/[^\s()<>"]+$/i.test(picture.src);
+    if (picture.kind === 'data') return text(picture.src) && /^data:image\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*,[^\s()<>"]*$/i.test(picture.src);
+    if (picture.kind === 'svg') return text(picture.svg) && /^<svg[\s>][\s\S]*<\/svg>\s*$/i.test(picture.svg);
+    return false;
+  };
+  return Array.isArray(pictures) && pictures.length && pictures.every(valid) ? pictures : null;
+}
+
+const DATA_IMAGE_EXTENSIONS = Object.freeze({'svg+xml': 'svg', jpeg: 'jpg', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico'});
+
+// '' when the alt text gives no usable name; the caller then uses the dated name.
+function dataImageFileName(alt, src) {
+  const subtype = (String(src).match(/^data:image\/([^;,]+)/i)?.[1] || 'png').toLowerCase();
+  const extension = DATA_IMAGE_EXTENSIONS[subtype] || subtype.replace(/[^a-z0-9]+/g, '') || 'png';
+  const stem = String(alt || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '');
+  return stem ? `${stem}.${extension}` : '';
+}
+
+// The file name a web picture's own path ends in; '' when the path ends in a folder or an id.
+function webImageFileName(url) {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '');
+    return /^[^/]+\.[A-Za-z0-9]{2,5}$/.test(last) ? last : '';
+  } catch (_error) {
+    return '';
+  }
+}
+
+// Bytes of an embedded data URI, base64 or percent-encoded.
+function dataImageBlob(src) {
+  const match = String(src).match(/^data:([^,]*?)(;base64)?,(.*)$/is);
+  if (!match) return null;
+  const type = match[1].split(';')[0] || 'application/octet-stream';
+  if (!match[2]) return new Blob([decodeURIComponent(match[3])], {type});
+  const binary = atob(match[3].replace(/\s+/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], {type});
+}
+
+// A picture file is linked again; a URL picture is referenced again; an embedded picture (data
+// URI, inline <svg>) is embedded again.
+function fileEditorImageCrossTabDrop(payload, target) {
+  const source = payload?.kind === 'internal' ? payload.source : null;
+  return Boolean(fileEditorImageCarried(source) && target && (source.panel !== target.panel || source.path !== target.path));
+}
+
+function utf8Base64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(binary);
+}
+
+// HTML takes an inline drawing as markup; Markdown has no inline <svg>, so it takes a data URI image.
+// Data URI and web URL pictures keep their own src in either format.
+function fileEditorCarriedImageReference(target, carried) {
+  const renderer = previewRendererForPath(target.path)?.id || '';
+  const src = carried.src || `data:image/svg+xml;base64,${utf8Base64(carried.svg)}`;
+  const alt = String(carried.alt || carried.name || 'image');
+  if (target.surface === 'html-viewedit' || renderer === 'html') {
+    return carried.svg || `<img src="${htmlAttributeEscape(src)}" alt="${htmlAttributeEscape(alt)}">`;
+  }
+  if (target.surface === 'view-editor' || renderer === 'markdown') return `![${alt.replace(/[\[\]]/g, '') || 'image'}](${src})`;
+  return '';
+}
+
+// Inserts every carried picture, in order, as one edit.
+function insertFileEditorCarriedImages(insertion, carriedList) {
+  const entries = [];
+  for (const carried of carriedList) {
+    if (carried.kind === 'file') {
+      entries.push({path: carried.path, name: carried.name || basenameOf(carried.path)});
+    } else {
+      const reference = fileEditorCarriedImageReference(insertion, carried);
+      if (reference) entries.push({reference});
+    }
+  }
+  return entries.length > 0 && insertEditorImageReferences(insertion, entries);
+}
+
+function insertFileEditorCrossTabImage(insertion, source) {
+  return insertFileEditorCarriedImages(insertion, fileEditorImageCarriedList(source));
+}
+
+// A drag that started inside an HTML preview keeps reporting to that frame; this finds the editor
+// under the same point on the page, outside the frame.
+function fileEditorImageDropTargetAtPoint(point, frame = null) {
+  const element = document.elementFromPoint(point.x, point.y);
+  if (!element || element === frame) return null;
+  const event = {target: element, clientX: point.x, clientY: point.y, altKey: false, preventDefault() {}, stopPropagation() {}};
+  const target = fileEditorImageDropTarget(event);
+  return target && target.surface !== 'unsupported' ? {target, event} : null;
+}
+
+// A picture's source text lives in TextEdit's CodeMirror document: an HTML picture carries its range
+// there directly, a Markdown picture carries the range the shared ProseMirror mapping gives it plus
+// the CodeMirror document that range was read from. ViewEdit alone has no TextEdit, so no range.
+function fileEditorImageTextSource(source) {
+  if (source.surface === 'html-viewedit') return {view: source.view, doc: source.sourceDoc};
+  const view = source.panel._cmView;
+  return view && source.textDoc ? {view, doc: source.textDoc} : null;
+}
+
+function fileEditorImageMoveTargetAllowed(payload, target) {
+  const source = payload.source;
+  if (target.surface === 'text-editor') {
+    const text = fileEditorImageTextSource(source);
+    return Boolean(text) && source.panel === target.panel && source.path === target.path &&
+      text.view === target.view && fileEditorImageMoveDocumentsEqual('html-viewedit', text.doc, text.view.state.doc) &&
+      fileEditorImageMoveDocumentsEqual('html-viewedit', text.doc, target.sourceDoc || target.view.state.doc) &&
+      (source.surface === 'html-viewedit' || fileEditorImageMoveDocumentsEqual(source.surface, source.sourceDoc, source.view.state.doc));
+  }
+  const targetView = source.surface === 'html-viewedit' ? target.panel._cmView : target.proseMirrorView;
+  const targetDoc = target.sourceDoc || targetView?.state.doc;
+  return source.panel === target.panel && source.path === target.path && source.surface === target.surface &&
+    source.view === targetView && fileEditorImageMoveDocumentsEqual(source.surface, source.sourceDoc, targetDoc) &&
+    fileEditorImageMoveDocumentsEqual(source.surface, source.sourceDoc, source.view.state.doc);
+}
+
+function fileEditorImageMoveDocumentsEqual(surface, left, right) {
+  if (left === right) return true;
+  return surface === 'html-viewedit'
+    ? left?.toString() === right?.toString()
+    : left?.eq(right) === true;
+}
+
+// The move or Alt-copy of one or several pictures' source text inside TextEdit's document: ONE history step.
+// Several pictures land together at the drop point in document order. A drop inside any of their ranges
+// changes nothing. ViewEdit follows through the normal TextEdit-to-ViewEdit sync, so no second document owner exists.
+function applyFileEditorImageTextMove(sources, text, destination, copy) {
+  const view = text.view;
+  if (!fileEditorImageMoveDocumentsEqual('html-viewedit', view.state.doc, text.doc) || !Number.isInteger(destination)) return false;
+  const ordered = [...sources].sort((left, right) => left.from - right.from);
+  if (ordered.some(picture => destination >= picture.from && destination <= picture.to)) return true;
+  const markup = ordered.map(picture => view.state.doc.sliceString(picture.from, picture.to)).join('');
+  const removed = copy ? [] : ordered;
+  const changes = [...removed.map(picture => ({from: picture.from, to: picture.to, insert: ''})), {from: destination, insert: markup}]
+    .sort((left, right) => left.from - right.from);
+  const caret = destination - removed.filter(picture => picture.to <= destination)
+    .reduce((total, picture) => total + picture.to - picture.from, 0) + markup.length;
+  if (ordered[0].surface === 'html-viewedit') {
+    const nextSource = view.state.update({changes}).state.doc.toString();
+    rememberHtmlViewEditRestore(ordered[0].panel, ordered[0].path, nextSource, {anchor: caret, head: caret});
+  }
+  // A drop (move or copy) is its own undo step. Otherwise CodeMirror joins typing that lands within
+  // its group delay next to the dropped markup into the same history event, and Undo removes both.
+  view.dispatch({changes, selection: {anchor: caret}, userEvent: copy ? 'input.drop.copy' : 'input.drop.move',
+    annotations: window.YOmuxCodeMirror.isolateHistory.of('full')});
+  return true;
+}
+
+function applyFileEditorImageMove(event, payload, target, insertion) {
+  if (fileEditorImageSources(payload.source).length > 1) return applyFileEditorImageGroupMove(event, payload, insertion);
+  const source = payload.source, copy = event.altKey;
+  if (!fileEditorImageMoveTargetAllowed(payload, insertion) || source.path !== insertion.path) return false;
+  if (insertion.surface === 'text-editor' || source.surface === 'html-viewedit') {
+    return applyFileEditorImageTextMove([source], fileEditorImageTextSource(source), insertion.selection.from, copy);
+  }
+  if (source.surface === 'view-editor') {
+    const view = source.view, destination = insertion.selection.from;
+    if (!fileEditorImageMoveDocumentsEqual(source.surface, view.state.doc, source.sourceDoc) || !Number.isInteger(destination) ||
+        destination >= source.richFrom && destination <= source.richTo) return true;
+    const mappedDestination = !copy && destination > source.richTo
+      ? destination - (source.richTo - source.richFrom) : destination;
+    let transaction = view.state.tr;
+    if (!copy) transaction = transaction.delete(source.richFrom, source.richTo);
+    transaction = transaction.insert(mappedDestination, source.node);
+    const caret = mappedDestination + source.node.nodeSize;
+    transaction = transaction.setSelection(window.YOmuxProseMirror.TextSelection.near(transaction.doc.resolve(caret), 1)).scrollIntoView();
+    // Split maps the move into TextEdit's Markdown at once. ViewEdit alone has no TextEdit to map
+    // into, so the move goes through the view's own dispatch, which serializes and autosaves it.
+    // A move TextEdit cannot take is undone as a whole: the picture stays where it was, neither removed nor duplicated.
+    if (source.panel._cmView && !applySharedProseMirrorTransaction(source.panel, source.path, view, transaction)) return true;
+    if (!source.panel._cmView) view.dispatch(transaction);
+    view.dispatch(window.YOmuxProseMirror.closeHistory(view.state.tr));
+    view.focus();
+    refreshMarkdownFormattingToolbar(source.panel);
+    return true;
+  }
+  return false;
+}
+
+// A move that cannot be applied (the document changed since the drag began, or the source has no
+// mapping) leaves both editors unchanged and says so, instead of dropping the picture silently.
+function reportFileEditorImageDropRefused(panel) {
+  setFileEditorPanelStatus(panel, t('editor.changeUndone'), 'warn');
+}
+
+// Moving (or, with Alt, copying) several selected pictures: they land together at the drop point in
+// document order, as one edit and one undo step. A drop inside any of them changes nothing.
+function applyFileEditorImageGroupMove(event, payload, insertion) {
+  const source = payload.source, copy = event.altKey;
+  if (!fileEditorImageMoveTargetAllowed(payload, insertion) || source.path !== insertion.path) return false;
+  if (insertion.surface === 'text-editor' || source.surface === 'html-viewedit') {
+    return applyFileEditorImageTextMove(fileEditorImageSources(source), fileEditorImageTextSource(source), insertion.selection.from, copy);
+  }
+  const view = source.view, destination = insertion.selection.from;
+  if (!fileEditorImageMoveDocumentsEqual(source.surface, view.state.doc, source.sourceDoc) || !Number.isInteger(destination)) return false;
+  if (source.surface === 'view-editor') {
+    const ordered = [...fileEditorImageSources(source)].sort((left, right) => left.richFrom - right.richFrom);
+    if (ordered.some(picture => destination >= picture.richFrom && destination <= picture.richTo)) return true;
+    const removed = copy ? [] : ordered;
+    const mappedDestination = destination - removed.filter(picture => picture.richTo <= destination)
+      .reduce((total, picture) => total + picture.richTo - picture.richFrom, 0);
+    let transaction = view.state.tr;
+    for (const picture of [...removed].reverse()) transaction = transaction.delete(picture.richFrom, picture.richTo);
+    transaction = transaction.insert(mappedDestination, ordered.map(picture => picture.node));
+    const caret = mappedDestination + ordered.reduce((total, picture) => total + picture.node.nodeSize, 0);
+    transaction = transaction.setSelection(window.YOmuxProseMirror.TextSelection.near(transaction.doc.resolve(caret), 1)).scrollIntoView();
+    dispatchProseMirrorPictureEdit(source.panel, source.path, view, transaction);
+    view.focus();
+    refreshMarkdownFormattingToolbar(source.panel);
+    return true;
+  }
+  return false;
+}
+
+function handleFileEditorImageDrop(event, target = null) {
+  const editorTarget = target || fileEditorImageDropTarget(event);
+  const payload = fileEditorImageDropPayload(event);
+  if (!editorTarget || !payload) {
+    clearFileEditorImageDropCaret();
+    return false;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation?.();
+  if (payload.kind === 'cancelled') {
+    finishFileEditorImageMove(payload.id);
+    clearFileEditorImageDropCaret(editorTarget.panel);
+    return true;
+  }
+  editorTarget.panel.classList.remove(CLS.fileDragOver);
+  if (editorTarget.state.kind !== 'text') {
+    statusErr(esc(t('preview.unsupported.default')));
+    return true;
+  }
+  if (editorTarget.surface === 'unsupported') {
+    statusErr(localizedHtml('status.selectPaneForImagePaste'));
+    return true;
+  }
+  if (!fileEditorImageDropAllowed(editorTarget)) {
+    statusErr(esc(t('common.readOnly')));
+    return true;
+  }
+  const insertion = prepareFileEditorImageDrop(event, editorTarget);
+  clearFileEditorImageDropCaret(editorTarget.panel);
+  if (!insertion) {
+    statusErr(localizedHtml('status.selectPaneForImagePaste'));
+    return true;
+  }
+  if (payload.kind === 'internal') {
+    if (fileEditorImageCrossTabDrop(payload, editorTarget)) {
+      if (!insertFileEditorCrossTabImage(insertion, payload.source)) {
+        statusErr(localizedHtml('status.selectPaneForImagePaste'));
+      }
+    } else if (!applyFileEditorImageMove(event, payload, editorTarget, insertion)) {
+      reportFileEditorImageDropRefused(editorTarget.panel);
+    }
+    finishFileEditorImageMove(payload.id);
+    return true;
+  }
+  if (payload.kind === 'existing') {
+    if (!insertEditorImageReferences(insertion, payload.paths.map(path => ({path, name: basenameOf(path)})))) {
+      statusErr(localizedHtml('status.selectPaneForImagePaste'));
+    }
+    return true;
+  }
+  void dataTransferImageFiles(event.dataTransfer, {editorUpload: true}).then(files => {
+    if (!files.length) {
+      statusErr(localizedHtml('status.selectPaneForImagePaste'));
+      return;
+    }
+    return uploadEditorFiles(insertion, files);
+  });
+  return true;
+}
+
+function captureFileEditorImageDropPosition(event, target) {
+  const coordinates = fileEditorImageDropCaretCoordinates(event, target);
+  const visible = fileEditorImageDropCaretState.visible;
+  if (visible?.target.panel === target.panel && visible.target.surface === target.surface
+      && visible.x === coordinates.x && visible.y === coordinates.y) return visible.position;
+  const pending = fileEditorImageDropCaretState.pending;
+  if (pending?.target.panel === target.panel && pending.target.surface === target.surface
+      && pending.x === coordinates.x && pending.y === coordinates.y) {
+    const position = fileEditorImageDropPositionAt(target, coordinates.x, coordinates.y);
+    if (position?.dropCaretRect) {
+      const caret = fileEditorImageDropCaretElement();
+      caret.style.left = `${position.dropCaretRect.left}px`;
+      caret.style.top = `${position.dropCaretRect.top}px`;
+      caret.style.height = `${Math.max(1, position.dropCaretRect.bottom - position.dropCaretRect.top)}px`;
+      setFileEditorImageDropCaretVisible(caret, true);
+      fileEditorImageDropCaretState.visible = {...pending, position};
+    }
+    return position;
+  }
+  return fileEditorImageDropPositionAt(target, coordinates.x, coordinates.y);
 }
 
 function markdownEditorPasteTarget(event) {
@@ -3540,7 +4452,9 @@ function markdownEditorPasteTarget(event) {
     : surface === 'text-editor'
       ? {from: view.state.selection.main.from, to: view.state.selection.main.to}
       : null;
-  return {panel, view, proseMirrorView, path, previewContainer, surface, selection};
+  const sourceDoc = surface === 'view-editor' ? proseMirrorView.state.doc : view?.state.doc;
+  return {panel, item: fileEditorPanelItem(panel), state: fileEditorPanelState(panel),
+    view, proseMirrorView, path, previewContainer, surface, selection, sourceDoc};
 }
 
 // ONE shared image-payload contract for BOTH paste (clipboardData) and drop (dataTransfer). A browser may
@@ -3560,7 +4474,7 @@ function dataTransferHasImagePayload(dt) {
 // Extract EVERY image in the payload as a renamed upload File, so multi-image prompts are deterministic
 // (N images -> N uploaded path references, never one text ref + one attachment). Handles File items, a
 // plain File list, and data: URL <img> sources embedded in text/html (browser image copies).
-async function dataTransferImageFiles(dt) {
+async function dataTransferImageFiles(dt, options = {}) {
   if (!dt) return [];
   const files = [];
   for (const item of Array.from(dt.items || [])) {
@@ -3568,13 +4482,13 @@ async function dataTransferImageFiles(dt) {
     const file = item.getAsFile?.();
     if (!file) continue;
     const type = file.type || item.type || 'image/png';
-    files.push(new File([file], pastedImageFilename(file.name, type), {type}));
+    files.push(new File([file], dataTransferImageFilename(file.name, type, options), {type}));
   }
   if (!files.length && dt.files) {
     for (const file of Array.from(dt.files)) {
       if (!String(file.type || '').startsWith('image/')) continue;
       const type = file.type || 'image/png';
-      files.push(new File([file], pastedImageFilename(file.name, type), {type}));
+      files.push(new File([file], dataTransferImageFilename(file.name, type, options), {type}));
     }
   }
   if (!files.length && typeof dt.getData === 'function') {
@@ -3583,7 +4497,7 @@ async function dataTransferImageFiles(dt) {
     let match;
     while ((match = re.exec(html))) {
       const file = dataUrlToImageFile(match[1]);
-      if (file) files.push(file);
+      if (file) files.push(options.editorUpload ? new File([file], dataTransferImageFilename('', file.type, options), {type: file.type}) : file);
     }
   }
   if (!files.length && typeof dt.getData === 'function') {
@@ -3597,11 +4511,18 @@ async function dataTransferImageFiles(dt) {
         const response = await fetch(source, {mode: 'cors'});
         if (!response.ok) continue;
         const blob = await response.blob();
-        files.push(new File([blob], pastedImageFilename('', blob.type || 'image/png'), {type: blob.type || 'image/png'}));
+        const type = blob.type || 'image/png';
+        files.push(new File([blob], dataTransferImageFilename('', type, options), {type}));
       } catch (_) {}
     }
   }
   return files;
+}
+
+function dataTransferImageFilename(name, mimeType, options = {}) {
+  if (!options.editorUpload) return pastedImageFilename(name, mimeType);
+  const original = String(name || '').trim();
+  return original || `image${imageSuffix(mimeType)}`;
 }
 
 function dataUrlToImageFile(dataUrl) {
@@ -3721,6 +4642,7 @@ function imageSuffix(mimeType) {
   if (value.includes('gif')) return '.gif';
   if (value.includes('webp')) return '.webp';
   if (value.includes('bmp')) return '.bmp';
+  if (value.includes('svg')) return '.svg';
   return '.png';
 }
 
@@ -3773,7 +4695,9 @@ function openFileUploadChooserForSession(session) {
 function openFileUploadChooserForEditor(panel, path) {
   const view = panel?._cmView || null;
   if (!view || previewRendererForPath(path)?.id !== 'markdown') return false;
-  return openFileUploadChooser({kind: 'editor', editorTarget: {panel, view, path}});
+  return openFileUploadChooser({kind: 'editor', editorTarget: {
+    panel, item: fileEditorPanelItem(panel), state: fileEditorPanelState(panel), view, path,
+  }});
 }
 
 async function uploadFiles(session, fileList, options = {}) {
@@ -3827,7 +4751,11 @@ async function uploadEditorFiles(editorTarget, fileList) {
     statusErr(localizedHtml('status.readOnlyUploadFiles'));
     return;
   }
-  if (!fileEditorStateWritable(fileEditorPanelState(editorTarget?.panel) || fileState.get(editorTarget?.path))) {
+  if (!editorImageInsertionTargetIsCurrent(editorTarget)) {
+    statusErr(localizedHtml('status.selectPaneForImagePaste'));
+    return;
+  }
+  if (!fileEditorStateWritable(fileEditorPanelState(editorTarget.panel) || fileState.get(editorTarget.path))) {
     statusErr(esc(t('common.readOnly')));
     return;
   }
@@ -3850,7 +4778,9 @@ async function uploadEditorFiles(editorTarget, fileList) {
       body: formData,
     });
     syncPasteCountersFromPayload(payload);
-    insertEditorPasteUploadReferences(editorTarget, payload.files || []);
+    if (!insertEditorImageReferences(editorTarget, payload.files || [])) {
+      statusErr(localizedHtml('status.selectPaneForImagePaste'));
+    }
   } catch (error) {
     showFileTransferError(error, {item: focusedPanelItem, fallback: t('status.uploadFailed', {error: userMessageText(error, t('common.requestFailed'))})});
   }
@@ -3899,12 +4829,42 @@ function pasteUploadReferences(files) {
   }).filter(Boolean);
 }
 
-function insertEditorPasteUploadReferences(editorTarget, files) {
-  if (!fileEditorStateWritable(fileEditorPanelState(editorTarget?.panel) || fileState.get(editorTarget?.path))) return false;
-  const references = markdownImageUploadReferences(files);
+function editorImageInsertionTargetIsCurrent(editorTarget) {
+  const panel = editorTarget?.panel, path = editorTarget?.path;
+  const item = editorTarget?.item || fileEditorPanelItem(panel);
+  if (!panel || !path || !item || !panel.isConnected ||
+      fileEditorPanelItem(panel) !== item || fileEditorPanelPath(panel) !== path || panelNodes.get(item) !== panel) return false;
+  const state = fileEditorPanelState(panel) || fileState.get(path);
+  if (!state || (editorTarget.state && state !== editorTarget.state)) return false;
+  if (editorTarget.surface === 'view-editor') {
+    const view = editorTarget.proseMirrorView;
+    if (!view || panel._pmView !== view || panel._pmPath !== path || !view.dom?.isConnected || !panel.contains(view.dom)) return false;
+  } else if (editorTarget.view) {
+    const view = editorTarget.view;
+    if (panel._cmView !== view || panel._cmPath !== path || !view.dom?.isConnected || !panel.contains(view.dom)) return false;
+  } else if (['text-editor', 'html-viewedit'].includes(editorTarget.surface)) {
+    return false;
+  }
+  if (editorTarget.frame) {
+    const frame = editorTarget.frame, frameDocument = editorTarget.frameDocument;
+    if (!editorTarget.view || panel._cmView !== editorTarget.view || panel._cmPath !== path ||
+        htmlEditorPreviewFrame(panel) !== frame || !frameDocument ||
+        frame._htmlPreviewDocument !== frameDocument || frame.contentDocument !== frameDocument) return false;
+  }
+  const previewContainer = editorTarget.previewContainer;
+  if (previewContainer && (!panel.contains(previewContainer) || previewContainer.hidden)) return false;
+  return true;
+}
+
+function insertEditorImageReferences(editorTarget, files) {
+  if (!editorImageInsertionTargetIsCurrent(editorTarget)) return false;
+  const state = fileEditorPanelState(editorTarget?.panel) || fileState.get(editorTarget?.path);
+  if (!fileEditorStateWritable(state) || state.kind !== 'text' || editorTarget.panel?._cmMode === 'diff') return false;
+  const references = editorImageReferences(editorTarget, files);
   if (!references.length) return false;
   const proseMirrorView = editorTarget?.surface === 'view-editor' ? editorTarget.proseMirrorView : null;
   if (proseMirrorView?.state?.doc && typeof proseMirrorView.dispatch === 'function') {
+    if (editorTarget.sourceDoc && proseMirrorView.state.doc !== editorTarget.sourceDoc) return false;
     const parser = editorTarget.panel?._pmParser;
     const fragments = references.map(reference => parser?.parse?.(reference)?.firstChild?.content).filter(Boolean);
     if (fragments.length === references.length) {
@@ -3913,7 +4873,12 @@ function insertEditorPasteUploadReferences(editorTarget, files) {
       const currentSize = proseMirrorView.state.doc.content.size;
       const from = Math.max(0, Math.min(currentSize, Number(editorTarget.selection?.from ?? proseMirrorView.state.selection.from)));
       const to = Math.max(from, Math.min(currentSize, Number(editorTarget.selection?.to ?? from)));
-      proseMirrorView.dispatch(proseMirrorView.state.tr.replaceWith(from, to, content).scrollIntoView());
+      // The caret lands after the inserted picture, as in the text editor. Leaving it where it was
+      // (often the top of a tab never clicked) made Split scroll TextEdit to that old caret.
+      const transaction = proseMirrorView.state.tr.replaceWith(from, to, content);
+      const caret = Math.min(transaction.doc.content.size, from + content.size);
+      transaction.setSelection(window.YOmuxProseMirror.TextSelection.near(transaction.doc.resolve(caret), -1));
+      proseMirrorView.dispatch(transaction.scrollIntoView());
       proseMirrorView.focus?.();
       return true;
     }
@@ -3921,6 +4886,7 @@ function insertEditorPasteUploadReferences(editorTarget, files) {
   }
   const view = editorTarget?.view;
   if (!view?.state?.doc || typeof view.dispatch !== 'function') {
+    if (editorTarget.surface === 'html-viewedit') return false;
     const container = editorTarget?.previewContainer;
     const panel = editorTarget?.panel;
     const state = panel ? fileEditorPanelState(panel) : null;
@@ -3933,11 +4899,20 @@ function insertEditorPasteUploadReferences(editorTarget, files) {
     const insert = references.join('\n');
     return markdownPreviewSourceChange(container, panel, editorTarget.path, offsets.start, offsets.start, `${insert}\n\n`);
   }
+  if (editorTarget.sourceDoc && view.state.doc !== editorTarget.sourceDoc) return false;
   const selection = editorTarget?.selection || view.state.selection?.main || {};
   const docLength = Number(view.state.doc.length) || 0;
   const from = Math.max(0, Math.min(docLength, Number.isFinite(selection.from) ? selection.from : docLength));
   const to = Math.max(from, Math.min(docLength, Number.isFinite(selection.to) ? selection.to : from));
-  const insert = references.join('\n');
+  const renderer = previewRendererForPath(editorTarget.path)?.id || '';
+  const separator = renderer === 'html' ? '' : '\n';
+  const insert = references.join(separator);
+  if (editorTarget.surface === 'html-viewedit') {
+    if (previewRendererForPath(editorTarget.path)?.id !== 'html') return false;
+    view.dispatch({changes: {from, to, insert}, selection: {anchor: from + insert.length}});
+    view.focus?.();
+    return true;
+  }
   view.dispatch({
     changes: {from, to, insert},
     selection: {anchor: from + insert.length},
@@ -3946,15 +4921,56 @@ function insertEditorPasteUploadReferences(editorTarget, files) {
   return true;
 }
 
-function markdownImageUploadReferences(files) {
+function editorImageReferences(editorTarget, files) {
+  const path = editorTarget?.path || '';
+  const renderer = previewRendererForPath(path)?.id || '';
   return (files || []).map(file => {
-    const path = file.relative_path || file.path || file.saved_name || '';
-    if (!path) return '';
-    const original = file.name || file.original_name || file.filename || file.saved_name || pathBasename(path);
-    const alt = String(original || 'image').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '') || 'image';
-    const target = file.relative_path || file.path || path;
-    return `![${alt}](${markdownLinkTarget(target)})`;
+    // An embedded picture arrives as its finished reference (data URI image or inline <svg>).
+    if (file.reference) return file.reference;
+    const filePath = file.relative_path || file.path || file.saved_name || '';
+    if (!filePath) return '';
+    const target = file.relative_path || editorRelativeImagePath(path, filePath);
+    const alt = editorImageAltName(file);
+    if (editorTarget.surface === 'html-viewedit' || renderer === 'html') {
+      return `<img src="${htmlAttributeEscape(editorUrlPath(target))}" alt="${htmlAttributeEscape(alt)}">`;
+    }
+    if (editorTarget.surface === 'view-editor' || renderer === 'markdown') {
+      return `![${String(alt).replace(/[\[\]]/g, '') || 'image'}](${markdownLinkTarget(target)})`;
+    }
+    if (renderer === 'tex') return `\\includegraphics{${texPathEscape(target)}}`;
+    return target;
   }).filter(Boolean);
+}
+
+function editorImageAltName(file) {
+  const supplied = String(file.alt_name || '').trim();
+  if (supplied) return supplied;
+  const original = file.name || file.original_name || file.filename || file.saved_name || file.path || '';
+  return String(original || 'image').split('/').pop().replace(/\.[^.]+$/, '') || 'image';
+}
+
+function editorRelativeImagePath(documentPath, imagePath) {
+  const image = String(imagePath || '');
+  if (!image.startsWith('/')) return image;
+  const parent = dirnameOf(documentPath || '');
+  if (!parent.startsWith('/')) return image;
+  const from = parent.split('/').filter(Boolean);
+  const to = image.split('/').filter(Boolean);
+  let shared = 0;
+  while (shared < from.length && shared < to.length && from[shared] === to[shared]) shared++;
+  return `${'../'.repeat(from.length - shared)}${to.slice(shared).join('/')}` || '.';
+}
+
+function editorUrlPath(path) {
+  return String(path || '').split('/').map(part => encodeURIComponent(part)).join('/');
+}
+
+function htmlAttributeEscape(value) {
+  return String(value || '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function texPathEscape(value) {
+  return String(value || '').replaceAll('\\', '\\textbackslash{}').replaceAll('{', '\\{').replaceAll('}', '\\}');
 }
 
 function markdownLinkTarget(path) {

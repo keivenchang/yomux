@@ -7,12 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from yomux_lib.local_services import client as local_service_client_mod
-from yomux_lib.local_services import registry as registry_mod
-from yomux_lib.local_services import rpc
-from yomux_lib.local_services import runtime
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
+from tools.local_services import client as local_service_client_mod
+from tools.local_services import registry as registry_mod
+from tools.local_services import rpc
+from tools.local_services import runtime
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
 
 
 def test_lease_release_terminal_upgrade_response_is_recorded_without_retry(monkeypatch):

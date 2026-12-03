@@ -1,6 +1,6 @@
-"""Compatibility alias for :mod:`yomux_lib.approval.claude_permission_hook`."""
+"""Persisted Claude hook entrypoint for :mod:`tools.approval.claude_permission_hook`."""
 
-from .approval import claude_permission_hook as _implementation
+from tools.approval import claude_permission_hook as _implementation
 import sys
 
 sys.modules[__name__] = _implementation

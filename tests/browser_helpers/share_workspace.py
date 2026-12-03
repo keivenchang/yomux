@@ -31,13 +31,57 @@ def _button(driver, scope, text):
 
 
 def _workspace_mode(driver, mode):
-    # Click only a control the user could click: visible, enabled, and on top at its own center.
-    WebDriverWait(driver, 10).until(lambda d: d.execute_script("""
-      return [...document.querySelectorAll('.file-editor-panel [data-editor-mode]')].find(node => {
-        if (node.dataset.editorMode !== arguments[0] || node.disabled || !node.getClientRects().length) return false;
-        if (getComputedStyle(node).visibility !== 'visible') return false;
-        const box = node.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        return hit === node || node.contains(hit);
-      }) || false;
-    """, mode)).click()
+    # Reach the requested saved mode by changing only the surface whose state differs.
+    # Click only a control the user could click: visible, enabled, and on top at its center.
+    target = {'edit': (True, False), 'preview': (False, True), 'split': (True, True)}[mode]
+    def next_control(browser):
+        return browser.execute_script("""
+          const [mode, target] = arguments;
+          const panel = [...document.querySelectorAll('.file-editor-panel')].find(node =>
+            node.querySelector('[data-editor-mode="edit"]')?.getClientRects().length &&
+            node.querySelector('[data-editor-mode="preview"]')?.getClientRects().length);
+          if (!panel) return false;
+          const current = fileEditorPanelMode(panel);
+          if (current === mode) return 'done';
+          const currentState = {edit: ['edit', 'split', 'diff'].includes(current), preview: ['preview', 'split'].includes(current)};
+          const surface = current === 'diff' ? (target[0] ? 'edit' : 'preview') :
+            (target[0] && !currentState.edit ? 'edit' :
+              target[1] && !currentState.preview ? 'preview' :
+                !target[0] && currentState.edit ? 'edit' : 'preview');
+          const button = panel.querySelector(`[data-editor-mode="${surface}"]`);
+          if (!button || button.disabled || !button.getClientRects().length || getComputedStyle(button).visibility !== 'visible') return false;
+          const box = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          if (hit !== button && !button.contains(hit)) return false;
+          // The toolbar reflows while a reopened tab settles; a click aimed at a box that is still
+          // moving lands on its neighbor. Require the same box on two consecutive polls.
+          const key = [surface, box.left, box.top, box.width, box.height].join(',');
+          const settled = button.__workspaceModeBox === key;
+          button.__workspaceModeBox = key;
+          return settled ? button : false;
+        """, mode, target)
+
+    wait = WebDriverWait(driver, 10)
+    for _ in range(2):
+        control = wait.until(next_control)
+        if control == 'done':
+            return
+        before = driver.execute_script("""
+          const panel = [...document.querySelectorAll('.file-editor-panel')].find(node =>
+            node.querySelector('[data-editor-mode="edit"]')?.getClientRects().length &&
+            node.querySelector('[data-editor-mode="preview"]')?.getClientRects().length);
+          return panel && fileEditorPanelMode(panel);
+        """)
+        control.click()
+        wait.until(lambda browser: browser.execute_script("""
+          const panel = [...document.querySelectorAll('.file-editor-panel')].find(node =>
+            node.querySelector('[data-editor-mode="edit"]')?.getClientRects().length &&
+            node.querySelector('[data-editor-mode="preview"]')?.getClientRects().length);
+          return panel && fileEditorPanelMode(panel) !== arguments[0];
+        """, before))
+    wait.until(lambda browser: browser.execute_script("""
+      const panel = [...document.querySelectorAll('.file-editor-panel')].find(node =>
+        node.querySelector('[data-editor-mode="edit"]')?.getClientRects().length &&
+        node.querySelector('[data-editor-mode="preview"]')?.getClientRects().length);
+      return panel && fileEditorPanelMode(panel) === arguments[0];
+    """, mode))

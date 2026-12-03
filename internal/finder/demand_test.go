@@ -67,6 +67,36 @@ func TestFinderFallbackListingDoesNotScanDescendants(t *testing.T) {
 	}
 }
 
+func TestPreviewMediaRootCoversDirectAssetsWithoutRecursing(t *testing.T) {
+	watcher := &countingNativeWatcher{events: make(chan nativeWatchEvent), status: nativeWatchStatus{available: true}}
+	service, root := newTestServiceWithNative(t, nil, watcher, watcher.status)
+	payload := map[string]any{
+		"client_id":             "preview-media",
+		"roots":                 []any{root},
+		"root_surfaces_version": 2,
+		"root_surfaces": []any{map[string]any{
+			"path": root, "surfaces": []any{"preview-media"},
+		}},
+	}
+	if _, err := service.WatchRoots(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
+	if recursiveWatchRoot(service.watches["preview-media"], root) {
+		t.Fatal("preview-media root recursively covered unrelated nested assets")
+	}
+	legacyPayload := map[string]any{
+		"client_id":             "legacy-preview-media",
+		"roots":                 []any{root},
+		"root_surfaces_version": 1,
+		"root_surfaces": []any{map[string]any{
+			"path": root, "surfaces": []any{"preview-media"},
+		}},
+	}
+	if _, err := service.WatchRoots(context.Background(), legacyPayload); err == nil {
+		t.Fatal("legacy root-surface protocol accepted the preview-media extension")
+	}
+}
+
 func TestIncrementalIndexMatchesFullDiscovery(t *testing.T) {
 	for _, exclusion := range []string{"", "glob:skip/**", "regex:^skip/", "skip"} {
 		t.Run(exclusion, func(t *testing.T) {

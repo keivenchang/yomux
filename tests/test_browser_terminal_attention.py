@@ -72,9 +72,21 @@ def test_terminal_attention_colors_apply_once_and_preserve_application_cursor(br
     assert browser.execute_script("return !String(Terminal).includes('FakeTerminal')")
     yellow = attention_settings(browser, 'yellow', 'yellow')
     assert yellow['status_bg'] == '#eab308' and yellow['cursor'] == '#ffea00'
+    def appearance_claim():
+        # tmux refuses to show a user option that no claim has set yet.
+        result = run_isolated_tmux(server.tmux, 'show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim')
+        return result.stdout.strip() if result.returncode == 0 else ''
+
+    # The page claims the window once on its own at boot. The forced claim below is a second one, and
+    # claim tokens only grow, so wait for the boot claim first and then for a strictly later token;
+    # otherwise the token read here can be the boot claim while the forced claim is still in flight.
+    wait.until(lambda _: appearance_claim())
+    boot_claim = appearance_claim()
     browser.execute_script("scheduleVisibleTerminalResizeAuthority('focus')")
+    wait.until(lambda _: appearance_claim() > boot_claim)
     wait.until(lambda _: cursor() == yellow['cursor'])
-    claim = tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim')
+    wait.until(lambda _: yellow['status_bg'] in tmux('display-message', '-p', '-t', f'={session}:', '#{E:status-style}'))
+    claim = appearance_claim()
     assert yellow['status_bg'] in tmux('display-message', '-p', '-t', f'={session}:', '#{E:status-style}')
     wait_for_status_background(yellow['status_bg'])
 
@@ -111,7 +123,9 @@ def test_terminal_attention_colors_apply_once_and_preserve_application_cursor(br
     assert owner and owner['token'] == claim
     browser.execute_script("window.__attentionOldSocket=terminals.get(arguments[0]).socket;window.__attentionOldSocket.close()", session)
     wait.until(lambda driver: driver.execute_script("return terminals.get(arguments[0]).socket!==window.__attentionOldSocket && terminals.get(arguments[0]).socket?.readyState===WebSocket.OPEN", session))
-    wait.until(lambda _: 'ignore-size' not in tmux('list-clients', '-F', '#{client_flags}'))
+    # The live window feed is a control-mode client that always carries ignore-size; only the terminal
+    # attach (a non-control client) must have its ignore-size released here.
+    wait.until(lambda _: 'ignore-size' not in tmux('list-clients', '-F', '#{client_flags}', '-f', '#{==:#{client_control_mode},0}'))
     assert cursor() == '#123456'
     assert tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim') == claim
 
@@ -161,7 +175,20 @@ def test_latest_browser_attention_claim_and_reload(browser, isolated_dev_server_
         return result.stdout.strip()
 
     def ready():
-        wait.until(lambda driver: driver.execute_script("return initialAppShellPainted && terminals.get(arguments[0])?.socket?.readyState===WebSocket.OPEN", session))
+        wait.until(lambda driver: driver.execute_script("return initialAppShellPainted && document.visibilityState==='visible' && document.hasFocus() && terminals.get(arguments[0])?.socket?.readyState===WebSocket.OPEN && !terminalResizeAuthorityFrame && terminalAppearanceForceClaim===false", session))
+
+    def settled_claim():
+        claim = tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim')
+        authority = tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_resize_authority')
+        window_id = tmux('display-message', '-p', '-t', f'={session}:', '#{window_id}')
+        return browser.execute_script("""
+          const item=terminals.get(arguments[0]);
+          return !terminalResizeAuthorityFrame && terminalAppearanceForceClaim===false
+            && item?.pendingAppearanceClaim===false
+            && item?.resizeOwner?.token===arguments[1]
+            && item?.resizeOwner?.token===arguments[2]
+            && item?.resizeOwner?.window_id===arguments[3];
+        """, session, claim, authority, window_id)
 
     def claim_is(color):
         return color['status_bg'] in tmux('display-message', '-p', '-t', f'={session}:', '#{E:status-style}') and tmux('show-options', '-wv', '-t', f'={session}:', 'cursor-colour') == color['cursor']
@@ -182,6 +209,7 @@ def test_latest_browser_attention_claim_and_reload(browser, isolated_dev_server_
         wait.until(lambda _: claim_is(blue))
         blue_cols = browser.execute_script("return terminals.get(arguments[0]).term.cols", session)
         wait.until(lambda _: tmux('display-message', '-p', '-t', f'={session}:', '#{window_width}') == str(blue_cols))
+        wait.until(lambda _: settled_claim())
         blue_claim = tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim')
         # The older browser stays in the background while its dimensions change.
         sent = browser.execute_script("""
@@ -207,6 +235,7 @@ def test_latest_browser_attention_claim_and_reload(browser, isolated_dev_server_
         assert claim_is(blue)
         assert tmux('display-message', '-p', '-t', f'={session}:', '#{window_width}') == str(blue_cols)
         assert tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_appearance_claim') == blue_claim
+        assert tmux('show-options', '-wv', '-t', f'={session}:', '@yomux_resize_authority') == blue_claim
         browser.switch_to.window(original)
         click_visible_selector(browser, '#refreshMeta')
         wait.until(lambda _: claim_is(yellow))

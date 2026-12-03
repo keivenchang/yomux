@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3142,6 +3143,9 @@ func TestTmuxSignalsRouteIncludesGlobalWindowsAndPanes(t *testing.T) {
 	if payload["ok"] != true {
 		t.Fatalf("tmux signals payload not ok: %#v", payload)
 	}
+	if payload["scope_session"] != "" {
+		t.Fatalf("global tmux signals scope = %#v, want empty", payload["scope_session"])
+	}
 	windows, ok := payload["windows"].([]any)
 	if !ok || len(windows) != 2 {
 		t.Fatalf("tmux signals windows = %#v", payload["windows"])
@@ -3173,6 +3177,10 @@ func TestTmuxSignalsRouteIncludesGlobalWindowsAndPanes(t *testing.T) {
 	filteredWindows, ok := filteredPayload["windows"].([]any)
 	if !ok || len(filteredWindows) != 1 {
 		t.Fatalf("filtered tmux signal windows = %#v", filteredPayload["windows"])
+	}
+	// The browser merges a scoped read into its global inventory instead of replacing it.
+	if filteredPayload["scope_session"] != "synthetic-signal-b" {
+		t.Fatalf("filtered tmux signals scope = %#v, want synthetic-signal-b", filteredPayload["scope_session"])
 	}
 }
 
@@ -4063,6 +4071,112 @@ func TestPhase8SessionFilesRoutesExposeParityEnvelopes(t *testing.T) {
 	if !strings.Contains(string(tmuxCalls), "list-panes") {
 		t.Fatalf("force=1 stream reused cached panes; tmux calls = %q", tmuxCalls)
 	}
+	t.Run("deleted archive preserves complete live cache", func(t *testing.T) {
+		directory := t.TempDir()
+		livePath, archivePath := filepath.Join(directory, "live.jsonl"), filepath.Join(directory, "archive.jsonl")
+		record := fmt.Sprintf("{\"type\":\"response_item\",\"payload\":{\"type\":\"function_call\",\"name\":\"exec_command\",\"arguments\":{\"cmd\":\"git add note.txt\",\"workdir\":%q}}}\n", root)
+		for _, source := range []string{livePath, archivePath} {
+			if err := os.WriteFile(source, []byte(record), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		index, err := finder.OpenAttributionIndex(filepath.Join(directory, "index"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			index.Run(ctx, func(context.Context) ([]finder.AttributionSource, error) {
+				return []finder.AttributionSource{{Path: livePath, Kind: "codex"}, {Path: archivePath, Kind: "codex", Historical: true}}, nil
+			})
+		}()
+		defer func() { cancel(); <-stopped; service.SetAttributionIndex(nil); index.Close() }()
+		wait := func(condition func() bool) {
+			t.Helper()
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			ticker := time.NewTicker(time.Millisecond)
+			defer ticker.Stop()
+			for !condition() {
+				select {
+				case <-deadline.C:
+					t.Fatalf("attribution wait expired: %+v", index.Progress())
+				case <-ticker.C:
+				}
+			}
+		}
+		wait(func() bool { return index.Progress().State == "ready" })
+		service.SetAttributionIndex(index)
+		gitBinary, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		gitLog := filepath.Join(directory, "git.log")
+		gitWrapper := filepath.Join(tmuxWrapperDir, "git")
+		gitBody := "printf '%s\n' \"$*\" >> \"$YOMUX_TEST_GIT_LOG\"\nexec " + gitBinary + " \"$@\"\n"
+		if err := testsupport.WriteExecutable(gitWrapper, []byte(testsupport.ShellScript(t, gitBody)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(gitWrapper)
+		t.Setenv("YOMUX_TEST_GIT_LOG", gitLog)
+		parsed, err := url.Parse(singleURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, requestErr := sessionFilesRequestFromQuery(parsed.Query())
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		selected.sessionIdentity, _ = s.sessionFilesSessionIdentity(session)
+		payload, finderErr := service.SessionFilesWithAgents(context.Background(), session, []string{root, visibleRepo}, []finder.SessionFileAgent{{Kind: "codex", CWD: root, Transcript: livePath}}, 7.5, "HEAD", "current", selected.repoRefs)
+		if finderErr != nil {
+			t.Fatal(finderErr)
+		}
+		if preparation := payload["preparation"].(finder.AttributionProgress); preparation.Partial || preparation.State != "ready" {
+			t.Fatalf("live preparation=%+v", preparation)
+		}
+		viewID := sessionFilesCacheViewID(sessionFilesRequestDescriptor(selected))
+		if !s.writeSessionFilesCache(selected, viewID, payload, http.StatusOK) {
+			t.Fatal("complete live cache publication failed")
+		}
+		beforeGit, err := os.ReadFile(gitLog)
+		if err != nil || len(beforeGit) == 0 {
+			t.Fatalf("Git counter did not observe cold work: %v %q", err, beforeGit)
+		}
+		if err := os.Remove(archivePath); err != nil {
+			t.Fatal(err)
+		}
+		index.Enqueue(finder.AttributionSource{Path: archivePath, Kind: "codex", Historical: true}, true)
+		wait(func() bool { return index.Progress().Partial && strings.Contains(index.Progress().Error, archivePath) })
+		cached := decode(serve(singleURL))["data"].(map[string]any)
+		if cached["cache"].(map[string]any)["hit"] != true || cached["preparation"].(map[string]any)["partial"] != false {
+			t.Fatalf("unrelated gap invalidated live cache: %#v", cached)
+		}
+		streamed := serve(streamURL).Body.String()
+		first := strings.SplitN(streamed, "\n\n", 2)[0]
+		if !strings.HasPrefix(first, "event: start\n") || strings.Contains(first, "preparation") {
+			t.Fatalf("start event advertised global readiness: %s", first)
+		}
+		if !strings.Contains(streamed, `"hit":true`) {
+			t.Fatalf("stream missed complete live cache: %s", streamed)
+		}
+		afterGit, err := os.ReadFile(gitLog)
+		if err != nil || !bytes.Equal(beforeGit, afterGit) {
+			t.Fatalf("cache hit repeated Git: before=%q after=%q err=%v", beforeGit, afterGit, err)
+		}
+		database, err := sql.Open("sqlite3", filepath.Join(directory, "index", "attribution.sqlite3"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer database.Close()
+		var gap string
+		if err := database.QueryRow("SELECT gap FROM attribution_sources WHERE path=?", archivePath).Scan(&gap); err != nil || gap != "source_deleted" {
+			t.Fatalf("historical gap=%q err=%v", gap, err)
+		}
+	})
+
 	missingStreamURL := strings.Replace(streamURL, url.QueryEscape(session), "missing-session", 1)
 	missingStream := serve(missingStreamURL)
 	if missingStream.Code != http.StatusOK || !strings.Contains(missingStream.Body.String(), "event: start") || !strings.Contains(missingStream.Body.String(), "event: error") {
@@ -4525,13 +4639,13 @@ func sessionFilesCacheJSONOfSize(size int) json.RawMessage {
 }
 
 func TestSessionFilesMemoryCacheAccountsPayloadBytesAndReplacement(t *testing.T) {
-	state := sessionFilesCacheState{records: cache.NewLRU[string, sessionFilesCacheRecord](sessionFilesCacheMaxEntries)}
+	server := &server{sessionFilesCache: sessionFilesCacheState{records: cache.NewLRU[string, sessionFilesCacheRecord](sessionFilesCacheMaxEntries)}}
+	state := &server.sessionFilesCache
 	for index := range 8 {
 		viewID := fmt.Sprintf("%064x", index+1)
 		state.records.Set(viewID, sessionFilesCacheRecord{Payload: sessionFilesCacheJSONOfSize(sessionFilesCacheMaxEntryBytes)})
 		state.payloadBytes += sessionFilesCacheMaxEntryBytes
 	}
-	server := &server{sessionFilesCache: state}
 	if server.sessionFilesCache.payloadBytes != sessionFilesCacheMaxBytes {
 		t.Fatalf("initial cached payload bytes = %d, want %d", server.sessionFilesCache.payloadBytes, sessionFilesCacheMaxBytes)
 	}
@@ -7676,6 +7790,36 @@ func TestOperationTerminalizationPreservesResultState(t *testing.T) {
 	}
 }
 
+func TestOperationStatusEventViewKeepsFailedStatusInTheBody(t *testing.T) {
+	s := &server{events: newEventBroker(), operationState: operationState{operations: map[string]*goOperation{}}}
+	if err := s.acceptOperation("op-conflict"); err != nil {
+		t.Fatal(err)
+	}
+	failure := map[string]any{"state": "failed", "error": map[string]any{"code": "file_changed"}}
+	if _, err := s.terminalizeOperation("op-conflict", failure, http.StatusConflict); err != nil {
+		t.Fatal(err)
+	}
+	admin := context.WithValue(context.Background(), authContextKey{}, authUser{role: "admin"})
+	plain := httptest.NewRecorder()
+	s.operation(plain, httptest.NewRequest(http.MethodGet, "/api/operations/op-conflict", nil).WithContext(admin))
+	if plain.Code != http.StatusConflict {
+		t.Fatalf("plain terminal status = %d %s", plain.Code, plain.Body.String())
+	}
+	view := httptest.NewRecorder()
+	s.operation(view, httptest.NewRequest(http.MethodGet, "/api/operations/op-conflict?view=event", nil).WithContext(admin))
+	var event map[string]any
+	if err := json.Unmarshal(view.Body.Bytes(), &event); err != nil {
+		t.Fatal(err)
+	}
+	record := s.operationRecord("op-conflict")
+	operation, _ := event["operation"].(map[string]any)
+	cursor, _ := operation["cursor"].(map[string]any)
+	if view.Code != http.StatusOK || event["status"] != float64(http.StatusConflict) || operation["id"] != "op-conflict" ||
+		cursor["epoch"] != record.Epoch || cursor["seq"] != float64(record.Seq) {
+		t.Fatalf("event view = %d %s, record seq %d", view.Code, view.Body.String(), record.Seq)
+	}
+}
+
 func TestOperationProducerUpdateRefreshesThePublicReceipt(t *testing.T) {
 	s := &server{events: newEventBroker(), operationState: operationState{operations: map[string]*goOperation{}}}
 	if err := s.acceptOperationWithDetails("op-producer", "request", "GET /api/test", "test", 0, map[string]any{"phase": "queued"}, nil, nil); err != nil {
@@ -9178,11 +9322,11 @@ func TestLoginShowsSetupPageWhenAuthSetupIsRequired(t *testing.T) {
 				if !strings.Contains(body, `id="setupStatus"`) || !strings.Contains(body, "/setup-auth.js") {
 					t.Fatalf("%s /login did not render the first-run setup page: %s", request.Method, body)
 				}
-				if strings.Contains(body, "Uncomment the admin account already in auth.yaml") != test.starter {
-					t.Fatalf("%s /login starter-account instructions do not match the file", request.Method)
+				if !strings.Contains(body, "yomux adduser --priv admin") {
+					t.Fatalf("%s /login omitted the account command", request.Method)
 				}
-				if !test.starter && !strings.Contains(body, "Add an admin account to this existing configuration") {
-					t.Fatalf("%s /login omitted instructions for a configuration without a starter account", request.Method)
+				if strings.Contains(body, `action="/setup"`) || strings.Contains(body, `name="code"`) {
+					t.Fatalf("%s /login rendered the setup form without a setup code", request.Method)
 				}
 				if strings.Contains(body, `action="/login"`) {
 					t.Fatalf("%s /login rendered the credential form before setup", request.Method)
@@ -9209,20 +9353,19 @@ func TestStarterAuthConfigIsCommentedAndCreatedOnce(t *testing.T) {
 		t.Fatalf("auth.yaml mode = %o, want 600", info.Mode().Perm())
 	}
 	text := string(first)
-	for _, want := range []string{"users:\n#  - username: ", "#    password: \"", "#    role: \"admin\""} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("starter auth config is missing %q: %s", want, text)
+	if text != starterAuthConfigContent || !strings.Contains(text, "yomux adduser --priv admin") {
+		t.Fatalf("starter auth config = %q", text)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if !strings.HasPrefix(line, "#") {
+			t.Fatalf("starter auth config holds a non-comment line %q", line)
 		}
 	}
-	if users := parseAuthYAML(text); len(users) != 0 {
-		t.Fatalf("commented starter auth config enabled accounts: %#v", users)
+	if strings.Contains(text, "password:") {
+		t.Fatal("starter auth config holds a password")
 	}
-	active := strings.Replace(text, "\n#  - username:", "\n  - username:", 1)
-	active = strings.Replace(active, "\n#    password:", "\n    password:", 1)
-	active = strings.Replace(active, "\n#    role:", "\n    role:", 1)
-	users := parseAuthYAML(active)
-	if len(users) != 1 || users[0].username == "" || users[0].password == "" || users[0].role != "admin" {
-		t.Fatalf("uncommented starter account = %#v", users)
+	if users := parseAuthYAML(text); len(users) != 0 {
+		t.Fatalf("starter auth config enabled accounts: %#v", users)
 	}
 	if err := initializeStarterAuthConfig(path); err != nil {
 		t.Fatal(err)

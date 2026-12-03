@@ -14,10 +14,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STATIC_SLICE = (
-    "yomux_lib/local_services/protocol_types.py",
-    "yomux_lib/local_services/rpc.py",
-    "yomux_lib/local_services/client.py",
-    "yomux_lib/local_services/registry.py",
+    "tools/local_services/protocol_types.py",
+    "tools/local_services/rpc.py",
+    "tools/local_services/client.py",
+    "tools/local_services/registry.py",
 )
 
 

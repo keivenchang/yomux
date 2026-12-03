@@ -35,7 +35,7 @@ from tests.gate_harness import HttpPortLease
 from tests.gate_harness import run_fixture_cleanup_phases
 from tests.tmux_runtime import start_isolated_tmux_runtime
 from tests.tmux_runtime import stop_isolated_tmux_runtime
-from yomux_lib.host_identity import process_start_identity
+from tools.infra.host_identity import process_start_identity
 from tools.instance_isolation import synthetic_test_environment
 from tools.go_binary import go_test_server_binary
 
@@ -484,6 +484,13 @@ def start_isolated_dev_server(
             "--stats",
             str(paths.state_dir / "stats-v9.sqlite3"),
         ]
+        pass_fds: tuple[int, ...] = ()
+        if port_lease is not None:
+            if port_lease._socket is None:
+                port_lease.reacquire()
+            listener_fd = port_lease._socket.fileno()
+            command.extend(("--listen-fd", str(listener_fd)))
+            pass_fds = (listener_fd,)
         if exec_plan_json is not None:
             # Launch through the real per-row exec mode the supported launcher uses:
             # `yomux-go --operator exec --plan-file <p> -- <server cmd>` applies the
@@ -502,8 +509,6 @@ def start_isolated_dev_server(
                 "--",
             *command,
             ]
-        if port_lease is not None:
-            port_lease.release()
         process = subprocess.Popen(
             command,
             cwd=source_root,
@@ -515,6 +520,7 @@ def start_isolated_dev_server(
             stderr=subprocess.STDOUT,
             text=True,
             start_new_session=True,
+            pass_fds=pass_fds,
         )
         server_start_identity = process_start_identity(process.pid) or ""
         server = IsolatedDevServer(
@@ -534,6 +540,8 @@ def start_isolated_dev_server(
         if not server_start_identity:
             raise AssertionError(f"{label} server process has no stable start identity")
         server.output_reader = wait_until_serving(process, port, server.output, label=label, scheme="https" if tls else "http")
+        if port_lease is not None and port_lease.reserved:
+            port_lease.release()
         return server
     except BaseException as start_error:
         cleanup_error: BaseException | None = None

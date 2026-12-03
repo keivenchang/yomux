@@ -822,6 +822,16 @@ button.tab-action-description:focus-visible {
   width: 1em;
   height: 1em;
 }
+.context-menu-image-source {
+  max-inline-size: 48ch;
+  padding: var(--space-4) var(--space-8) var(--space-6);
+  color: var(--muted);
+  font: var(--ui-font-size-sm) var(--mono-font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
 .context-menu-label {
   min-width: 0;
 }
@@ -1794,7 +1804,7 @@ body.app-topbar-touch-compact .attention-alerts .attention-alert :is(button, a, 
   flex: 0 0 auto;
 }
 .yoagent-chat-history {
-  /* One normal vertical owner for YO!agent activity. The outer #yoagent-content only keeps horizontal
+  /* One normal vertical owner for YO!Agent activity. The outer #yoagent-content only keeps horizontal
      overflow, so thinking/stream refreshes do not expose nested rails. */
   --pane-scrollbar-current-thumb: var(--pane-scrollbar-thumb);
   --pane-scrollbar-current-track: var(--pane-scrollbar-track);
@@ -2384,7 +2394,7 @@ body.app-topbar-touch-compact .attention-alerts .attention-alert :is(button, a, 
   background: var(--bad);
   outline: 0;
 }
-/* YO!agent rendered code blocks: soft rounded boxes (not the editor's near-black slab). */
+/* YO!Agent rendered code blocks: soft rounded boxes (not the editor's near-black slab). */
 .yoagent-chat .markdown-body pre,
 .yoagent-global .markdown-body pre {
   background: var(--50-terminal-file-tree-yoagent-chat-bg-62);
@@ -3742,6 +3752,11 @@ body.app-vw-lte-980 .tabs {
 .file-tree-row.compact {
   line-height: 1.05;
   gap: var(--space-5);
+}
+.file-tree-row.compact .file-tree-name {
+  /* Give descenders a fuller line box without increasing the compact row's outer height. */
+  line-height: 1.2;
+  margin-block: -0.075em;
 }
 .file-tree-row:not(.selected):hover {
   background: var(--file-hover-bg);

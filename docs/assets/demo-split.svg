@@ -1,72 +1,460 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" role="img" aria-labelledby="title desc">
-  <title id="title">Split view keeps source and page lined up</title>
-  <desc id="desc">A Markdown file with an image in Split view. The source on the left is plain text; the page on the right shows the picture and scrolls so its caret line meets the source caret line. Typing a new list item in the rendered page on the right also writes it into the Markdown source on the left, and the two carets stay on the same line.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="720" height="350" viewBox="0 0 720 350" role="img" aria-labelledby="title desc">
+  <title id="title">Drag a picture from Finder into ViewEdit, then type with emoji</title>
+  <desc id="desc">YOmux starts full width with drinks.md in TextEdit only, then the pointer drags its left edge to make room for Finder; Cmd-Tab switches from YOmux to Finder, the Finder window rises from the bottom on the left showing Downloads, the pointer clicks Pictures, and the pointer turns on the ViewEdit button so ViewEdit opens beside TextEdit. The Finder window of Pictures shows tea.png, coffee.png, boba.png, and matcha.png. boba.png is dragged onto drinks.md in ViewEdit, where a green caret after coffee.png and a green line in TextEdit show where it will land; YOmux saves it as drinks/boba.png, the picture appears on the page, and a matching image line appears in TextEdit. Then the cursor types Boba milk tea as a new list item in ViewEdit while TextEdit follows, the Mac emoji picker opens on frequently used emoji, typing tea in its search swaps in drink emoji, and clicking bubble tea adds it to both sides. At the end the Finder window minimizes back down, and the pointer drags the edge back so YOmux is full width again.</desc>
   <style>
-    svg { --cycle: 10s; font-family: ui-sans-serif, system-ui, sans-serif; }
+    svg { --cycle: 22.4s; font-family: ui-sans-serif, system-ui, sans-serif; }
     .mono { font-family: ui-monospace, monospace; }
-    .typed { clip-path: inset(-4px 100% -4px 0); }
-    .caret-left, .caret-right { transform: translateX(0); }
+    .pk-tea, .c-search, .after, .drag, .zone, .picked, .dropmark, .newline, .picker, .emoji, .rip, .hint { opacity: 0; }
+    .rest-src { transform: translateY(-70px); }
+    .t-src, .t-page, .t-search { clip-path: inset(-6px 100% -6px 0); }
+    .ln-tea, .ln-cof, .hl-tea, .hl-cof, .dm-tea, .dm-cof, .sel-tea, .sel-cof, .drag-tea, .drag-cof { opacity: 0; }
+    .rest-page { transform: translateY(-62px); }
     @media (prefers-reduced-motion: no-preference) {
-      .typed { animation: type var(--cycle) steps(13, end) infinite; }
-      .caret-left { animation: caret-left var(--cycle) steps(13, end) infinite; }
-      .caret-right { animation: caret-right var(--cycle) steps(13, end) infinite; }
-      .blink { animation: blink 1.2s step-end infinite; }
+      .ln-tea { animation: ln-tea var(--cycle) step-end infinite; }
+      .ln-cof { animation: ln-cof var(--cycle) step-end infinite; }
+      .hl-tea { animation: hl-tea var(--cycle) step-end infinite; }
+      .hl-cof { animation: hl-cof var(--cycle) step-end infinite; }
+      .dm-tea { animation: dm-tea var(--cycle) step-end infinite; }
+      .dm-cof { animation: dm-cof var(--cycle) step-end infinite; }
+      .sel-tea { animation: sel-tea var(--cycle) step-end infinite; }
+      .sel-cof { animation: sel-cof var(--cycle) step-end infinite; }
+      .pop-tea { animation: pop-tea var(--cycle) ease-out infinite; transform-box: fill-box; transform-origin: center; }
+      .pop-cof { animation: pop-cof var(--cycle) ease-out infinite; transform-box: fill-box; transform-origin: center; }
+      .drag-tea { animation: drag-tea var(--cycle) ease-out infinite; }
+      .drag-cof { animation: drag-cof var(--cycle) ease-out infinite; }
+      .rip-tp { animation: rip-tp var(--cycle) ease-out infinite; }
+      .rip-td { animation: rip-td var(--cycle) ease-out infinite; }
+      .rip-cp { animation: rip-cp var(--cycle) ease-out infinite; }
+      .rip-type { animation: rip-type var(--cycle) ease-out infinite; }
+      .rip-cd { animation: rip-cd var(--cycle) ease-out infinite; }
+      .rest-page { animation: rest-page var(--cycle) step-end infinite; }
+      .drag { animation: drag var(--cycle) ease-in-out infinite; }
+      .pointer { animation: pointer var(--cycle) ease-in-out infinite; }
+      .zone { animation: zone var(--cycle) step-end infinite; }
+      .after { animation: after var(--cycle) step-end infinite; }
+      .dropmark { animation: dropmark var(--cycle) step-end infinite; }
+      .picked { animation: picked var(--cycle) step-end infinite; }
+      .pop { animation: pop var(--cycle) ease-out infinite; transform-box: fill-box; transform-origin: center; }
+      .rest-src { animation: rest-src var(--cycle) step-end infinite; }
+      .newline { animation: newline var(--cycle) step-end infinite; }
+      .t-src, .t-page { animation: type-line var(--cycle) steps(13, end) infinite; }
+      .c-src { animation: caret-src var(--cycle) steps(13, end) infinite; }
+      .c-page { animation: caret-page var(--cycle) steps(13, end) infinite; }
+      .picker { animation: picker var(--cycle) step-end infinite; }
+      .hint { animation: hint var(--cycle) step-end infinite; }
+      .pk-initial { animation: pk-initial var(--cycle) step-end infinite; }
+      .pk-ph { animation: pk-ph var(--cycle) step-end infinite; }
+      .pk-tea { animation: pk-tea var(--cycle) step-end infinite; }
+      .t-search { animation: type-search var(--cycle) steps(3, end) infinite; }
+      .c-search { animation: caret-search var(--cycle) steps(3, end) infinite; }
+      .hover { animation: hover var(--cycle) step-end infinite; }
+      .emoji { animation: emoji var(--cycle) step-end infinite; }
+      .rip { transform-box: fill-box; transform-origin: center; }
+      .rip1 { animation: rip1 var(--cycle) ease-out infinite; }
+      .rip2 { animation: rip2 var(--cycle) ease-out infinite; }
+      .rip3 { animation: rip3 var(--cycle) ease-out infinite; }
+      .steam { animation: steam 2.4s ease-in-out infinite; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .typed { clip-path: none; }
-      .caret-left { transform: translateX(104px); }
-      .caret-right { transform: translateX(88px); }
+      .after, .newline, .emoji { opacity: 1; }
+      .rest-src, .rest-page { transform: none; }
+      .ln-tea, .ln-cof { opacity: 1; }
+      .t-src, .t-page { clip-path: none; }
+      .c-src { transform: translateX(108px); }
+      .c-page { transform: translateX(107.70000000000005px); }
+      .pointer { opacity: 0; }
     }
-    /* Typing runs 1-6s, then the finished line holds until the loop restarts. */
-    @keyframes type {
-      0%, 10% { clip-path: inset(-4px 100% -4px 0); }
-      60%, 100% { clip-path: inset(-4px 0 -4px 0); }
+    /* After "Boba milk tea" is typed, the emoji picker shortcut and picker open right away (no pause); the loop is 22.4s. */
+    @keyframes pointer {
+      0.00%, 28.70% { opacity: 0; transform: translate(105px, 75px); }
+      28.75%, 29.92% { opacity: 1; transform: translate(105px, 75px); }
+      36.17% { opacity: 1; transform: translate(501px, 142px); }
+      37.71%, 38.41% { opacity: 1; transform: translate(163px, 75px); }
+      44.65% { opacity: 1; transform: translate(330px, 150px); }
+      46.21%, 46.89% { opacity: 1; transform: translate(578px, 230px); }
+      48.00%, 63.31% { opacity: 0; transform: translate(578px, 230px); }
+      63.36% { opacity: 0; transform: translate(640px, 298px); }
+      63.57% { opacity: 1; transform: translate(640px, 298px); }
+      65.54%, 67.68% { opacity: 1; transform: translate(557px, 129px); }
+      69.19%, 69.64% { opacity: 1; transform: translate(104px, 146px); }
+      75.90%, 83.93% { opacity: 1; transform: translate(661px, 142px); }
+      86.92%, 87.80% { opacity: 1; transform: translate(40px, 24px); }
+      89.37%, 100% { opacity: 0; transform: translate(40px, 24px); }
     }
-    @keyframes caret-left { 0%, 10% { transform: translateX(0); } 60%, 100% { transform: translateX(104px); } }
-    @keyframes caret-right { 0%, 10% { transform: translateX(0); } 60%, 100% { transform: translateX(88px); } }
-    @keyframes blink { 50% { opacity: 0; } }
+    @keyframes drag {
+      0.00%, 69.64% { opacity: 0; transform: translate(0, 0); }
+      69.87% { opacity: 1; transform: translate(0, 0); }
+      75.90% { opacity: 1; transform: translate(557px, -4px); }
+      76.13%, 100% { opacity: 0; transform: translate(557px, -4px); }
+    }
+    @keyframes zone { 0.00% { opacity: 0; } 71.89% { opacity: 1; } 75.88%, 100% { opacity: 0; } }
+    @keyframes dropmark { 0.00% { opacity: 0; } 71.89% { opacity: 1; } 75.88%, 100% { opacity: 0; } }
+    @keyframes picked { 0.00% { opacity: 0; } 69.64% { opacity: 1; } 75.90%, 100% { opacity: 0; } }
+    @keyframes after { 0.00% { opacity: 0; } 75.88%, 100% { opacity: 1; } }
+    @keyframes pop { 0.00%, 75.88% { transform: scale(0.4); } 77.68% { transform: scale(1.1); } 79.00%, 100% { transform: scale(1); } }
+    @keyframes rest-src { 0.00% { transform: translateY(-70px); } 36.17% { transform: translateY(-42px); } 44.65% { transform: translateY(-22px); } 75.90%, 100% { transform: translateY(0); } }
+    @keyframes newline { 0.00% { opacity: 0; } 47.11%, 100% { opacity: 1; } }
+    @keyframes type-line { 0.00%, 48.89% { clip-path: inset(-6px 100% -6px 0); } 56.03%, 100% { clip-path: inset(-6px 0 -6px 0); } }
+    @keyframes caret-src { 0.00%, 48.89% { transform: translateX(0); } 56.03%, 67.02% { transform: translateX(90.0px); } 67.05%, 100% { transform: translateX(108.0px); } }
+    @keyframes caret-page { 0.00%, 48.89% { transform: translateX(0); } 56.03%, 67.02% { transform: translateX(86.7px); } 67.05%, 100% { transform: translateX(107.7px); } }
+    @keyframes picker { 0.00% { opacity: 0; } 58.25% { opacity: 1; } 67.05%, 100% { opacity: 0; } }
+    @keyframes hint { 0.00% { opacity: 0; } 57.35% { opacity: 1; } 66.29%, 100% { opacity: 0; } }
+    /* The picker opens on frequently used emoji; typing tea at 9.4-10s swaps in the drink results. */
+    @keyframes pk-initial { 0.00%, 61.83% { opacity: 1; } 63.13%, 100% { opacity: 0; } }
+    @keyframes pk-ph { 0.00%, 61.81% { opacity: 1; } 61.83%, 100% { opacity: 0; } }
+    @keyframes pk-tea { 0.00%, 63.13% { opacity: 0; } 63.13%, 100% { opacity: 1; } }
+    @keyframes type-search { 0.00%, 61.83% { clip-path: inset(-6px 100% -6px 0); } 63.13%, 100% { clip-path: inset(-6px 0 -6px 0); } }
+    @keyframes caret-search { 0.00%, 58.25% { opacity: 1; transform: translateX(0); } 61.83% { transform: translateX(0); } 63.13%, 100% { opacity: 1; transform: translateX(19px); } }
+    @keyframes hover { 0.00% { opacity: 0; } 65.54% { opacity: 1; } 67.05%, 100% { opacity: 0; } }
+    @keyframes emoji { 0.00% { opacity: 0; } 67.05%, 100% { opacity: 1; } }
+    @keyframes rip1 { 0.00%, 69.41% { opacity: 0; transform: scale(0.3); } 70.11% { opacity: 0.9; transform: scale(0.6); } 72.32%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rip2 { 0.00%, 75.85% { opacity: 0; transform: scale(0.3); } 75.88% { opacity: 0; transform: scale(0.3); } 76.56% { opacity: 0.9; transform: scale(0.6); } 78.78%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rip3 { 0.00%, 66.34% { opacity: 0; transform: scale(0.3); } 66.99% { opacity: 0.9; transform: scale(0.6); } 69.19%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes steam { 0%, 100% { opacity: 0.25; transform: translateY(2px); } 50% { opacity: 0.9; transform: translateY(-2px); } }
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
+    .te-only { visibility: hidden; }
+    .intro-ptr { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .te-only { animation: te-only var(--cycle) step-end infinite; }
+      .intro-ptr { animation: intro-ptr var(--cycle) ease-in-out infinite; }
+      .rip-split { animation: rip-split var(--cycle) ease-out infinite; }
+      .finder-win { animation: finder-win var(--cycle) ease-in infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+    }
+    /* 0-0.3s: TextEdit only. 0.3-2.1s: Cmd-Tab steps YOmux, Safari, Terminal, then rests on Finder for 1.45s. 2.1-3.0s: Finder rises slowly from the bottom on Downloads. 3.2s: click Pictures. 4.3s: click the ViewEdit button. */
+    @keyframes finder-win { 0.00%, 14.72% { opacity: 0; transform: translate(80px, 150px) scale(0.08, 0.05); } 15.39% { opacity: 1; transform: translate(74px, 140px) scale(0.15, 0.1); } 17.18% { opacity: 1; transform: translate(40px, 60px) scale(0.6, 0.55); } 18.75%, 87.80% { opacity: 1; transform: translate(0, 0) scale(1, 1); } 89.60% { opacity: 1; transform: translate(40px, 60px) scale(0.6, 0.55); } 91.16% { opacity: 1; transform: translate(74px, 140px) scale(0.15, 0.1); } 91.61%, 100% { opacity: 0; transform: translate(80px, 150px) scale(0.08, 0.05); } }
+    @keyframes te-only { 0.00% { visibility: visible; } 26.56%, 100% { visibility: hidden; } }
+    @keyframes intro-ptr {
+      0.00%, 18.98% { opacity: 0; transform: translate(300px, 250px); }
+      19.42% { opacity: 1; transform: translate(300px, 250px); }
+      21.19%, 22.10% { opacity: 1; transform: translate(36px, 206px); }
+      25.22%, 26.80% { opacity: 1; transform: translate(640px, 50px); }
+      28.35%, 100% { opacity: 0; transform: translate(640px, 50px); }
+    }
+    @keyframes rip-split { 0.00%, 25.89% { opacity: 0; transform: scale(0.3); } 26.56% { opacity: 0.9; transform: scale(0.6); } 28.80%, 100% { opacity: 0; transform: scale(1); } }
+    .cmdtab, .ct-yo, .ct-sa, .ct-te, .ct-fi { visibility: hidden; }
+    @media (prefers-reduced-motion: no-preference) {
+      .cmdtab { animation: cmdtab var(--cycle) step-end infinite; }
+      .ct-yo { animation: ct-yo var(--cycle) step-end infinite; }
+      .ct-fi { animation: ct-fi var(--cycle) step-end infinite; }
+      .ct-sa { animation: ct-sa var(--cycle) step-end infinite; }
+      .ct-te { animation: ct-te var(--cycle) step-end infinite; }
+    }
+    @keyframes cmdtab { 0.00% { visibility: hidden; } 6.69% { visibility: visible; } 14.72%, 100% { visibility: hidden; } }
+    @keyframes ct-yo { 0.00% { visibility: hidden; } 6.70% { visibility: visible; } 7.35%, 100% { visibility: hidden; } }
+    @keyframes ct-fi { 0.00% { visibility: hidden; } 8.27% { visibility: visible; } 14.72%, 100% { visibility: hidden; } }
+    @keyframes ct-sa { 0.00% { visibility: hidden; } 7.35% { visibility: visible; } 7.82%, 100% { visibility: hidden; } }
+    @keyframes ct-te { 0.00% { visibility: hidden; } 7.82% { visibility: visible; } 8.27%, 100% { visibility: hidden; } }
+    .dl-view { visibility: hidden; }
+    @media (prefers-reduced-motion: no-preference) { .rip-min { animation: rip-min var(--cycle) ease-out infinite; } .dl-view { animation: dl-view var(--cycle) step-end infinite; } .rip-pics { animation: rip-pics var(--cycle) ease-out infinite; } }
+    /* Finder opens on Downloads; clicking Pictures at 2.1s shows the drink pictures. */
+    /* The pointer clicks the yellow minimize button before Finder shrinks away. */
+    @keyframes rip-min { 0.00%, 87.14% { opacity: 0; transform: scale(0.3); } 87.80% { opacity: 0.9; transform: scale(0.6); } 90.04%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes dl-view { 0.00% { visibility: visible; } 21.88%, 100% { visibility: hidden; } }
+    @keyframes rip-pics { 0.00%, 21.44% { opacity: 0; transform: scale(0.3); } 22.10% { opacity: 0.9; transform: scale(0.6); } 24.34%, 100% { opacity: 0; transform: scale(1); } }
+    /* tea.png drops at 6.9s and coffee.png at 8.8s, then boba.png as before. */
+    @keyframes ln-tea { 0.00% { opacity: 0; } 36.17%, 100% { opacity: 1; } }
+    @keyframes ln-cof { 0.00% { opacity: 0; } 44.65%, 100% { opacity: 1; } }
+    @keyframes hl-tea { 0.00% { opacity: 0; } 36.17% { opacity: 1; } 44.65%, 100% { opacity: 0; } }
+    @keyframes hl-cof { 0.00% { opacity: 0; } 44.65% { opacity: 1; } 75.90%, 100% { opacity: 0; } }
+    @keyframes dm-tea { 0.00% { opacity: 0; } 33.48% { opacity: 1; } 36.17%, 100% { opacity: 0; } }
+    @keyframes dm-cof { 0.00% { opacity: 0; } 41.97% { opacity: 1; } 44.65%, 100% { opacity: 0; } }
+    @keyframes sel-tea { 0.00% { opacity: 0; } 29.92% { opacity: 1; } 36.17%, 100% { opacity: 0; } }
+    @keyframes sel-cof { 0.00% { opacity: 0; } 38.41% { opacity: 1; } 44.65%, 100% { opacity: 0; } }
+    @keyframes pop-tea { 0.00%, 36.17% { transform: scale(0.4); } 37.94% { transform: scale(1.1); } 39.28%, 100% { transform: scale(1); } }
+    @keyframes pop-cof { 0.00%, 44.65% { transform: scale(0.4); } 46.43% { transform: scale(1.1); } 70.11%, 100% { transform: scale(1); } }
+    @keyframes drag-tea { 0.00%, 29.92% { opacity: 0; transform: translate(0, 0); } 30.14% { opacity: 1; transform: translate(0, 0); } 36.17% { opacity: 1; transform: translate(397px, 66px); } 36.39%, 100% { opacity: 0; transform: translate(397px, 66px); } }
+    @keyframes drag-cof { 0.00%, 38.41% { opacity: 0; transform: translate(0, 0); } 38.62% { opacity: 1; transform: translate(0, 0); } 44.65% { opacity: 1; transform: translate(168px, 74px); } 44.87%, 100% { opacity: 0; transform: translate(168px, 74px); } }
+    @keyframes rip-tp { 0.00%, 29.68% { opacity: 0; transform: scale(0.3); } 30.37% { opacity: 0.9; transform: scale(0.6); } 32.60%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rip-td { 0.00%, 35.94% { opacity: 0; transform: scale(0.3); } 36.61% { opacity: 0.9; transform: scale(0.6); } 38.85%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rip-cp { 0.00%, 38.17% { opacity: 0; transform: scale(0.3); } 38.85% { opacity: 0.9; transform: scale(0.6); } 41.07%, 100% { opacity: 0; transform: scale(1); } }
+    /* Click at the end of the list in ViewEdit at 9.25s, then type Boba milk tea. */
+    @keyframes rip-type { 0.00%, 46.43% { opacity: 0; transform: scale(0.3); } 47.10% { opacity: 0.9; transform: scale(0.6); } 49.33%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rip-cd { 0.00%, 44.43% { opacity: 0; transform: scale(0.3); } 45.09% { opacity: 0.9; transform: scale(0.6); } 47.33%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes rest-page { 0.00% { transform: translateY(-62px); } 36.17%, 100% { transform: translateY(0); } }
+    /* YOmux starts full width, shrinks at 0.4-1.0s, before Cmd-Tab, to make room for Finder, and grows back at 22.95-23.55s, right after Finder minimizes after Finder minimizes.
+       Content shifts left by the Finder width; the right-anchored toolbar stays put and backgrounds widen. */
+    @media (prefers-reduced-motion: no-preference) {
+      .yshift { animation: yshift var(--cycle) ease-in-out infinite; }
+      .yctr { animation: yctr var(--cycle) ease-in-out infinite; }
+      .grow500 { animation: grow500 var(--cycle) ease-in-out infinite; }
+      .grow506 { animation: grow506 var(--cycle) ease-in-out infinite; }
+      .grow256 { animation: grow256 var(--cycle) ease-in-out infinite; }
+    }
+    @keyframes yshift { 0%, 1.79% { transform: translateX(-196px); } 4.47%, 92.18% { transform: translateX(0); } 94.86%, 100% { transform: translateX(-196px); } }
+    @keyframes yctr { 0%, 1.79% { transform: translateX(196px); } 4.47%, 92.18% { transform: translateX(0); } 94.86%, 100% { transform: translateX(196px); } }
+    @keyframes grow500 { 0%, 1.79% { width: 696px; } 4.47%, 92.18% { width: 500px; } 94.86%, 100% { width: 696px; } }
+    @keyframes grow506 { 0%, 1.79% { width: 702px; } 4.47%, 92.18% { width: 506px; } 94.86%, 100% { width: 702px; } }
+    @keyframes grow256 { 0%, 1.79% { width: 452px; } 4.47%, 92.18% { width: 256px; } 94.86%, 100% { width: 452px; } }
+    /* The pointer grabs the window's left edge and drags it: right at 0.4-1.0s, back left at 22.95-23.55s. The edge brightens while held. */
+    .rs-ptr, .rs-edge { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .rs-ptr { animation: rs-ptr var(--cycle) ease-in-out infinite; }
+      .rs-edge { animation: rs-edge var(--cycle) step-end infinite; }
+    }
+    @keyframes rs-ptr {
+      0% { opacity: 0; transform: translate(60px, 200px); }
+      0.44% { opacity: 1; transform: translate(60px, 200px); }
+      1.79% { opacity: 1; transform: translate(10px, 172px); }
+      4.47% { opacity: 1; transform: translate(206px, 172px); }
+      5.58%, 91.07% { opacity: 0; transform: translate(206px, 172px); }
+      91.74%, 92.18% { opacity: 1; transform: translate(206px, 172px); }
+      94.86% { opacity: 1; transform: translate(10px, 172px); }
+      96.43%, 100% { opacity: 0; transform: translate(40px, 200px); }
+    }
+    @keyframes rs-edge { 0% { opacity: 0; } 1.70% { opacity: 1; } 4.55% { opacity: 0; } 92.09% { opacity: 1; } 94.96%, 100% { opacity: 0; } }
+    /* Growing back at the end keeps TextEdit and ViewEdit 50/50: ViewEdit moves half as far, and the TextEdit line highlights widen. */
+    @media (prefers-reduced-motion: no-preference) {
+      .vhalf { animation: vhalf var(--cycle) ease-in-out infinite; }
+      .hwide { animation: hwide var(--cycle) ease-in-out infinite; }
+      .grow256v { animation: grow256v var(--cycle) ease-in-out infinite; }
+    }
+    @keyframes vhalf { 0%, 92.18% { transform: translateX(0); } 94.86%, 100% { transform: translateX(98px); } }
+    @keyframes hwide { 0%, 92.18% { transform: translate(210px, 0) scaleX(1) translate(-210px, 0); } 94.86%, 100% { transform: translate(210px, 0) scaleX(1.415) translate(-210px, 0); } }
+    @keyframes grow256v { 0%, 1.79% { width: 452px; } 4.47%, 92.18% { width: 256px; } 94.86%, 100% { width: 354px; } }
   </style>
-  <rect width="720" height="320" rx="12" fill="#11161d"/>
-  <!-- Source -->
-  <rect x="12" y="12" width="348" height="270" rx="8" fill="#1b222d"/>
-  <rect x="352" y="12" width="8" height="270" fill="#1b222d"/>
-  <text x="28" y="38" font-size="12" font-weight="700" fill="#aab7ca">notes.md · source</text>
-  <g class="mono" font-size="13">
-    <text x="28" y="72" fill="#9db7f9"># Release notes</text>
-    <text x="28" y="98" fill="#cad6e6">![Login page](img/login.png)</text>
-    <text x="28" y="126" fill="#cad6e6">- Fix the login redirect</text>
-    <text x="28" y="150" fill="#cad6e6">- Add dark mode</text>
-    <text x="28" y="174" fill="#cad6e6">- </text>
-    <text x="44" y="174" fill="#edf1f7" class="typed">Faster search</text>
+  <defs>
+    <linearGradient id="tea-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f6dc"/><stop offset="1" stop-color="#cfe9b8"/></linearGradient>
+    <linearGradient id="coffee-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe9d6"/><stop offset="1" stop-color="#efcfae"/></linearGradient>
+    <linearGradient id="boba-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f0fd"/><stop offset="1" stop-color="#e4d6f7"/></linearGradient>
+    <!-- tea.png: a cup of green tea -->
+    <symbol id="tea" viewBox="0 0 100 74">
+      <rect x="0.5" y="0.5" width="99" height="73" rx="6" fill="url(#tea-bg)" stroke="#b5d39a"/>
+      <g class="steam" fill="none" stroke="#7aa35a" stroke-width="1.6" stroke-linecap="round"><path d="M40 24 c-4 -5 4 -8 0 -13"/><path d="M52 24 c-4 -5 4 -8 0 -13"/></g>
+      <ellipse cx="48" cy="62" rx="30" ry="5" fill="#ffffff" stroke="#b5d39a"/>
+      <path d="M26 30 H70 L66 54 Q65 60 58 60 H38 Q31 60 30 54 Z" fill="#ffffff" stroke="#8fb872" stroke-width="1.5"/>
+      <path d="M70 35 q9 1 7 9 q-2 6 -9 5" fill="none" stroke="#8fb872" stroke-width="2.5"/>
+      <ellipse cx="48" cy="32" rx="20" ry="3" fill="#9cc96b"/>
+      <path d="M82 10 q8 -2 10 6 q-8 2 -10 -6 z" fill="#5f9a3a"/>
+    </symbol>
+    <!-- coffee.png: a latte with heart art -->
+    <symbol id="coffee" viewBox="0 0 100 74">
+      <rect x="0.5" y="0.5" width="99" height="73" rx="6" fill="url(#coffee-bg)" stroke="#e0b88d"/>
+      <rect x="55" y="3" width="4.5" height="30" rx="2" fill="#2f6fde" transform="rotate(12 57 18)"/>
+      <path d="M33 16 H67 L63 66 Q62.5 69 59 69 H41 Q37.5 69 37 66 Z" fill="#e8f2f8" fill-opacity="0.7" stroke="#8aa8bd" stroke-width="1.5"/>
+      <path d="M35.2 30 H64.8 L62.6 66 Q62.2 68 59 68 H41 Q37.8 68 37.4 66 Z" fill="#8a5a33"/>
+      <path d="M35.2 30 H64.8 L64.2 38 Q50 44 35.8 38 Z" fill="#e9d2b4"/>
+      <path d="M38 46 q6 -4 12 0 t12 0" fill="none" stroke="#c49a6c" stroke-width="2" opacity="0.8"/>
+      <g fill="#f4fbff" fill-opacity="0.85" stroke="#b8d3e6" stroke-width="1"><rect x="39" y="22" width="10" height="10" rx="2" transform="rotate(-10 44 27)"/><rect x="50" y="20" width="10" height="10" rx="2" transform="rotate(12 55 25)"/><rect x="43" y="50" width="9" height="9" rx="2" transform="rotate(8 47 54)"/></g>
+      <path d="M40 18 v40" stroke="#ffffff" stroke-width="2" opacity="0.6"/>
+    </symbol>
+    <linearGradient id="matcha-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef6fd"/><stop offset="1" stop-color="#cfe4f8"/></linearGradient>
+    <!-- matcha.png: a matcha latte with leaf art -->
+    <symbol id="matcha" viewBox="0 0 100 74">
+      <rect x="0.5" y="0.5" width="99" height="73" rx="6" fill="url(#matcha-bg)" stroke="#8fb9e3"/>
+      <g class="steam" fill="none" stroke="#6e9a2e" stroke-width="1.6" stroke-linecap="round"><path d="M42 20 c-4 -5 4 -8 0 -13"/><path d="M54 20 c-4 -5 4 -8 0 -13"/></g>
+      <ellipse cx="48" cy="64" rx="30" ry="5" fill="#ffffff" stroke="#a9cf6e"/>
+      <path d="M22 26 Q22 62 48 62 Q74 62 74 26 Z" fill="#7fb03c" stroke="#4f7d1c" stroke-width="1.5"/>
+      <ellipse cx="48" cy="27" rx="26" ry="5" fill="#cfe6a2" stroke="#4f7d1c" stroke-width="1.2"/>
+      <path d="M48 23 q-9 4 0 9 q9 -5 0 -9 z M48 23 v9" fill="#f4f9e6" stroke="#9cc45c" stroke-width="0.8"/>
+      <path d="M82 46 q8 -2 10 6 q-8 2 -10 -6 z" fill="#4f7d1c"/>
+    </symbol>
+    <!-- boba.png: a boba milk tea with pearls and a straw -->
+    <symbol id="boba" viewBox="0 0 100 74">
+      <rect x="0.5" y="0.5" width="99" height="73" rx="6" fill="url(#boba-bg)" stroke="#bda6e3"/>
+      <rect x="52" y="4" width="5" height="26" rx="2" fill="#e85d8a" transform="rotate(10 54 17)"/>
+      <path d="M33 20 H67 L63 66 Q62.5 69 59 69 H41 Q37.5 69 37 66 Z" fill="#f3dcc0" stroke="#a86b3c" stroke-width="1.5"/>
+      <path d="M34 28 H66" stroke="#a86b3c" stroke-width="1"/>
+      <rect x="30" y="16" width="40" height="6" rx="3" fill="#f7f8fa" stroke="#a86b3c" stroke-width="1.2"/>
+      <g fill="#3b2314"><circle cx="43" cy="62" r="3.2"/><circle cx="50" cy="63.5" r="3.2"/><circle cx="57" cy="62" r="3.2"/><circle cx="46" cy="56.5" r="3.2"/><circle cx="54" cy="56.5" r="3.2"/><circle cx="50" cy="51" r="3.2"/></g>
+    </symbol>
+  </defs>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="350" rx="12" fill="url(#yc-bg)"/>
+  <g class="yshift">
+  <!-- YOmux: drinks.md tab over one file pane with TextEdit and ViewEdit both on -->
+  <path class="yc-tab-active" d="M208 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="218" y="28">drinks.md</text><path class="yc-ctl" stroke="#40551d" d="M291 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab" d="M327 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="337" y="28">Claude/tmux</text><path class="yc-ctl" stroke="#9fb48a" d="M424 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect class="grow500" x="208" y="36" width="500" height="282" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="220" y="54" font-size="12" font-weight="700" fill="#cad6e6">drinks.md</text>
+  <g class="yctr" font-size="10.5" font-weight="700">
+    <rect x="558" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <path d="M561 41H626V61H561a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <path d="M626 41H695a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H626z" fill="#a8e312"/>
+    <rect x="625.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(62 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="576.6" y="55" fill="#11161d">TextEdit</text>
+    <g transform="translate(27.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="647" y="55" fill="#11161d">ViewEdit</text>
+    <rect x="558.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
   </g>
-  <g class="caret-left"><rect class="blink" x="44" y="161" width="2" height="17" fill="#a8e312"/></g>
-  <!-- Rendered page -->
-  <rect x="360" y="12" width="348" height="270" rx="8" fill="#f4f6fa"/>
-  <rect x="360" y="12" width="8" height="270" fill="#f4f6fa"/>
-  <line x1="360" y1="12" x2="360" y2="282" stroke="#3a4759"/>
-  <text x="380" y="38" font-size="12" font-weight="700" fill="#5b6778">notes.md · ViewEdit</text>
-  <defs><clipPath id="page-view"><rect x="364" y="48" width="344" height="234"/></clipPath></defs>
-  <!-- The page keeps its own spacing. Split scrolls it so its caret line meets the source caret line. -->
-  <g clip-path="url(#page-view)"><g transform="translate(0 -60)">
-  <text x="380" y="74" font-size="22" font-weight="700" fill="#1b222d">Release notes</text>
-  <!-- A mock screenshot stands in for img/login.png. -->
-  <g>
-    <rect x="380" y="88" width="168" height="74" rx="5" fill="#dde4ee" stroke="#c3ccd9"/>
-    <rect x="380" y="88" width="168" height="12" rx="5" fill="#c3ccd9"/>
-    <circle cx="388" cy="94" r="2" fill="#f1a582"/><circle cx="395" cy="94" r="2" fill="#f2ce7e"/><circle cx="402" cy="94" r="2" fill="#a8e312"/>
-    <rect x="424" y="110" width="80" height="8" rx="2" fill="#9eb3cd"/>
-    <rect x="424" y="124" width="80" height="10" rx="2" fill="#ffffff" stroke="#c3ccd9"/>
-    <rect x="424" y="140" width="80" height="12" rx="3" fill="#3d7a00"/>
-    <text x="464" y="149" font-size="8" fill="#ffffff" text-anchor="middle">Log in</text>
+  <rect class="grow500" x="208" y="63.5" width="500" height="1" fill="#354150"/>
+  <g class="vhalf">
+  <rect class="grow256v" x="452" y="65" width="255" height="252" fill="#f4f6fa"/>
+  <line x1="452" y1="64" x2="452" y2="318" stroke="#3a4759"/>
+  <text x="462" y="80" font-size="10" font-weight="700" fill="#5b6778">ViewEdit</text>
   </g>
-  <g font-size="14" fill="#1b222d">
-    <circle cx="388" cy="181" r="2.5"/><text x="398" y="186">Fix the login redirect</text>
-    <circle cx="388" cy="205" r="2.5"/><text x="398" y="210">Add dark mode</text>
-    <circle cx="388" cy="229" r="2.5"/><text x="398" y="234" class="typed">Faster search</text>
+  <text x="218" y="80" font-size="10" font-weight="700" fill="#8998ad">TextEdit</text>
+  <rect class="zone" x="458" y="90" width="244" height="222" rx="6" fill="#e5f5cf" fill-opacity="0.45" stroke="#3d7a00" stroke-width="2" stroke-dasharray="6 4"/>
+  <g transform="translate(2 36)">
+  <g class="hwide">
+  <rect class="after" x="210" y="123" width="236" height="18" rx="3" fill="#304530"/>
+  <rect class="hl-tea" x="210" y="81" width="236" height="18" rx="3" fill="#304530"/>
+  <rect class="hl-cof" x="210" y="101" width="236" height="18" rx="3" fill="#304530"/>
+  <path class="dm-tea" d="M212 80.5h232" stroke="#a8e312" stroke-width="2" stroke-linecap="round"/>
+  <path class="dm-cof" d="M212 100.5h232" stroke="#a8e312" stroke-width="2" stroke-linecap="round"/>
+  <!-- Drop marker: where the picture will land in TextEdit -->
+  <path class="dropmark" d="M212 122.5h232" stroke="#a8e312" stroke-width="2" stroke-linecap="round"/>
   </g>
-  <g class="caret-right"><rect class="blink" x="398" y="220" width="2" height="18" fill="#3d7a00"/></g>
+  <g class="mono" font-size="11.5" fill="#cad6e6">
+    <text x="216" y="68" fill="#9db7f9"># Drink menu</text>
+    <text x="216" y="94" class="ln-tea">![tea](drinks/tea.png)</text>
+    <text x="216" y="114" class="ln-cof">![coffee](drinks/coffee.png)</text>
+    <text x="216" y="136" class="after" fill="#edf1f7">![boba](drinks/boba.png)</text>
+    <g class="rest-src">
+      <text x="216" y="164">- Green tea</text><g transform="translate(307 159) scale(0.6)"><path d="M-9 -3 H9 Q8 7 0 8 Q-8 7 -9 -3 Z" fill="#f1f1f3" stroke="#a9adb6" stroke-width="0.8"/><ellipse cx="0" cy="-3" rx="9" ry="2.6" fill="#8dbb4c"/><ellipse cx="0" cy="9" rx="5" ry="1.2" fill="#9a7b55"/></g>
+      <text x="216" y="184">- Iced coffee</text><g transform="translate(321 179) scale(0.6)"><ellipse cx="0" cy="7" rx="10" ry="2.5" fill="#f4f4f6" stroke="#b9bcc4" stroke-width="0.8"/><path d="M-7 -4 H6 L5 5 Q4.5 7 2 7 H-3 Q-5.5 7 -6 5 Z" fill="#ffffff" stroke="#b9bcc4" stroke-width="0.8"/><ellipse cx="-0.5" cy="-3.5" rx="6" ry="1.6" fill="#5a3418"/><path d="M6 -2 q4 0 3 3.5 q-1 2 -3.5 1.5" fill="none" stroke="#b9bcc4" stroke-width="1.2"/></g>
+      <g class="newline"><text x="216" y="204">-</text>
+        <text x="230" y="204" fill="#edf1f7" class="t-src" data-measure="src">Boba milk tea</text>
+        <g class="emoji"><g transform="translate(330 199) scale(0.62)"><path d="M-6 -6 H6 L4.5 8 Q4.3 9.5 3 9.5 H-3 Q-4.3 9.5 -4.5 8 Z" fill="#f3dcc0" stroke="#a86b3c" stroke-width="1"/><rect x="-7" y="-8" width="14" height="3" rx="1.5" fill="#e9eef5" stroke="#a86b3c" stroke-width="0.8"/><rect x="0.5" y="-14" width="2" height="7" fill="#e85d8a" transform="rotate(12 1.5 -10)"/><circle cx="-2.5" cy="6" r="1.4" fill="#3b2314"/><circle cx="0.5" cy="7" r="1.4" fill="#3b2314"/><circle cx="3" cy="5.5" r="1.4" fill="#3b2314"/></g></g>
+        <g class="c-src"><rect x="229" y="192" width="2" height="15" fill="#8998ad"/></g>
+      </g>
+    </g>
+  </g>
+  </g>
+  <g class="vhalf"><g transform="translate(0 36)">
+  <text x="468" y="72" font-size="20" font-weight="700" fill="#1b222d">Drink menu</text>
+  <rect class="dm-tea" x="463" y="86" width="2.5" height="54" rx="1" fill="#3d7a00"/>
+  <g class="ln-tea"><g class="pop-tea"><use href="#tea" xlink:href="#tea" x="468" y="86" width="72" height="54"/></g></g>
+  <g class="ln-cof"><g class="pop-cof"><use href="#coffee" xlink:href="#coffee" x="548" y="86" width="72" height="54"/></g></g>
+  <!-- Drop marker: insertion caret after coffee.png in ViewEdit -->
+  <rect class="dropmark" x="623" y="86" width="2.5" height="54" rx="1" fill="#3d7a00"/>
+  <g class="after"><g class="pop"><use href="#boba" xlink:href="#boba" x="628" y="86" width="72" height="54"/></g></g>
+  <g font-size="13.5" fill="#1b222d" class="rest-page">
+    <circle cx="476" cy="168" r="2.5"/><text x="486" y="173">Green tea</text><g transform="translate(558 167) scale(0.75)"><path d="M-9 -3 H9 Q8 7 0 8 Q-8 7 -9 -3 Z" fill="#f1f1f3" stroke="#a9adb6" stroke-width="0.8"/><ellipse cx="0" cy="-3" rx="9" ry="2.6" fill="#8dbb4c"/><ellipse cx="0" cy="9" rx="5" ry="1.2" fill="#9a7b55"/></g>
+    <circle cx="476" cy="192" r="2.5"/><text x="486" y="197">Iced coffee</text><g transform="translate(565 191) scale(0.75)"><ellipse cx="0" cy="7" rx="10" ry="2.5" fill="#f4f4f6" stroke="#b9bcc4" stroke-width="0.8"/><path d="M-7 -4 H6 L5 5 Q4.5 7 2 7 H-3 Q-5.5 7 -6 5 Z" fill="#ffffff" stroke="#b9bcc4" stroke-width="0.8"/><ellipse cx="-0.5" cy="-3.5" rx="6" ry="1.6" fill="#5a3418"/><path d="M6 -2 q4 0 3 3.5 q-1 2 -3.5 1.5" fill="none" stroke="#b9bcc4" stroke-width="1.2"/></g>
+    <g class="newline"><circle cx="476" cy="216" r="2.5"/>
+      <text x="486" y="221" class="t-page" data-measure="page">Boba milk tea</text>
+      <g class="emoji"><g transform="translate(583.7 214) scale(0.8)"><path d="M-6 -6 H6 L4.5 8 Q4.3 9.5 3 9.5 H-3 Q-4.3 9.5 -4.5 8 Z" fill="#f3dcc0" stroke="#a86b3c" stroke-width="1"/><rect x="-7" y="-8" width="14" height="3" rx="1.5" fill="#e9eef5" stroke="#a86b3c" stroke-width="0.8"/><rect x="0.5" y="-14" width="2" height="7" fill="#e85d8a" transform="rotate(12 1.5 -10)"/><circle cx="-2.5" cy="6" r="1.4" fill="#3b2314"/><circle cx="0.5" cy="7" r="1.4" fill="#3b2314"/><circle cx="3" cy="5.5" r="1.4" fill="#3b2314"/></g></g>
+      <g class="c-page"><rect x="485" y="207" width="2" height="18" fill="#3d7a00"/></g>
+    </g>
+  </g>
+  <g class="hint"><rect x="602" y="246" width="96" height="22" rx="6" fill="#1b222d"/><text x="650" y="261" font-size="11" font-weight="700" fill="#edf1f7" text-anchor="middle">⌃ ⌘ Space</text></g>
   </g></g>
-  <!-- Only the caret line is lined up. -->
-  <path d="M340 169 H378" stroke="#a8e312" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <text x="360" y="304" font-size="12" fill="#8998ad" text-anchor="middle">Type on either side; the page scrolls so both carets stay on the same line.</text>
+  <!-- Mac emoji picker -->
+  <g class="picker" transform="translate(0 -12)">
+    <path d="M470 80 a8 8 0 0 1 8 -8 H676 a8 8 0 0 1 8 8 V204 a8 8 0 0 1 -8 8 H478 a8 8 0 0 1 -8 -8 Z" fill="#000000" opacity="0.18" transform="translate(0 3)"/>
+    <path d="M470 78 a8 8 0 0 1 8 -8 H676 a8 8 0 0 1 8 8 V202 a8 8 0 0 1 -8 8 H500 l-6 6 l-6 -6 H478 a8 8 0 0 1 -8 -8 Z" fill="#ececef" stroke="#c4c6cc"/>
+    <rect x="478" y="78" width="198" height="26" rx="13" fill="#ffffff" stroke="#5b8def" stroke-width="2"/>
+    <circle cx="492" cy="90" r="4.5" fill="none" stroke="#6e6e73" stroke-width="1.5"/><path d="M495.5 93.5 l3.5 3.5" stroke="#6e6e73" stroke-width="1.5" stroke-linecap="round"/>
+    <text class="pk-ph" x="504" y="95" font-size="12" fill="#8e8e93">Search</text>
+    <text class="t-search" x="504" y="95" font-size="12" fill="#1b222d">tea</text>
+    <rect class="c-search" x="503" y="83" width="1.5" height="15" fill="#2f6fe0"/>
+    <rect class="hover" x="543" y="121" width="28" height="28" rx="6" fill="#cfd9ea"/>
+    <g class="pk-initial"><circle cx="497" cy="135" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="493.5" cy="132.5" r="1.3" fill="#5a3a12"/><circle cx="500.5" cy="132.5" r="1.3" fill="#5a3a12"/><path d="M491.5 136 h11 q-1 6.5 -5.5 6.5 q-4.5 0 -5.5 -6.5 z" fill="#5a3a12"/><path d="M490 134 q-2 3 0 5" stroke="#5ab8f0" stroke-width="2" fill="none"/><circle cx="527" cy="135" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="523.5" cy="132.5" r="1.3" fill="#5a3a12"/><circle cx="530.5" cy="132.5" r="1.3" fill="#5a3a12"/><path d="M522.5 140 q4.5 -4 9 0" fill="none" stroke="#5a3a12" stroke-width="1.3"/><circle cx="557" cy="135" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="553.5" cy="132.5" r="1.3" fill="#5a3a12"/><circle cx="560.5" cy="132.5" r="1.3" fill="#5a3a12"/><path d="M552 137 q5 5 10 0" fill="none" stroke="#5a3a12" stroke-width="1.3"/><path d="M579 134 h4 v9 h-4 z" fill="#e3a21a"/><path d="M584 134 l4 -8 q3 -1 3 2 l-1 4 h5 q3 0 2.5 3 l-1.5 6 q-0.5 2 -3 2 h-9 z" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><path d="M617 143 C605 135 608 126 617 132 C626 126 629 135 617 143 Z" fill="#e5383b"/><circle cx="647" cy="135" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="643.5" cy="132.5" r="1.3" fill="#5a3a12"/><circle cx="650.5" cy="132.5" r="1.3" fill="#5a3a12"/><ellipse cx="647" cy="139" rx="2.5" ry="3" fill="#5a3a12"/><circle cx="497" cy="165" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="493.5" cy="162.5" r="1.3" fill="#5a3a12"/><path d="M499 162.5 h3.5" stroke="#5a3a12" stroke-width="1.3"/><path d="M492 167 q5 5 10 0" fill="none" stroke="#5a3a12" stroke-width="1.3"/><text x="527" y="169" font-size="11" font-weight="800" font-style="italic" fill="#e5383b" text-anchor="middle">100</text><path d="M518 172 h18 M519 174.5 h16" stroke="#e5383b" stroke-width="1.2"/><path d="M549 174 l5 -15 l10 10 z" fill="#8e5bd6"/><circle cx="562" cy="159" r="1.5" fill="#e5383b"/><circle cx="565" cy="165" r="1.5" fill="#2f9bf0"/><circle cx="557" cy="156" r="1.5" fill="#3fb950"/><circle cx="587" cy="165" r="6" fill="#ffc21a"/><path d="M587 165 m0 -9 v-2" transform="rotate(0 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(45 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(90 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(135 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(180 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(225 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(270 587 165)" stroke="#ffc21a" stroke-width="2"/><path d="M587 165 m0 -9 v-2" transform="rotate(315 587 165)" stroke="#ffc21a" stroke-width="2"/><circle cx="617" cy="165" r="10" fill="#ffcc3d" stroke="#e3a21a" stroke-width="0.8"/><circle cx="613.5" cy="162.5" r="1.3" fill="#5a3a12"/><circle cx="620.5" cy="162.5" r="1.3" fill="#5a3a12"/><path d="M612 167 q5 5 10 0" fill="none" stroke="#5a3a12" stroke-width="1.3"/><path d="M647 173 C635 165 638 156 647 162 C656 156 659 165 647 173 Z" fill="#e5383b"/></g>
+    <g class="pk-tea"><g transform="translate(497 135)"><ellipse cx="0" cy="7" rx="10" ry="2.5" fill="#f4f4f6" stroke="#b9bcc4" stroke-width="0.8"/><path d="M-7 -4 H6 L5 5 Q4.5 7 2 7 H-3 Q-5.5 7 -6 5 Z" fill="#ffffff" stroke="#b9bcc4" stroke-width="0.8"/><ellipse cx="-0.5" cy="-3.5" rx="6" ry="1.6" fill="#5a3418"/><path d="M6 -2 q4 0 3 3.5 q-1 2 -3.5 1.5" fill="none" stroke="#b9bcc4" stroke-width="1.2"/></g><g transform="translate(527 135)"><ellipse cx="0" cy="2" rx="8" ry="6.5" fill="#f7f7f9" stroke="#b9bcc4" stroke-width="0.8"/><path d="M7 0 q5 -1 6 -5" fill="none" stroke="#b9bcc4" stroke-width="2"/><path d="M-8 -1 q-5 1 -3 6" fill="none" stroke="#b9bcc4" stroke-width="1.6"/><ellipse cx="0" cy="-4.5" rx="4" ry="1.5" fill="#e3e4e8"/><circle cx="0" cy="-6.5" r="1.3" fill="#c9ccd3"/></g><g transform="translate(557 135) scale(1.0)"><path d="M-6 -6 H6 L4.5 8 Q4.3 9.5 3 9.5 H-3 Q-4.3 9.5 -4.5 8 Z" fill="#f3dcc0" stroke="#a86b3c" stroke-width="1"/><rect x="-7" y="-8" width="14" height="3" rx="1.5" fill="#e9eef5" stroke="#a86b3c" stroke-width="0.8"/><rect x="0.5" y="-14" width="2" height="7" fill="#e85d8a" transform="rotate(12 1.5 -10)"/><circle cx="-2.5" cy="6" r="1.4" fill="#3b2314"/><circle cx="0.5" cy="7" r="1.4" fill="#3b2314"/><circle cx="3" cy="5.5" r="1.4" fill="#3b2314"/></g><g transform="translate(587 135)"><path d="M-9 -3 H9 Q8 7 0 8 Q-8 7 -9 -3 Z" fill="#f1f1f3" stroke="#a9adb6" stroke-width="0.8"/><ellipse cx="0" cy="-3" rx="9" ry="2.6" fill="#8dbb4c"/><ellipse cx="0" cy="9" rx="5" ry="1.2" fill="#9a7b55"/></g><g transform="translate(617 135)"><ellipse cx="0" cy="3" rx="6.5" ry="7" fill="#d23c3c"/><circle cx="0" cy="-5" r="4.5" fill="#d23c3c"/><circle cx="0" cy="-5" r="2.8" fill="#f6dcc2"/><circle cx="0" cy="3" r="3" fill="#f1c84b"/></g><g transform="translate(647 135)"><circle cx="0" cy="2" r="7.5" fill="#7a4a24"/><ellipse cx="0" cy="-4" rx="5" ry="1.6" fill="#6e9a2e"/><rect x="1" y="-12" width="1.6" height="10" fill="#c9a24a" transform="rotate(18 1.8 -7)"/></g><g transform="translate(497 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><circle cx="3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M-4.5 1.5 h9 q-1 5 -4.5 5 q-3.5 0 -4.5 -5 z" fill="#5b3a12" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g><g transform="translate(527 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><circle cx="3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M-4 2 q4 4 8 0" fill="none" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g><g transform="translate(557 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><circle cx="3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M-2 3 a2 2.5 0 1 0 4 0 a2 2.5 0 1 0 -4 0" fill="#5b3a12" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g><g transform="translate(587 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M1.5 -2 h3" stroke="#5b3a12" stroke-width="1.2"/><path d="M-4 2 q4 3 8 0" fill="none" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g><g transform="translate(617 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><circle cx="3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M-3.5 3 h7" fill="none" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g><g transform="translate(647 165)"><circle r="9" fill="#f8c83c" stroke="#e0a91f" stroke-width="0.6"/><circle cx="-3" cy="-2" r="1.2" fill="#5b3a12"/><circle cx="3" cy="-2" r="1.2" fill="#5b3a12"/><path d="M-4 4.5 q4 -3.5 8 0" fill="none" stroke="#5b3a12" stroke-width="1.2" stroke-linecap="round"/></g></g>
+    <circle cx="494" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="515" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="536" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="557" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="578" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="599" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="620" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="641" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/><circle cx="662" cy="198" r="4" fill="none" stroke="#8e8e93" stroke-width="1.2"/>
+  </g>
+  </g>
+  <g class="yshift">
+  <path class="rs-edge" d="M208 14V316" stroke="#ffe14d" stroke-width="4" stroke-linecap="round"/>
+  <!-- Focus outline around the YOmux column -->
+  <rect class="yc-active-pane grow506" x="205" y="9" width="506" height="312" rx="10"/>
+  <!-- Intro: drinks.md starts in TextEdit only; turning on ViewEdit opens ViewEdit beside it -->
+  <g class="te-only">
+    <rect class="grow256" x="451" y="65" width="256" height="251.5" fill="#181e27"/>
+    <rect class="grow500" x="208" y="63.5" width="500" height="1" fill="#354150"/>
+    <g class="yctr" font-size="10.5" font-weight="700">
+      <rect x="558" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+      <path d="M561 41H626V61H561a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+      <rect x="625.5" y="41" width="1" height="20" fill="#11161d"/>
+      <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(62 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="576.6" y="55" fill="#11161d">TextEdit</text>
+      <g transform="translate(27.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#8998ad" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#8998ad"/></g><text x="647" y="55" fill="#8998ad">ViewEdit</text>
+      <rect x="558.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
+    </g>
+  </g>
+  </g>
+  <g class="finder-win">
+  <!-- Mac Finder, light blue so it reads as a separate app -->
+  <rect x="12" y="12" width="184" height="306" rx="10" fill="#eaf2fd" stroke="#9fbde6"/>
+  <path d="M12 22 a10 10 0 0 1 10 -10 H186 a10 10 0 0 1 10 10 V40 H12 Z" fill="#cfe0f7"/>
+  <line x1="12" y1="40" x2="196" y2="40" stroke="#9fbde6"/>
+  <circle cx="26" cy="26" r="5" fill="#ff5f57"/><circle cx="42" cy="26" r="5" fill="#febc2e"/><circle cx="58" cy="26" r="5" fill="#28c840"/>
+  <text x="120" y="30" font-size="11" font-weight="700" fill="#1d3557" text-anchor="middle">Pictures</text>
+  <path d="M13 41 H68 V317 H22 a9 9 0 0 1 -9 -9 Z" fill="#dbe8fa"/>
+  <g font-size="9" fill="#1d3557">
+    <text x="18" y="58" font-weight="700" fill="#6b84a8">Locations</text>
+  </g>
+  <g font-size="8.5" fill="#1d3557">
+    <g transform="translate(0 -82)">
+    <g fill="none" stroke="#1d3557" stroke-width="1" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M17 156 l5 -4.5 5 4.5 M18.5 155 v4.5 h7 v-4.5 M21 159.5 v-2.5 h2 v2.5"/>
+      <circle cx="22" cy="173" r="1"/><path d="M19.5 175.5 a3.5 3.5 0 1 1 5 0 M18 177 a5.5 5.5 0 1 1 8 0"/>
+      <circle cx="22" cy="191" r="4"/><path d="M18 191 h8 M22 187 c-2 2.5 -2 5.5 0 8 c2 -2.5 2 -5.5 0 -8"/>
+      <path d="M18.5 206 h7 M21 206 v-1.2 h2 v1.2 M19.3 206 l.7 7 h4 l.7 -7 M21.3 208 v3.5 M22.7 208 v3.5"/>
+    </g>
+  </g>
+    <text x="30" y="77">mac</text>
+    <text x="30" y="95">AirDrop</text>
+    <text x="30" y="112">Network</text>
+    <text x="30" y="130">Trash</text>
+  </g>
+  <g font-size="9" fill="#1d3557">
+    <text x="18" y="156" font-weight="700" fill="#6b84a8">Favorites</text>
+    <text x="18" y="174">Desktop</text>
+    <text x="18" y="192">Downloads</text>
+    <rect x="15" y="200" width="50" height="16" rx="4" fill="#b9d0f2"/>
+    <text x="18" y="212">Pictures</text>
+  </g>
+  <g font-size="9.5" fill="#1d3557" text-anchor="middle">
+    <rect class="sel-tea" x="78" y="54" width="54" height="41" rx="5" fill="#b9d0f2"/><rect class="sel-cof" x="136" y="54" width="54" height="41" rx="5" fill="#b9d0f2"/>
+    <use href="#tea" xlink:href="#tea" x="80" y="56" width="50" height="37"/><text x="105" y="106">tea.png</text>
+    <use href="#coffee" xlink:href="#coffee" x="138" y="56" width="50" height="37"/><text x="163" y="106">coffee.png</text>
+    <rect class="picked" x="78" y="124" width="54" height="41" rx="5" fill="#b9d0f2"/>
+    <use href="#boba" xlink:href="#boba" x="80" y="126" width="50" height="37"/>
+    <text x="105" y="177">boba.png</text>
+    <use href="#matcha" xlink:href="#matcha" x="138" y="126" width="50" height="37"/>
+    <text x="163" y="177">matcha.png</text>
+    <rect class="picked" x="76" y="168" width="58" height="13" rx="4" fill="#2f6fde"/>
+    <text class="picked" x="105" y="177" fill="#ffffff">boba.png</text>
+    <g class="sel-tea"><rect x="76" y="98" width="58" height="13" rx="4" fill="#2f6fde"/><text x="105" y="107" fill="#ffffff">tea.png</text></g>
+    <g class="sel-cof"><rect x="134" y="98" width="58" height="13" rx="4" fill="#2f6fde"/><text x="163" y="107" fill="#ffffff">coffee.png</text></g>
+  </g>
+    <g class="dl-view">
+      <rect x="69" y="41" width="126" height="276" fill="#eaf2fd"/>
+      <path d="M72 13 H170 V39 H72 Z" fill="#cfe0f7"/>
+      <text x="120" y="30" font-size="11" font-weight="700" fill="#1d3557" text-anchor="middle">Downloads</text>
+      <rect x="15" y="200" width="50" height="16" rx="4" fill="#dbe8fa"/><text x="18" y="212" font-size="9" fill="#1d3557">Pictures</text>
+      <rect x="15" y="180" width="54" height="16" rx="4" fill="#b9d0f2"/><text x="18" y="192" font-size="9" fill="#1d3557">Downloads</text>
+      <text x="76" y="46" font-size="7.5" font-weight="700" fill="#6b84a8">Name</text>
+      <rect x="72" y="50" width="120" height="18" fill="#eef4fd"/><rect x="76" y="54" width="14" height="10" rx="2" fill="#c7383f"/><text x="83" y="62" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">PDF</text><text x="94" y="62" font-size="8.5" fill="#1d3557">invoice-2026-11.p…</text><rect x="72" y="70" width="120" height="18" fill="#e4eefb"/><rect x="76" y="74" width="14" height="10" rx="2" fill="#2f6fde"/><text x="83" y="82" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">IMG</text><text x="94" y="82" font-size="8.5" fill="#1d3557">IMG_4821.HEIC</text><rect x="72" y="90" width="120" height="18" fill="#eef4fd"/><rect x="76" y="94" width="14" height="10" rx="2" fill="#8a5a33"/><text x="83" y="102" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">PKG</text><text x="94" y="102" font-size="8.5" fill="#1d3557">Zoom.pkg</text><rect x="72" y="110" width="120" height="18" fill="#e4eefb"/><rect x="76" y="114" width="14" height="10" rx="2" fill="#6b7686"/><text x="83" y="122" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">TXT</text><text x="94" y="122" font-size="8.5" fill="#1d3557">notes.txt</text><rect x="72" y="130" width="120" height="18" fill="#eef4fd"/><rect x="76" y="134" width="14" height="10" rx="2" fill="#2f6fde"/><text x="83" y="142" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">IMG</text><text x="94" y="142" font-size="8.5" fill="#1d3557">Screenshot 2026-1…</text><rect x="72" y="150" width="120" height="18" fill="#e4eefb"/><rect x="76" y="154" width="14" height="10" rx="2" fill="#7b3fa8"/><text x="83" y="162" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">ZIP</text><text x="94" y="162" font-size="8.5" fill="#1d3557">archive.zip</text><rect x="72" y="170" width="120" height="18" fill="#eef4fd"/><rect x="76" y="174" width="14" height="10" rx="2" fill="#6b7686"/><text x="83" y="182" font-size="6" font-weight="700" fill="#fff" text-anchor="middle">DMG</text><text x="94" y="182" font-size="8.5" fill="#1d3557">setup-v2.dmg</text>
+    </g>
+  </g>
+  <circle class="rip rip-min" cx="42" cy="26" r="14" fill="none" stroke="#e0a800" stroke-width="3"/>
+  <circle class="rip rip-pics" cx="38" cy="208" r="16" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <circle class="rip rip-split" cx="644" cy="51" r="18" fill="none" stroke="#a8e312" stroke-width="3"/>
+  <path class="rs-ptr" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
+  <path class="intro-ptr" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
+  <!-- Mock Cmd-Tab app switcher: starts on YOmux, Cmd-Tab moves to Finder and rests there -->
+  <g class="cmdtab">
+    <rect x="74" y="136" width="572" height="94" rx="18" fill="#2a2d33" fill-opacity="0.94" stroke="#4a4f58"/>
+    <rect class="ct-yo" x="82" y="144" width="60" height="60" rx="12" fill="#ffffff" fill-opacity="0.18"/>
+    <rect class="ct-sa" x="144" y="144" width="60" height="60" rx="12" fill="#ffffff" fill-opacity="0.18"/><text class="ct-sa" x="174" y="221" font-size="11" fill="#e5e5ea" text-anchor="middle">Safari</text>
+    <rect class="ct-te" x="206" y="144" width="60" height="60" rx="12" fill="#ffffff" fill-opacity="0.18"/><text class="ct-te" x="236" y="221" font-size="11" fill="#e5e5ea" text-anchor="middle">Terminal</text>
+    <rect class="ct-fi" x="268" y="144" width="60" height="60" rx="12" fill="#ffffff" fill-opacity="0.18"/>
+    <rect x="88" y="150" width="48" height="48" rx="11" fill="#1d2430"/><text x="112" y="183" font-size="26" font-weight="800" fill="#a8e312" text-anchor="middle">Y</text><rect x="150" y="150" width="48" height="48" rx="11" fill="#ffffff"/><circle cx="174" cy="174" r="18" fill="#2a8cf7"/><path d="M 180 168 L 176 176 L 168 180 L 172 172 Z" fill="#ffffff"/><path d="M 180 168 L 176 176 L 172 172 Z" fill="#ff4d4d"/><rect x="212" y="150" width="48" height="48" rx="11" fill="#2b2b2e"/><text x="221" y="182" font-size="15" font-weight="700" fill="#e5e5ea" font-family="ui-monospace, monospace">&gt;_</text><rect x="274" y="150" width="48" height="48" rx="11" fill="#e8f1fb"/><path d="M 285 150 H 311 a 11 11 0 0 1 11 11 v 26 a 11 11 0 0 1 -11 11 H 296 C 294 184 300 166 285 150 Z" fill="#1e7cf2"/><path d="M 288 164 v 6 M 307 164 v 6" stroke="#0e2a52" stroke-width="2.5" stroke-linecap="round"/><path d="M 286 182 q 12 8 25 0" fill="none" stroke="#0e2a52" stroke-width="2" stroke-linecap="round"/><rect x="336" y="150" width="48" height="48" rx="11" fill="#2f8df5"/><rect x="345" y="164" width="30" height="20" rx="2" fill="#ffffff"/><path d="M 345 165 l 15 11 l 15 -11" fill="none" stroke="#2f8df5" stroke-width="2"/><rect x="398" y="150" width="48" height="48" rx="11" fill="#ffffff"/><g stroke-width="5" stroke-linecap="round"><path d="M 417 162 v 12" stroke="#36c5f0"/><path d="M 410 179 h 12" stroke="#2eb67d"/><path d="M 427 186 v -12" stroke="#ecb22e"/><path d="M 434 169 h -12" stroke="#e01e5a"/></g><rect x="460" y="150" width="48" height="48" rx="11" fill="#fb3c5a"/><path d="M 480 184 V 164 l 14 -3 V 181" fill="none" stroke="#fff" stroke-width="3"/><circle cx="477" cy="184" r="4" fill="#fff"/><circle cx="491" cy="181" r="4" fill="#fff"/><rect x="522" y="150" width="48" height="48" rx="11" fill="#ffffff"/><rect x="522" y="150" width="48" height="13" rx="6" fill="#f7c843"/><path d="M 531 172 h 30 M 531 179 h 30 M 531 186 h 22" stroke="#c9c9ce" stroke-width="1.5"/><rect x="584" y="150" width="48" height="48" rx="11" fill="#ffffff"/><text x="608" y="163" font-size="8" font-weight="700" fill="#ff3b30" text-anchor="middle">NOV</text><text x="608" y="188" font-size="20" font-weight="300" fill="#1b222d" text-anchor="middle">29</text>
+    <text class="ct-yo" x="112" y="221" font-size="11" fill="#e5e5ea" text-anchor="middle">YOmux</text>
+    <text class="ct-fi" x="298" y="221" font-size="11" fill="#e5e5ea" text-anchor="middle">Finder</text>
+  </g>
+  <!-- The dragged file, click ripples, and the pointer -->
+  <g class="drag-tea"><use href="#tea" xlink:href="#tea" x="80" y="56" width="50" height="37" opacity="0.8"/><circle cx="122" cy="96" r="7" fill="#28c840"/><path d="M118.5 96 H125.5 M122 92.5 V99.5" stroke="#ffffff" stroke-width="2"/></g>
+  <g class="drag-cof"><use href="#coffee" xlink:href="#coffee" x="138" y="56" width="50" height="37" opacity="0.8"/><circle cx="180" cy="96" r="7" fill="#28c840"/><path d="M176.5 96 H183.5 M180 92.5 V99.5" stroke="#ffffff" stroke-width="2"/></g>
+  <circle class="rip rip-tp" cx="105" cy="75" r="18" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <circle class="rip rip-td" cx="501" cy="142" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+  <circle class="rip rip-cp" cx="163" cy="75" r="18" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <circle class="rip rip-type" cx="580" cy="233" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+  <circle class="rip rip-cd" cx="330" cy="150" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+  <g class="drag">
+    <use href="#boba" xlink:href="#boba" x="80" y="126" width="50" height="37" opacity="0.8"/>
+    <circle cx="122" cy="166" r="7" fill="#28c840"/><path d="M118.5 166 H125.5 M122 162.5 V169.5" stroke="#ffffff" stroke-width="2"/>
+  </g>
+  <circle class="rip rip1" cx="104" cy="146" r="18" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <circle class="rip rip2" cx="661" cy="142" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+  <circle class="rip rip3" cx="557" cy="129" r="18" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <path class="pointer" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#ffffff" stroke="#11161d" stroke-width="1"/>
+  <text x="360" y="338" font-size="12" fill="#8998ad" text-anchor="middle">Drag a picture from Finder into ViewEdit or TextEdit, then type; both sides stay in sync.</text>
 </svg>

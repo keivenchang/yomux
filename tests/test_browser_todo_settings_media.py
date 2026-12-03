@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 from PIL import Image
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -321,3 +322,349 @@ def test_settings_recover_between_browsers_without_rebuilding_editors(browser, i
         browser.get('about:blank')
         browser.close()
         browser.switch_to.window(first)
+
+
+def test_viewedit_image_paths_join_filesystem_push_demand(browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('viewedit-image-push-demand')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    markdown_path = server.paths.home_dir / 'many-images.md'
+    image_dir = server.paths.home_dir / 'many-images'
+    image_dir.mkdir()
+    references = []
+    for index in range(200):
+        name = f'figure-{index:03}.png'
+        Image.new('RGB', (24, 16), (index % 256, 80, 130)).save(image_dir / name)
+        references.append(f'![figure {index}]({image_dir.name}/{name})')
+    markdown_path.write_text('\n\n'.join(references) + '\n', encoding='utf-8')
+    html_path = server.paths.home_dir / 'image-page.html'
+    html_image = server.paths.home_dir / 'html-picture.png'
+    svg_sprite = server.paths.home_dir / 'sprite.svg'
+    Image.new('RGB', (32, 20), 'green').save(html_image)
+    svg_sprite.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="shape" viewBox="0 0 10 10">'
+        '<rect width="10" height="10" fill="red"/></symbol></svg>\n', encoding='utf-8')
+    html_path.write_text(
+        '<img id="html-image" src="html-picture.png"><svg><use id="sprite-use" '
+        'href="sprite.svg#shape"></use></svg>\n', encoding='utf-8')
+
+    browser.get(server.base_url + '/?layout=left&tabs=left:__finder__')
+    opened = browser.execute_async_script("""
+      const done=arguments[arguments.length-1], markdown=arguments[0], html=arguments[1];
+      (async()=>{
+        await window.__yomuxTestWaitFor(()=>initialAppShellPainted && typeof openFileInEditor==='function',
+          {timeoutMs:10000});
+        const markdownItem=await openFileInEditor(markdown,null,{viewMode:'split',userInitiated:true});
+        await window.__yomuxTestWaitFor(()=>{
+          const images=panelNodes.get(markdownItem)?._pmView?.dom.querySelectorAll('img.markdown-preview-image');
+          return images?.length===200 && [...images].every(image=>image.naturalWidth===24);
+        },{timeoutMs:20000,description:'200-image Markdown ViewEdit decoded'});
+        await syncServerWatchRoots({immediate:true,force:true});
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+          {timeoutMs:10000,description:'Markdown image resource watch registration'});
+        const markdownDemand=clientServerWatchState();
+        const htmlItem=await openFileInEditor(html,null,{viewMode:'preview',userInitiated:true});
+        await window.__yomuxTestWaitFor(()=>htmlEditorPreviewFrame(panelNodes.get(htmlItem))?._htmlPreviewDocument
+          ?.querySelector('#html-image') && htmlEditorPreviewFrame(panelNodes.get(htmlItem))
+          ?._htmlPreviewDocument.querySelector('#sprite-use'),
+          {timeoutMs:10000,description:'HTML ViewEdit image resources'});
+        const svgPath=html.replace(/[^/]+$/, 'sprite.svg');
+        const htmlFrame=htmlEditorPreviewFrame(panelNodes.get(htmlItem));
+        await syncServerWatchRoots({immediate:true,force:true});
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+          {timeoutMs:10000,description:'HTML image resource watch registration'});
+        const htmlDemand=clientServerWatchState();
+        await openFileInEditor(markdown,null,{viewMode:'split',userInitiated:true});
+        await syncServerWatchRoots({immediate:true,force:true});
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+          {timeoutMs:10000,description:'Markdown image resource watch restored'});
+        window.__imageRefreshPanelId=panelNodes.get(markdownItem).id='image-refresh-target';
+        return {markdownFiles:markdownDemand.files,markdownRoots:markdownDemand.roots,
+          markdownRootSurfaces:markdownDemand.root_surfaces,
+          htmlFiles:htmlDemand.files,htmlRoots:htmlDemand.roots,htmlRootSurfaces:htmlDemand.root_surfaces,
+              externalUseHref:htmlFrame._htmlPreviewDocument.querySelector('#sprite-use')?.getAttribute('href')||'',
+          expectedUseHref:rawFileUrl(svgPath)+'#shape'};
+      })().then(done,error=>done({error:String(error.stack||error)}));
+    """, str(markdown_path), str(html_path))
+    assert 'error' not in opened, opened
+    assert str(markdown_path) in opened['markdownFiles'], opened
+    assert str(html_path) in opened['htmlFiles'], opened
+    markdown_media_roots = [row for row in opened['markdownRootSurfaces'] if 'preview-media' in row['surfaces']]
+    html_media_roots = [row for row in opened['htmlRootSurfaces'] if 'preview-media' in row['surfaces']]
+    assert {row['path'] for row in markdown_media_roots} >= {str(image_dir)}, opened
+    assert {row['path'] for row in html_media_roots} >= {str(server.paths.home_dir)}, opened
+    assert opened['externalUseHref'] == opened['expectedUseHref'], opened
+
+    changed_image = image_dir / 'figure-000.png'
+    browser.execute_script("""
+      const target=arguments[0],secondTarget=arguments[1],documentPath=arguments[2];
+      const panel=document.getElementById(window.__imageRefreshPanelId);
+      const view=panel._pmView, image=[...view.dom.querySelectorAll('img.markdown-preview-image')]
+        .find(node=>previewAssetPathFromSource(node.dataset.originalSrc, documentPath)===target);
+      const secondImage=[...view.dom.querySelectorAll('img.markdown-preview-image')]
+        .find(node=>previewAssetPathFromSource(node.dataset.originalSrc, documentPath)===secondTarget);
+      if (!image) throw new Error('changed Markdown image node was not found');
+      if (!secondImage) throw new Error('second changed Markdown image node was not found');
+      const originalFetch=window.fetch, originalSchedule=scheduleVisiblePreviewAssetRefresh;
+      const originalRefresh=refreshVisibleFilePreviewAssets;
+      const originalLayoutSync=scheduleFileEditorPreviewLayoutSync;
+      window.__assetRefreshCalls=0;window.__assetRefreshEvents=[];
+      window.__assetRefreshTargets=new Set([target,secondTarget]);window.__assetRefreshFetches={};
+      window.__assetRefreshRuns=0;window.__assetRefreshActive=0;
+      window.__assetRefreshLayoutSyncCalls=0;
+      window.__assetRefreshScrollTrace=[];
+      window.__assetRefreshDocumentPath=documentPath;
+      window.__assetRefreshView=view;window.__assetRefreshState=view.state;
+      window.__assetRefreshSelection={anchor:view.state.selection.anchor,head:view.state.selection.head};
+      const preview=panel.querySelector('.file-editor-preview-pane-panel');
+      preview?.style.setProperty('overflow-anchor','auto','important');
+      if (preview) preview.scrollTop=123;
+      const traceScroll=phase=>window.__assetRefreshScrollTrace.push({phase,top:preview?.scrollTop||0,
+        inlineAnchor:preview?.style.getPropertyValue('overflow-anchor')||'',
+        anchorPriority:preview?.style.getPropertyPriority('overflow-anchor')||'',
+        computedAnchor:preview?getComputedStyle(preview).overflowAnchor:'',imageWidth:image.naturalWidth,
+        imageHeight:image.naturalHeight,stack:phase.startsWith('scrollTop-set:')?new Error().stack.split('\\n').slice(1,5):[],
+        at:performance.now()});
+      preview?.addEventListener('scroll',()=>traceScroll('scroll-event'));
+      if(preview)new MutationObserver(()=>traceScroll('style-change')).observe(preview,{attributes:true,attributeFilter:['style']});
+      if(preview){
+        let prototype=preview;
+        let scrollDescriptor=null;
+        while(prototype&&!scrollDescriptor){
+          scrollDescriptor=Object.getOwnPropertyDescriptor(prototype,'scrollTop');
+          prototype=Object.getPrototypeOf(prototype);
+        }
+        Object.defineProperty(preview,'scrollTop',{configurable:true,
+          get(){return scrollDescriptor.get.call(this);},
+          set(value){traceScroll(`scrollTop-set:${value}`);scrollDescriptor.set.call(this,value);}});
+      }
+      window.__assetRefreshScroll=preview?.scrollTop||0;
+      scheduleVisiblePreviewAssetRefresh=paths=>{
+        if(paths.some(path=>window.__assetRefreshTargets.has(path)))window.__assetRefreshEvents.push(performance.now());
+        return originalSchedule(paths);
+      };
+      refreshVisibleFilePreviewAssets=async function(...args){
+        window.__assetRefreshRuns++;window.__assetRefreshActive++;
+        try{return await Reflect.apply(originalRefresh,this,args);}
+        finally{window.__assetRefreshActive--;
+          window.__assetRefreshScrollAtFinish=panel.querySelector('.file-editor-preview-pane-panel')?.scrollTop||0;}
+      };
+      window.fetch=function(input,init){
+        const url=new URL(typeof input==='string'?input:input.url,location.href);
+        const path=url.searchParams.get('path');
+        if(url.pathname==='/api/fs/raw' && window.__assetRefreshTargets.has(path)){
+          window.__assetRefreshCalls++;
+          window.__assetRefreshFetches[path]=(window.__assetRefreshFetches[path]||0)+1;
+          if(!window.__assetRefreshScrollAtRequest)
+            window.__assetRefreshScrollAtRequest=panel.querySelector('.file-editor-preview-pane-panel')?.scrollTop||0;
+        }
+        return Reflect.apply(originalFetch,this,[input,init]);
+      };
+      scheduleFileEditorPreviewLayoutSync=function(...args){
+        window.__assetRefreshLayoutSyncCalls++;
+        return Reflect.apply(originalLayoutSync,this,args);
+      };
+    """, str(changed_image), str(image_dir / 'figure-199.png'), str(markdown_path))
+    for color, size in [('blue', 40), ('green', 52), ('purple', 64)]:
+        Image.new('RGB', (size, 32), color).save(changed_image)
+    Image.new('RGB', (48, 32), 'orange').save(image_dir / 'figure-199.png')
+    WebDriverWait(browser, 18).until(lambda driver: driver.execute_script("""
+      const panel=document.getElementById(window.__imageRefreshPanelId);
+      const images=[...panel._pmView.dom.querySelectorAll('img.markdown-preview-image')];
+      const first=images.find(node=>previewAssetPathFromSource(node.dataset.originalSrc, window.__assetRefreshDocumentPath)
+        ===[...window.__assetRefreshTargets][0]);
+      const second=images.find(node=>previewAssetPathFromSource(node.dataset.originalSrc, window.__assetRefreshDocumentPath)
+        ===[...window.__assetRefreshTargets][1]);
+      return first?.naturalWidth===64 && second?.naturalWidth===48 && window.__assetRefreshCalls===2
+        && window.__assetRefreshEvents.length>0
+        && window.__assetRefreshRuns>0 && window.__assetRefreshActive===0;
+    """))
+    settled_frames = browser.execute_async_script("""
+      const done=arguments[arguments.length-1],preview=document.getElementById(window.__imageRefreshPanelId)
+        ?.querySelector('.file-editor-preview-pane-panel');
+      const first=()=>requestAnimationFrame(()=>{
+        const afterFirst=preview?.scrollTop||0;
+        requestAnimationFrame(()=>done({afterFirst,afterSecond:preview?.scrollTop||0}));
+      });
+      first();
+    """)
+    refreshed = browser.execute_script("""
+      const panel=document.getElementById(window.__imageRefreshPanelId),view=panel._pmView;
+      const images=[...view.dom.querySelectorAll('img.markdown-preview-image')];
+      const targets=[...window.__assetRefreshTargets];
+      const image=images.find(node=>previewAssetPathFromSource(node.dataset.originalSrc, window.__assetRefreshDocumentPath)===targets[0]);
+      const secondImage=images.find(node=>previewAssetPathFromSource(node.dataset.originalSrc, window.__assetRefreshDocumentPath)===targets[1]);
+      const elapsed=performance.now()-window.__assetRefreshEvents.at(-1);
+      return {width:image.naturalWidth,secondWidth:secondImage.naturalWidth,requests:window.__assetRefreshCalls,
+        fetches:window.__assetRefreshFetches,elapsed,
+        refreshRuns:window.__assetRefreshRuns,refreshActive:window.__assetRefreshActive,
+        layoutSyncCalls:window.__assetRefreshLayoutSyncCalls,
+        scrollAtFinish:window.__assetRefreshScrollAtFinish,
+        sameView:view===window.__assetRefreshView,sameState:view.state===window.__assetRefreshState,
+        selection:{anchor:view.state.selection.anchor,head:view.state.selection.head},
+        previousSelection:window.__assetRefreshSelection,
+        scroll:panel.querySelector('.file-editor-preview-pane-panel')?.scrollTop||0,
+        scrollTrace:window.__assetRefreshScrollTrace,
+        overflowAnchor:panel.querySelector('.file-editor-preview-pane-panel')?.style.getPropertyValue('overflow-anchor')||'',
+        overflowAnchorPriority:panel.querySelector('.file-editor-preview-pane-panel')?.style.getPropertyPriority('overflow-anchor')||'',
+        previousScroll:window.__assetRefreshScrollAtRequest};
+    """)
+    print('Markdown image refresh scroll trace:', [
+        (row['phase'], row['top'], row['computedAnchor'], row['inlineAnchor'], row['imageWidth'], row['imageHeight'], row['stack'])
+        for row in refreshed['scrollTrace']
+    ])
+    assert refreshed['width'] == 64 and refreshed['secondWidth'] == 48 and refreshed['requests'] == 2, refreshed
+    assert refreshed['fetches'] == {str(changed_image): 1, str(image_dir / 'figure-199.png'): 1}, refreshed
+    assert 2200 <= refreshed['elapsed'] <= 4000, refreshed
+    assert refreshed['sameView'] and refreshed['sameState'] and refreshed['selection'] == refreshed['previousSelection'], refreshed
+    assert refreshed['layoutSyncCalls'] == 0, refreshed
+    assert refreshed['scrollAtFinish'] == refreshed['previousScroll'], {
+        'scrollAtFinish': refreshed['scrollAtFinish'], 'previousScroll': refreshed['previousScroll'],
+        'trace': ' | '.join(f"{row['phase']} top={row['top']} anchor={row['computedAnchor']} inline={row['inlineAnchor']} image={row['imageWidth']}x{row['imageHeight']}"
+                            for row in refreshed['scrollTrace']),
+    }
+    assert (refreshed['overflowAnchor'], refreshed['overflowAnchorPriority']) == ('auto', 'important'), refreshed
+    assert (settled_frames['afterFirst'] == refreshed['previousScroll']
+            and settled_frames['afterSecond'] == refreshed['previousScroll']), {**refreshed, **settled_frames}
+
+
+def test_html_preview_image_push_refreshes_in_place_and_reconciles_when_visible(
+        browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('html-preview-image-push-refresh')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    html_path = server.paths.home_dir / 'image-page.html'
+    image_path = server.paths.home_dir / 'picture.png'
+    sprite_path = server.paths.home_dir / 'sprite.svg'
+    Image.new('RGB', (24, 16), 'red').save(image_path)
+    sprite_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="shape" viewBox="0 0 10 10">'
+        '<rect width="10" height="10" fill="red"/></symbol></svg>\n', encoding='utf-8')
+    html_path.write_text(
+        '<img id="picture" src="picture.png"><svg><use id="sprite" href="sprite.svg#shape"></use></svg>\n',
+        encoding='utf-8')
+
+    browser.get(server.base_url + '/?layout=left&tabs=left:__finder__')
+    setup = browser.execute_async_script("""
+      const path=arguments[0],imagePath=arguments[1],spritePath=arguments[2],done=arguments[arguments.length-1];
+      (async()=>{
+        await window.__yomuxTestWaitFor(()=>initialAppShellPainted && typeof openFileInEditor==='function',
+          {timeoutMs:10000});
+        const item=await openFileInEditor(path,null,{viewMode:'preview',userInitiated:true});
+        const panel=panelNodes.get(item);
+        await window.__yomuxTestWaitFor(()=>{
+          const frame=htmlEditorPreviewFrame(panel),doc=frame?._htmlPreviewDocument;
+          return doc?.querySelector('#picture')?.naturalWidth===24
+            && doc.querySelector('#sprite')?.getAttribute('href')?.endsWith('#shape');
+        },{timeoutMs:15000,description:'initial HTML image and external SVG use'});
+        const frame=htmlEditorPreviewFrame(panel);
+        await syncServerWatchRoots({immediate:true,force:true});
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+          {timeoutMs:10000,description:'HTML preview media roots registered'});
+        const doc=frame._htmlPreviewDocument;
+        window.__htmlRefreshFrame=frame;window.__htmlRefreshDocument=doc;
+        window.__htmlRefreshImage=doc.querySelector('#picture');window.__htmlRefreshUse=doc.querySelector('#sprite');
+        window.__htmlRefreshDocumentPath=path;window.__htmlRefreshSpritePath=spritePath;
+        window.__htmlRefreshEvents=[];
+        clientEventTransportState.source.addEventListener('fs_changed',event=>{
+          const parsed=JSON.parse(event.data);
+          window.__htmlRefreshEvents.push(parsed.event || parsed);
+        });
+        return {item,frameId:frame.id,documentReady:doc.readyState,
+          imageWidth:window.__htmlRefreshImage.naturalWidth,
+          imageUrl:window.__htmlRefreshImage.getAttribute('src'),useHref:window.__htmlRefreshUse.getAttribute('href'),
+          expectedUseHref:rawFileUrl(spritePath)+'#shape',imageWatch:clientServerWatchState().root_surfaces};
+      })().then(done,error=>done({error:String(error.stack||error)}));
+    """, str(html_path), str(image_path), str(sprite_path))
+    assert 'error' not in setup, setup
+    assert setup['imageWidth'] == 24, setup
+    assert setup['useHref'] == setup['expectedUseHref'], setup
+    assert any(str(server.paths.home_dir) == root['path'] and 'preview-media' in root['surfaces']
+               for root in setup['imageWatch']), setup
+
+    Image.new('RGB', (64, 32), 'blue').save(image_path)
+    sprite_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="shape" viewBox="0 0 10 10">'
+        '<rect width="10" height="10" fill="blue"/></symbol></svg>\n', encoding='utf-8')
+    try:
+        WebDriverWait(browser, 12).until(lambda driver: driver.execute_script("""
+      const imagePath=arguments[0],spritePath=arguments[1],frame=window.__htmlRefreshFrame;
+      const image=window.__htmlRefreshImage,use=window.__htmlRefreshUse;
+      const events=window.__htmlRefreshEvents.flatMap(event=>event.payload?.paths||[]);
+      const href=use?.getAttribute('href')||'';
+      return events.includes(imagePath) && events.includes(spritePath) && image?.naturalWidth===64
+        && frame._htmlPreviewDocument===window.__htmlRefreshDocument
+        && frame._htmlPreviewDocument.querySelector('#picture')===image
+        && frame._htmlPreviewDocument.querySelector('#sprite')===use
+        && href.endsWith('#shape') && new URL(href,location.href).searchParams.has('_yomux_refresh');
+        """, str(image_path), str(sprite_path)))
+    except TimeoutException as error:
+        snapshot = browser.execute_script("""
+          const frame=window.__htmlRefreshFrame,use=window.__htmlRefreshUse,image=window.__htmlRefreshImage;
+          const imageUrl=image?.getAttribute('src')||'';
+          const useHref=use?.getAttribute('href')||'';
+          const doc=frame?._htmlPreviewDocument;
+          const useHrefBeforeDirectApply=useHref;
+          const directApplyResult=htmlPreviewRefreshAssetPath(doc,window.__htmlRefreshDocumentPath,
+            window.__htmlRefreshSpritePath);
+          const useHrefAfterDirectApply=use?.getAttribute('href')||'';
+          return {visibilityState:document.visibilityState,events:window.__htmlRefreshEvents,
+            changedPaths:window.__htmlRefreshEvents.flatMap(event=>event.payload?.paths||[]),
+            previewAssetPaths:visibleFileEditorPreviewAssetWatchFiles(),
+            image:{width:image?.naturalWidth,complete:image?.complete,src:imageUrl,
+              resolved:new URL(imageUrl,location.href).href},
+            useHref,useNodeCount:doc?.querySelectorAll('use[href]').length||0,
+            resolvedUseAssetPath:previewAssetPathFromSource(useHref,window.__htmlRefreshDocumentPath),
+            directRefreshedUseHref:htmlPreviewRefreshResourceUrl(useHref,window.__htmlRefreshDocumentPath,
+              window.__htmlRefreshSpritePath),
+            directApplyResult,useHrefBeforeDirectApply,useHrefAfterDirectApply,
+            sameDocument:frame?._htmlPreviewDocument===window.__htmlRefreshDocument,
+            sameImage:frame?._htmlPreviewDocument?.querySelector('#picture')===image,
+            sameUse:frame?._htmlPreviewDocument?.querySelector('#sprite')===use};
+        """)
+        raise AssertionError(f'HTML preview push refresh did not converge: {snapshot}') from error
+    pushed = browser.execute_script("""
+      const frame=window.__htmlRefreshFrame,href=window.__htmlRefreshUse.getAttribute('href');
+      return {sameDocument:frame._htmlPreviewDocument===window.__htmlRefreshDocument,
+        sameImage:frame._htmlPreviewDocument.querySelector('#picture')===window.__htmlRefreshImage,
+        sameUse:frame._htmlPreviewDocument.querySelector('#sprite')===window.__htmlRefreshUse,
+        width:window.__htmlRefreshImage.naturalWidth,href,events:window.__htmlRefreshEvents};
+    """)
+    assert pushed['sameDocument'] and pushed['sameImage'] and pushed['sameUse'], pushed
+    assert pushed['width'] == 64 and pushed['href'].endswith('#shape'), pushed
+    assert '_yomux_refresh=' in pushed['href'], pushed
+
+    browser.execute_script("""
+      Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));
+    """)
+    hidden = browser.execute_async_script("""
+      const done=arguments[arguments.length-1];
+      (async()=>{
+        await syncServerWatchRoots({immediate:true,force:true});
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+          {timeoutMs:10000,description:'hidden page watch demand retired'});
+        return clientServerWatchState();
+      })().then(done,error=>done({error:String(error.stack||error)}));
+    """)
+    assert 'error' not in hidden, hidden
+    assert hidden['files'] == [] and hidden['roots'] == [], hidden
+    Image.new('RGB', (80, 40), 'green').save(image_path)
+    browser.execute_script("""
+      Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
+      document.dispatchEvent(new Event('visibilitychange'));
+    """)
+    WebDriverWait(browser, 10).until(lambda driver: driver.execute_script("""
+      const frame=window.__htmlRefreshFrame,image=window.__htmlRefreshImage,use=window.__htmlRefreshUse;
+      return image?.naturalWidth===80 && frame._htmlPreviewDocument===window.__htmlRefreshDocument
+        && frame._htmlPreviewDocument.querySelector('#picture')===image
+        && frame._htmlPreviewDocument.querySelector('#sprite')===use
+        && use.getAttribute('href').endsWith('#shape');
+    """))
+    shown = browser.execute_script("""
+      const use=window.__htmlRefreshUse,href=use.getAttribute('href');
+      return {sameDocument:window.__htmlRefreshFrame._htmlPreviewDocument===window.__htmlRefreshDocument,
+        sameImage:window.__htmlRefreshDocument.querySelector('#picture')===window.__htmlRefreshImage,
+        sameUse:window.__htmlRefreshDocument.querySelector('#sprite')===use,
+        width:window.__htmlRefreshImage.naturalWidth,href,hasCacheBust:new URL(href,location.href).searchParams.has('_yomux_refresh')};
+    """)
+    assert shown['sameDocument'] and shown['sameImage'] and shown['sameUse'], shown
+    assert shown['width'] == 80 and shown['href'].endswith('#shape') and shown['hasCacheBust'], shown

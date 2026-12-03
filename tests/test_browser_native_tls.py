@@ -5,6 +5,8 @@
 import socket
 import ssl
 
+import yaml
+
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -22,7 +24,10 @@ def test_empty_auth_recovery_and_read_only_config_preserve_browser_login(browser
     try:
         server.restart(after_stop=lambda: auth_path.write_bytes(b""))
         assert auth_path.stat().st_mode & 0o777 == 0o600
-        assert auth_path.read_text().startswith("# YOmux authentication is disabled")
+        # The recovered starter auth.yaml is comments only: no users, and no key that disables login.
+        starter = auth_path.read_text()
+        assert yaml.safe_load(starter) is None, starter
+        assert all(not line.strip() or line.lstrip().startswith("#") for line in starter.splitlines()), starter
         browser.get(server.base_url + "/login")
         WebDriverWait(browser, 10).until(lambda driver: driver.find_elements(By.ID, "setupStatus"))
         auth_path.write_text(browser_auth_yaml(), encoding="utf-8")

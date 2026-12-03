@@ -872,7 +872,7 @@ async function runCrossSurfaceStateSuite() {
   fileExplorerSource = fs.readFileSync('static_src/js/yomux/40_file_explorer_files.js', 'utf8') + fs.readFileSync('static_src/js/yomux/45_file_explorer_actions.js', 'utf8');
   preferencesCss = fs.readFileSync('static/yomux.css', 'utf8');
 
-  test('cross-surface host state 01: YO!info and YO!agent are independent virtual tabs; legacy yoagent/yosup aliases open...', () => {
+  test('cross-surface host state 01: YO!info and YO!Agent are independent virtual tabs; legacy yoagent/yosup aliases open...', () => {
     api = loadYomux('', ['1', '2']);
     api.setFileExplorerTreeDateModeForTest('date');
     assert.equal(api.TAB_TYPES.map(type => type.key).join(','), 'info,yoagent,chat,chat-media,finder,differ,tabber,search-history,preferences,share,debug,git-diff,image-viewer,file-editor');
@@ -934,11 +934,11 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(api.fileIndexStatusFromPayloadForTest({ready: true, state: 'ready', freshness: 'fresh'}), 'ready', 'ready file indexes stop polling');
     assert.equal(api.fileIndexStatusFromPayloadForTest({ready: true, state: 'too_large', too_large: true, coverage: 'partial'}), 'too_large', 'capped file indexes remain visibly partial');
     assert.equal(api.fileIndexStatusFromPayloadForTest({ready: false, state: 'building'}), 'building', 'building file indexes keep polling');
-    // YO!info and YO!agent are independent virtual tabs; legacy yoagent/yosup aliases open YO!agent.
-    assert.equal(api.resolveLayoutItem('yoagent'), api.yoagentItemId, 'yoagent alias resolves to the standalone YO!agent item');
-    assert.equal(api.resolveLayoutItem('yosup'), api.yoagentItemId, 'legacy yosup URL param resolves to YO!agent');
-    assert.equal(api.resolveLayoutItem('__yosup__'), api.yoagentItemId, 'legacy yosup item id resolves to YO!agent');
-    assert.equal(api.resolveLayoutItem('__yoagent__'), api.yoagentItemId, 'legacy yoagent item id resolves to YO!agent');
+    // YO!info and YO!Agent are independent virtual tabs; legacy yoagent/yosup aliases open YO!Agent.
+    assert.equal(api.resolveLayoutItem('yoagent'), api.yoagentItemId, 'yoagent alias resolves to the standalone YO!Agent item');
+    assert.equal(api.resolveLayoutItem('yosup'), api.yoagentItemId, 'legacy yosup URL param resolves to YO!Agent');
+    assert.equal(api.resolveLayoutItem('__yosup__'), api.yoagentItemId, 'legacy yosup item id resolves to YO!Agent');
+    assert.equal(api.resolveLayoutItem('__yoagent__'), api.yoagentItemId, 'legacy yoagent item id resolves to YO!Agent');
     api.setFileExplorerModeForTest('files');
     assert.equal(api.resolveLayoutItem('changes'), api.differItemId, 'legacy changes URL param resolves to the independent Differ tab');
     assert.equal(api.fileExplorerModeForTest(), 'diff', 'legacy changes URL param retains the compatibility diff view');
@@ -952,7 +952,7 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(api.resolveLayoutItem('info2'), api.infoItemId, 'legacy info2 alias resolves to the one YO!info pane');
     assert.equal(api.resolveLayoutItem('__info2__'), api.infoItemId, 'legacy info2 item id resolves to the one YO!info pane');
     assert.equal(api.itemParam(api.infoItemId), 'info', 'the YO!info pane uses the info param');
-    assert.equal(api.itemParam(api.yoagentItemId), 'yoagent', 'the YO!agent pane uses the yoagent param');
+    assert.equal(api.itemParam(api.yoagentItemId), 'yoagent', 'the YO!Agent pane uses the yoagent param');
     assert.equal(api.itemParam(api.searchHistoryItemId), 'search-history', 'the Search & Runs pane uses a stable URL param');
     assert.equal(api.tabTypeForItem('__files__'), null, 'legacy Files aliases are URL inputs, not duplicate live tab identities');
     assert.equal(api.tabTypeForItem(api.searchHistoryItemId).key, 'search-history');
@@ -2653,7 +2653,7 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(stalePushApi.sessionFilesPayloadForTest().repos[0].added, 270, 'Finder worktree push leaves the visible historical Differ payload intact');
     assert.equal(stalePushApi.finderSessionFilesPayloadForTest().repos[0].added, 0, 'Finder receives the matching worktree payload');
     const rootlessDifferApi = loadYomux('', ['8002']);
-    const yomuxRepo = '/home/keivenc/yolomux.dev8002';
+    const yomuxRepo = '/home/tester/yolomux.dev8002';
     rootlessDifferApi.setFileExplorerModeForTest('diff');
     const rootlessSlots = rootlessDifferApi.emptyLayoutSlots();
     rootlessSlots[rootlessDifferApi.layoutTreeKey] = rootlessDifferApi.splitNode('row', rootlessDifferApi.leafNode('left'), rootlessDifferApi.leafNode('right'));
@@ -2697,9 +2697,9 @@ async function runCrossSurfaceStateSuite() {
       repos: [{repo: yomuxRepo, count: 1, touched_count: 1, added: 4, removed: 0}],
       errors: [],
     });
-    staleRefApi.setDiffRefsByRepoForTest('/home/keivenc/yolomux.dev2', {from: 'HEAD', to: 'current'});
-    staleRefApi.setDiffRefsByRepoForTest('/home/keivenc/vortex/vsrv-0.22.0', {from: '0b3ba88f165976e77ca5e6a7a3f5bba4562b80af', to: 'current'});
-    staleRefApi.setDiffRefsByRepoForTest('/home/keivenc/vortex/vortex-utils.dev', {from: 'bc81c855a74be44b19941546d624bfb647f48055', to: 'current'});
+    staleRefApi.setDiffRefsByRepoForTest('/home/tester/yolomux.dev2', {from: 'HEAD', to: 'current'});
+    staleRefApi.setDiffRefsByRepoForTest('/home/tester/vortex/vsrv-0.22.0', {from: '0b3ba88f165976e77ca5e6a7a3f5bba4562b80af', to: 'current'});
+    staleRefApi.setDiffRefsByRepoForTest('/home/tester/vortex/vortex-utils.dev', {from: 'bc81c855a74be44b19941546d624bfb647f48055', to: 'current'});
     staleRefApi.setDiffRefsByRepoForTest(yomuxRepo, {from: 'HEAD', to: 'current'});
     assert.equal(staleRefApi.sessionFilesCacheKeyForTest('8002').includes('&refs='), false, 'session-files requests omit stale repo refs and global-equivalent HEAD/current overrides');
     staleRefApi.setDiffRefsByRepoForTest(yomuxRepo, {from: 'abc1234', to: 'current'});
@@ -2733,7 +2733,7 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(api.menuTabCommand(api.finderItemId).html.includes('app-menu-ui-icon-finder'));
     assert.ok(api.menuTabCommand('__prefs__').html.includes('app-menu-ui-icon-gear'));
     assert.ok(api.menuTabCommand('__info__').html.includes('app-menu-ui-icon-branch-info'));
-    assert.ok(api.menuTabCommand('__yoagent__').html.includes('app-menu-ui-icon-robot'), 'YO!agent uses the shared robot icon');
+    assert.ok(api.menuTabCommand('__yoagent__').html.includes('app-menu-ui-icon-robot'), 'YO!Agent uses the shared robot icon');
     assert.ok(api.menuTabCommand('__chat__').html.includes('app-menu-ui-icon-chat-bubble'), 'YO!chat uses the shared speech-bubble icon');
     assert.ok(api.menuTabCommand('__debug__').html.includes('app-menu-ui-icon-chart'), 'YO!stats uses the shared chart icon');
     assert.equal(api.menuTabCommand('__changes__').html.includes('app-menu-ui-icon-changes'), false, 'retired standalone Differ no longer has a menu/tab icon');
@@ -2827,7 +2827,7 @@ async function runCrossSurfaceStateSuite() {
   assert.deepStrictEqual([...watchApi.backgroundFileEditorWatchFilesForTest()], [], 'the previously visible clean editor does not move to the slower watch list');
   watchApi.setDocumentVisibilityForTest('hidden');
   assert.deepStrictEqual(canonical(watchApi.clientServerWatchStateForTest()), {
-    client_id: watchApi.clientServerWatchStateForTest().client_id, roots: [], search_roots: [], root_surfaces_version: 1, root_surfaces: [], files: [], open_files: [], background_files: [], context_items: [], activity_summary: {visible: false}, session_files: [],
+    client_id: watchApi.clientServerWatchStateForTest().client_id, roots: [], search_roots: [], root_surfaces_version: 2, root_surfaces: [], files: [], open_files: [], background_files: [], context_items: [], activity_summary: {visible: false}, session_files: [],
   }, 'hidden documents unregister pane polling and producer requests before file identities are loaded');
   watchApi.setOpenFileStateForTest(visiblePath, {dirty: false, fileId: '1:1'});
   watchApi.setOpenFileStateForTest(backgroundPath, {dirty: false, fileId: '1:2'});
@@ -3131,18 +3131,18 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(preferencesCss.includes('--diff-remove-line-bg: #540c06'), '#250: dark diff removed-line fill matches the sampled deep maroon guide');
     assert.ok(preferencesCss.includes('--diff-add-line-bg: #2b5d16'), '#250: dark diff added-line fill matches the sampled deep green guide');
     assert.equal(preferencesCss.includes('preview-linked'), false, 'old paired side-preview ring styling is removed');
-    assert.ok(/\.yoagent-global\s*\{[\s\S]*min-width:\s*0/.test(preferencesCss), 'YO!agent global summary fits narrow panes');
-    assert.ok(/\.yoagent-list\s*\{[\s\S]*display:\s*flex[\s\S]*flex-direction:\s*column/.test(preferencesCss), 'YO!agent content column can push the chat section to the bottom');
-    assert.ok(/\.yoagent-list\s*\{[\s\S]*overflow-x:\s*auto[\s\S]*overflow-y:\s*hidden/.test(preferencesCss), 'YO!agent outer list keeps horizontal overflow but does not expose a competing vertical scrollbar');
-    assert.ok(/\.yoagent-chat\s*\{[\s\S]*min-width:\s*0/.test(preferencesCss), 'YO!agent chat fits narrow panes');
-    assert.ok(/\.yoagent-chat\s*\{[\s\S]*margin-top:\s*auto/.test(preferencesCss), 'YO!agent chat stays at the bottom of the summary view when there is spare height');
+    assert.ok(/\.yoagent-global\s*\{[\s\S]*min-width:\s*0/.test(preferencesCss), 'YO!Agent global summary fits narrow panes');
+    assert.ok(/\.yoagent-list\s*\{[\s\S]*display:\s*flex[\s\S]*flex-direction:\s*column/.test(preferencesCss), 'YO!Agent content column can push the chat section to the bottom');
+    assert.ok(/\.yoagent-list\s*\{[\s\S]*overflow-x:\s*auto[\s\S]*overflow-y:\s*hidden/.test(preferencesCss), 'YO!Agent outer list keeps horizontal overflow but does not expose a competing vertical scrollbar');
+    assert.ok(/\.yoagent-chat\s*\{[\s\S]*min-width:\s*0/.test(preferencesCss), 'YO!Agent chat fits narrow panes');
+    assert.ok(/\.yoagent-chat\s*\{[\s\S]*margin-top:\s*auto/.test(preferencesCss), 'YO!Agent chat stays at the bottom of the summary view when there is spare height');
     assert.ok(preferencesCss.includes('--terminal-font-size: 13px'), 'terminal font size is exposed as a shared CSS variable');
-    assert.ok(/\.yoagent-list\s*\{[\s\S]*font-size:\s*var\(--terminal-font-size\)/.test(preferencesCss), 'YO!agent uses the terminal font-size setting');
-    assert.ok(/\.yoagent-chat\s*\{[\s\S]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/.test(preferencesCss), 'YO!agent transcript row stays compact while history owns spare height, including the Recent agents response');
-    assert.ok(/\.yoagent-chat\.has-history\s*\{[\s\S]*flex:\s*1 1 auto/.test(preferencesCss), 'populated YO!agent chat fills the pane so the composer stays pinned below the single history scroller');
-    assert.ok(/\.yoagent-global\s*\{[\s\S]*border-inline-start:\s*3px solid var\(--active-accent-bright\)/.test(preferencesCss), 'YO!agent global summary accent follows the active theme color');
-    assert.equal(/\.yoagent-(?:global|refresh|session|chat|message|backend)[\s\S]{0,260}var\(--nv-green\)/.test(preferencesCss), false, 'YO!agent summary/chat accents do not hardcode the green theme token');
-    assert.ok(/\.yoagent-chat\.empty\s*\{[\s\S]*grid-template-rows:\s*auto auto auto/.test(preferencesCss), 'empty YO!agent chat does not stretch an empty history row');
+    assert.ok(/\.yoagent-list\s*\{[\s\S]*font-size:\s*var\(--terminal-font-size\)/.test(preferencesCss), 'YO!Agent uses the terminal font-size setting');
+    assert.ok(/\.yoagent-chat\s*\{[\s\S]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/.test(preferencesCss), 'YO!Agent transcript row stays compact while history owns spare height, including the Recent agents response');
+    assert.ok(/\.yoagent-chat\.has-history\s*\{[\s\S]*flex:\s*1 1 auto/.test(preferencesCss), 'populated YO!Agent chat fills the pane so the composer stays pinned below the single history scroller');
+    assert.ok(/\.yoagent-global\s*\{[\s\S]*border-inline-start:\s*3px solid var\(--active-accent-bright\)/.test(preferencesCss), 'YO!Agent global summary accent follows the active theme color');
+    assert.equal(/\.yoagent-(?:global|refresh|session|chat|message|backend)[\s\S]{0,260}var\(--nv-green\)/.test(preferencesCss), false, 'YO!Agent summary/chat accents do not hardcode the green theme token');
+    assert.ok(/\.yoagent-chat\.empty\s*\{[\s\S]*grid-template-rows:\s*auto auto auto/.test(preferencesCss), 'empty YO!Agent chat does not stretch an empty history row');
     assert.ok(preferencesCss.includes('body.editor-cursor-block .file-editor-codemirror .cm-cursor'), 'block cursor styling is available for CodeMirror');
     assert.ok(/\.preferences-setting-control\s*\{[^}]*--preferences-control-left-indent:\s*14px/.test(preferencesCss), 'Preferences controls share the 14px left inset');
     assert.ok(/\.preferences-setting-control\s*\{[^}]*--preferences-number-control-width:\s*20ch/.test(preferencesCss), 'Preferences number controls reserve room for seven-digit values beside the native spinner');
@@ -3166,7 +3166,7 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(/\.file-editor-codemirror \.cm-scroller,\s*\n\.file-editor-codemirror-panel \.cm-scroller\s*\{[^}]*scrollbar-gutter:\s*stable[\s\S]*--pane-scrollbar-size:\s*12px/.test(preferencesCss), 'CodeMirror keeps a stable, draggable native scrollbar gutter while using the shared pane scrollbar behavior');
     assert.ok(/\.panel:is\(\.focused-pane,\s*\.active-pane\):hover\s*\{[^}]*--pane-scrollbar-current-thumb:\s*var\(--pane-scrollbar-thumb-active\)[\s\S]*--pane-scrollbar-current-track:\s*var\(--pane-scrollbar-track-active\)/.test(preferencesCss), 'only focused/active pane hover flips the inherited shared scrollbar variables to the configured cursor-color hover token');
     assert.ok(preferencesCss.includes('Pane scrollbars must always inherit a shared pane scrollbar contract'), 'pane CSS documents that scrollbars must inherit the shared rule');
-    assert.ok(preferencesCss.includes("YO!agent's normal vertical owner is .yoagent-chat-history"), 'pane CSS documents the YO!agent single vertical scroll owner');
+    assert.ok(preferencesCss.includes("YO!Agent's normal vertical owner is .yoagent-chat-history"), 'pane CSS documents the YO!Agent single vertical scroll owner');
     for (const selector of [
       '.preferences-scroll',
       '.terminal .xterm-viewport',
@@ -3245,21 +3245,29 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(preferencesCss.includes('.file-tree-row.repo-non-main'), 'Finder repo rows have non-main branch styling');
     api.setClientSettingsPatchForTest({performance: {server_event_poll_ms: 850, server_background_file_event_poll_ms: 5000, server_directory_event_poll_ms: 3000, tabber_activity_refresh_ms: 15000, remote_resize_delay_ms: 220}, updates: {notify_level: 'patch'}});
     preferencesHtml = api.preferencesPanelHtmlForTest('', []);
+    const passwordHelp = preferencesHtml.match(/class="preferences-path-help"[^>]*>\s*<span>(.*?)<\/span>/)?.[1] ?? '';
+    assert.ok(passwordHelp.includes('<code>yomux passwd</code>.'), 'Preferences places the password command in its note');
+    assert.equal(passwordHelp.includes('<NAME>'), false, 'Preferences shows only the wizard command');
+    assert.equal(passwordHelp.includes('auth.yaml'), false, 'Preferences keeps account storage details out of its hint');
     assert.ok(preferencesHtml.indexOf('preferences-search-row') < preferencesHtml.indexOf('preferences-path-rows'), 'preferences search is first');
+    assert.ok(preferencesHtml.indexOf('preferences-path-rows') < preferencesHtml.indexOf('preferences-sections'), 'config paths and password help precede Preferences sections');
+    assert.ok(/preferences-path-label">settings\.yaml<\/span>/.test(preferencesHtml), 'Preferences labels the settings file explicitly');
+    assert.ok(/preferences-path-label">auth\.yaml<\/span>/.test(preferencesHtml), 'Preferences labels the authentication file explicitly');
+    assert.ok(preferencesHtml.indexOf('settings.yaml') < preferencesHtml.indexOf('auth.yaml'), 'Preferences shows one YAML path per row in settings then auth order');
     assert.ok(preferencesHtml.includes('data-preferences-search-action>Search</button>'), 'preferences search has an explicit localized action');
     const globalPathRowsHtml = preferencesHtml.slice(preferencesHtml.indexOf('<div class="preferences-path-rows"'), preferencesHtml.indexOf('<div class="preferences-sections"'));
-    assert.ok(/preferences-path-label">settings<\/span>[\s\S]*settings\.yaml[\s\S]*loaded/.test(globalPathRowsHtml), 'Preferences settings path row shows the loaded age inline');
+    assert.ok(/preferences-path-label">settings\.yaml<\/span>[\s\S]*settings\.yaml[\s\S]*loaded/.test(globalPathRowsHtml), 'Preferences settings path row shows the loaded age inline');
+    assert.equal((globalPathRowsHtml.match(/class="preferences-path-row"/g) || []).length, 2, 'Preferences renders exactly two separate YAML path rows');
     assert.equal(globalPathRowsHtml.includes('YOLO rules'), false, 'global Preferences path rows no longer show the YOLO rules path');
     assert.equal(/class="preferences-status"/.test(preferencesHtml), false, 'Preferences does not render a separate loaded/status line');
     assert.ok(preferencesHtml.includes('preferences-status-pulse-example'), 'Status-pulse preference renders the reusable live glyph example');
     const pulseExampleStart = preferencesHtml.indexOf('<span class="preferences-status-pulse-example">');
     const pulseExampleEnd = preferencesHtml.indexOf('</label>', pulseExampleStart);
     const pulseExampleHtml = preferencesHtml.slice(pulseExampleStart, pulseExampleEnd);
-    assert.ok(pulseExampleHtml.indexOf('data-status-pulse-example="tab"') < pulseExampleHtml.indexOf('data-status-pulse-example="subwindow"'), 'Preferences shows colored aggregate Tab balls to the left of colored play/pause/stop glyphs');
-    assert.ok(pulseExampleHtml.indexOf('data-status-pulse-example="subwindow"') < pulseExampleHtml.indexOf('data-status-pulse-example="acknowledgement"'), 'Preferences shows fading gray play/pause/stop glyphs after the colored glyphs');
-    for (const group of ['tab', 'subwindow', 'acknowledgement']) {
-      assert.equal((pulseExampleHtml.match(new RegExp(`data-status-pulse-example-group="${group}"`, 'g')) || []).length, 5, `Preferences ${group} example has working/play, attention/stop, blocked/stop, unavailable/attention, and cooldown/pause states`);
-    }
+    // Each distinct mark appears exactly once, in reading order, with no repeated surfaces.
+    const exampleStates = [...pulseExampleHtml.matchAll(/data-status-pulse-example-state="([^"]+)"/g)].map(match => match[1]);
+    assert.deepStrictEqual(exampleStates, ['working', 'cooldown', 'attention', 'unavailable'], 'Preferences shows the working ring, done dot, ASK pause, and error dot once each');
+    assert.equal(/data-status-pulse-example="(subwindow|acknowledgement)"/.test(pulseExampleHtml), false, 'Preferences no longer repeats the marks per surface');
     const yoloSectionStart = preferencesHtml.indexOf('data-preference-section="yolo"');
     const yoloSectionEnd = preferencesHtml.indexOf('data-preference-section="', yoloSectionStart + 1);
     const yoloSectionHtml = preferencesHtml.slice(yoloSectionStart, yoloSectionEnd >= 0 ? yoloSectionEnd : undefined);
@@ -3387,29 +3395,29 @@ async function runCrossSurfaceStateSuite() {
     }
     assert.ok(preferencesHtml.includes('data-setting-path="editor.autosave"'), 'preferences expose editor autosave');
     assert.ok(preferencesHtml.includes('data-setting-path="editor.autosave_delay_seconds"'), 'preferences expose editor autosave delay');
-    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.backend"'), 'preferences expose YO!agent backend');
-    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.claude_model"'), 'preferences expose YO!agent Claude model');
-    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.codex_model"'), 'preferences expose YO!agent Codex model');
-    assert.ok(preferencesHtml.includes('Claude model'), 'YO!agent Claude model label is localized instead of showing a raw key');
-    assert.ok(preferencesHtml.includes('Codex model'), 'YO!agent Codex model label is localized instead of showing a raw key');
-    assert.equal(preferencesHtml.includes('pref.yoagent.claude_model.label'), false, 'YO!agent Claude model label does not fall back to the raw i18n key');
-    assert.equal(preferencesHtml.includes('pref.yoagent.codex_model.label'), false, 'YO!agent Codex model label does not fall back to the raw i18n key');
-    assert.equal(/yoagent\.claude_model[\s\S]{0,220}wide:\s*true/.test(diffBundle), false, 'YO!agent Claude model does not stretch across a full-width row');
-    assert.equal(/yoagent\.codex_model[\s\S]{0,260}wide:\s*true/.test(diffBundle), false, 'YO!agent Codex model does not stretch across a full-width row');
-    assert.ok(/select\[data-setting-path="yoagent\.claude_model"\][\s\S]*select\[data-setting-path="yoagent\.codex_model"\]\s*\{[\s\S]*width:\s*min\(calc\(100% - var\(--preferences-control-left-indent\)\),\s*42ch\)/.test(preferencesCss), 'YO!agent model selects are just wide enough for model labels, not full row width');
-    assert.equal(preferencesHtml.includes('data-setting-path="yoagent.auto_refresh"'), false, 'YO!agent background transcript summaries no longer expose an auto-refresh checkbox');
-    assert.equal(preferencesHtml.includes('data-setting-path="yoagent.refresh_interval_seconds"'), false, 'YO!agent background transcript summaries no longer expose an interval row');
-    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.system_prompt"'), 'preferences expose YO!agent prompt');
-    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.system_prompt"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!agent system prompt renders as an autosizing full-width row');
-    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.intro"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!agent intro renders as an autosizing full-width row');
-    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.format"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!agent format renders as an autosizing full-width row');
-    assert.ok(/yoagent\.system_prompt[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!agent system prompt keeps its row Reset button enabled to rewrite stale saved prompts');
-    assert.ok(/yoagent\.intro[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!agent intro keeps its row Reset button enabled to rewrite stale saved prompts');
-    assert.ok(/yoagent\.format[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!agent answer format keeps its row Reset button enabled to rewrite stale saved prompts');
+    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.backend"'), 'preferences expose YO!Agent backend');
+    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.claude_model"'), 'preferences expose YO!Agent Claude model');
+    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.codex_model"'), 'preferences expose YO!Agent Codex model');
+    assert.ok(preferencesHtml.includes('Claude model'), 'YO!Agent Claude model label is localized instead of showing a raw key');
+    assert.ok(preferencesHtml.includes('Codex model'), 'YO!Agent Codex model label is localized instead of showing a raw key');
+    assert.equal(preferencesHtml.includes('pref.yoagent.claude_model.label'), false, 'YO!Agent Claude model label does not fall back to the raw i18n key');
+    assert.equal(preferencesHtml.includes('pref.yoagent.codex_model.label'), false, 'YO!Agent Codex model label does not fall back to the raw i18n key');
+    assert.equal(/yoagent\.claude_model[\s\S]{0,220}wide:\s*true/.test(diffBundle), false, 'YO!Agent Claude model does not stretch across a full-width row');
+    assert.equal(/yoagent\.codex_model[\s\S]{0,260}wide:\s*true/.test(diffBundle), false, 'YO!Agent Codex model does not stretch across a full-width row');
+    assert.ok(/select\[data-setting-path="yoagent\.claude_model"\][\s\S]*select\[data-setting-path="yoagent\.codex_model"\]\s*\{[\s\S]*width:\s*min\(calc\(100% - var\(--preferences-control-left-indent\)\),\s*42ch\)/.test(preferencesCss), 'YO!Agent model selects are just wide enough for model labels, not full row width');
+    assert.equal(preferencesHtml.includes('data-setting-path="yoagent.auto_refresh"'), false, 'YO!Agent background transcript summaries no longer expose an auto-refresh checkbox');
+    assert.equal(preferencesHtml.includes('data-setting-path="yoagent.refresh_interval_seconds"'), false, 'YO!Agent background transcript summaries no longer expose an interval row');
+    assert.ok(preferencesHtml.includes('data-setting-path="yoagent.system_prompt"'), 'preferences expose YO!Agent prompt');
+    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.system_prompt"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!Agent system prompt renders as an autosizing full-width row');
+    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.intro"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!Agent intro renders as an autosizing full-width row');
+    assert.ok(/preferences-setting-row preferences-setting-row--wide[\s\S]*data-setting-path="yoagent\.format"[\s\S]*data-setting-autosize="true"/.test(preferencesHtml), 'YO!Agent format renders as an autosizing full-width row');
+    assert.ok(/yoagent\.system_prompt[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!Agent system prompt keeps its row Reset button enabled to rewrite stale saved prompts');
+    assert.ok(/yoagent\.intro[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!Agent intro keeps its row Reset button enabled to rewrite stale saved prompts');
+    assert.ok(/yoagent\.format[\s\S]*?alwaysEnableReset:\s*true/.test(diffBundle), 'YO!Agent answer format keeps its row Reset button enabled to rewrite stale saved prompts');
     assert.ok(/const resetDisabled = preferencesReadOnlyVisual \|\| \(!item\.alwaysEnableReset && JSON\.stringify\(value\) === JSON\.stringify\(defaultValue\)\)/.test(diffBundle), 'alwaysEnableReset bypasses only the same-as-default disable rule');
-    assert.ok(/data-setting-reset="yoagent\.system_prompt"(?! disabled)/.test(preferencesHtml), 'YO!agent system prompt row Reset is visible and enabled at defaults');
-    assert.ok(/data-setting-reset="yoagent\.intro"(?! disabled)/.test(preferencesHtml), 'YO!agent intro row Reset is visible and enabled at defaults');
-    assert.ok(/data-setting-reset="yoagent\.format"(?! disabled)/.test(preferencesHtml), 'YO!agent answer format row Reset is visible and enabled at defaults');
+    assert.ok(/data-setting-reset="yoagent\.system_prompt"(?! disabled)/.test(preferencesHtml), 'YO!Agent system prompt row Reset is visible and enabled at defaults');
+    assert.ok(/data-setting-reset="yoagent\.intro"(?! disabled)/.test(preferencesHtml), 'YO!Agent intro row Reset is visible and enabled at defaults');
+    assert.ok(/data-setting-reset="yoagent\.format"(?! disabled)/.test(preferencesHtml), 'YO!Agent answer format row Reset is visible and enabled at defaults');
     assert.equal(preferencesHtml.includes('file_explorer.quick_access_paths'), false, 'unused Quick paths is absent from Preferences');
     assert.ok(/data-setting-path="file_explorer\.index_exclude_paths"[\s\S]*data-setting-autosize="true"[\s\S]*rows="20"/.test(preferencesHtml), 'combined Quick Open exclusions grow through 20 lines before using their own scrollbar');
     assert.ok(/const rows = Number\.isFinite\(Number\(item\.rows\)\) \? Math\.max\(1, Math\.min\(20, Math\.floor\(Number\(item\.rows\)\)\)\) : 3;/.test(diffBundle), 'shared list controls permit a 20-line display ceiling without changing their item validation limit');
@@ -3475,10 +3483,10 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(/data-setting-path="yoagent\.backend"[\s\S]*?value="deterministic"/.test(preferencesHtml), false, 'Preferences no longer offer No agent (deterministic) as a backend option');
     assert.equal(preferencesHtml.includes('Deterministic'), false, 'Preferences do not expose the internal deterministic backend label');
     assert.equal(/data-setting-path="yoagent\.invocation"[\s\S]*?value="api-key"/.test(preferencesHtml), false, 'Preferences do not expose the reserved API-key invocation mode');
-    assert.ok(/data-setting-path="yoagent\.invocation"[\s\S]*?>\s*<span>Local process<\/span>/.test(preferencesHtml), 'Preferences labels YO!agent invocation as a local process transport, not a generic CLI toggle');
+    assert.ok(/data-setting-path="yoagent\.invocation"[\s\S]*?>\s*<span>Local process<\/span>/.test(preferencesHtml), 'Preferences labels YO!Agent invocation as a local process transport, not a generic CLI toggle');
     assert.ok(preferencesHtml.includes('Codex keeps a local process running') && preferencesHtml.includes('Claude starts one per reply'), 'Preferences help briefly explains the local process behavior');
-    // #41: the YO!agent backend defaults to auto (codex -> claude -> No agent) and Preferences offers it.
-    assert.ok(/value="auto"[^>]*data-setting-path="yoagent\.backend"[\s\S]*?>\s*<span>Auto \(Codex → Claude\)<\/span>/.test(preferencesHtml), '#41: the YO!agent backend radios offer the Auto option');
+    // #41: the YO!Agent backend defaults to auto (codex -> claude -> No agent) and Preferences offers it.
+    assert.ok(/value="auto"[^>]*data-setting-path="yoagent\.backend"[\s\S]*?>\s*<span>Auto \(Codex → Claude\)<\/span>/.test(preferencesHtml), '#41: the YO!Agent backend radios offer the Auto option');
     assert.equal(preferencesHtml.includes('data-setting-path="appearance.editor_color_scheme"'), false, 'preferences do not show the legacy single mixed editor scheme setting');
     assert.ok(preferencesHtml.includes('<optgroup label="Dark">'), 'dark editor schemes are grouped under Dark');
     assert.ok(preferencesHtml.includes('<optgroup label="Light">'), 'light editor schemes are grouped under Light');
@@ -4142,10 +4150,10 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(/\.brand-title \.brand-mark\s*\{[\s\S]*background:\s*var\(--brand-mark-bg\)/.test(brandCss), 'topbar mark background uses the active-color brand token');
     assert.ok(/--brand-primary-green:\s*var\(--brand-green,\s*#76b900\)/.test(brandCss), 'topbar YOmux LO stays brand green regardless of active color');
     assert.equal(/--brand-primary-green:\s*var\(--active-control-bg/.test(brandCss), false, 'topbar YOmux LO is not routed through the active color preference');
-    const shellHtml = fs.readFileSync('yomux_lib/web.py', 'utf8');
+    const shellHtml = fs.readFileSync('cmd/yomux-go/pages/home.gohtml', 'utf8');
     assert.ok(shellHtml.includes('<section id="modal" class="modal app-modal-overlay">'), 'HTML shell routes About and transcript through the shared modal overlay parent');
     assert.ok(shellHtml.includes('<div class="modal-dialog">'), 'HTML shell gives the shared app modal a bounded dialog child');
-    assert.ok(/<button id="closeModal"[^>]*>X<\/button>/.test(shellHtml) && shellHtml.includes('server_string(locale, "common.close")'), 'HTML shell renders the modal close button as X with localized title and aria-label');
+    assert.ok(/<button id="closeModal"[^>]*>X<\/button>/.test(shellHtml) && shellHtml.includes('{{t "common.close"}}'), 'HTML shell renders the modal close button as X with localized title and aria-label');
   });
 
   test('cross-surface host state 17: File/View/Tabs/Help menu labels localize; tmux (a tool name) stays as-is', () => {
@@ -4365,7 +4373,7 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(source.includes("if (mod && key === 'p' && platformActionAllowed)"), 'file quick-open is bound through the platform shortcut guard');
     assert.ok(source.includes('if (event.shiftKey) openCommandPalette();'), 'Shift plus app modifier opens the command palette');
     assert.ok(source.includes('else openFileQuickOpen();'), 'Plain app modifier plus P opens file quick-open');
-    assert.ok(/platformMod && event\.altKey && event\.code === 'KeyB'[\s\S]*openYoagentRightPane\(\)/.test(source), 'Cmd/Ctrl+Alt+B opens YO!agent in the right pane');
+    assert.ok(/platformMod && event\.altKey && event\.code === 'KeyB'[\s\S]*openYoagentRightPane\(\)/.test(source), 'Cmd/Ctrl+Alt+B opens YO!Agent in the right pane');
     assert.ok(source.includes("if (event.key === ',')"), 'Preferences keeps best-effort comma shortcut in browser tabs');
     assert.ok(source.includes('selectSession(prefsItemId);'), 'Preferences shortcut opens the pane, while menu and palette remain fallbacks');
     assert.ok(source.includes('function startPinTabShortcutChord()'), 'Pin Tab shortcut uses an explicit chord starter');
@@ -4386,10 +4394,12 @@ async function runCrossSurfaceStateSuite() {
   test('cross-surface host state 21: A non-dirty editor reloads disk changes silently (the prompt is only for the genuine...', () => {
     // A non-dirty editor reloads disk changes silently (the prompt is only for the genuine unsaved-edits conflict).
     assert.ok(/function promptExternalChangeBeforeEditing[\s\S]*?if \(!state\.dirty\) \{[\s\S]*?reloadOpenFileFromDisk\(path, \{force: true\}\)/.test(source), 'a non-dirty editor reloads external disk changes silently (no dialog)');
-    const splitButtonIndex = source.indexOf("dataset: {editorMode: 'split'}");
+    const textToggleIndex = source.indexOf("dataset: {editorMode: 'edit'}");
+    const viewToggleIndex = source.indexOf("dataset: {editorMode: 'preview'}");
     const modeSeparatorIndex = source.indexOf("dataset: {editorToolbarSeparator: 'mode'}");
-    assert.ok(splitButtonIndex > 0 && modeSeparatorIndex > splitButtonIndex, 'Split remains in the editor mode group');
-    const modeControls = source.slice(splitButtonIndex, modeSeparatorIndex);
+    assert.ok(textToggleIndex > 0 && viewToggleIndex > textToggleIndex && modeSeparatorIndex > viewToggleIndex, 'TextEdit and ViewEdit toggles remain in the editor mode group');
+    assert.equal(source.includes("dataset: {editorMode: 'split'}"), false, 'the old separate Split button is removed');
+    const modeControls = source.slice(textToggleIndex, modeSeparatorIndex);
     assert.ok(!modeControls.includes('editor-popout-'), 'file pop-out belongs to the tab header');
     assert.ok(source.includes('editor.autosave_delay_seconds'), 'editor autosave delay is a persisted preference');
     assert.ok(source.includes('(commandPaletteState.index + 1) % commandPaletteState.items.length'), 'command palette arrow navigation wraps down');
@@ -4483,7 +4493,7 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(shortcutsMenu.type, 'command');
     assert.equal(shortcutsMenu.keybinding, '?');
     assert.ok(source.includes('function keyboardShortcutCatalog()'), 'shortcut help is driven from one catalog');
-    assert.ok(api.keyboardShortcutsHtml().includes('Open YO!Agent in a right pane'), 'shortcut overlay documents the YO!agent pane shortcut');
+    assert.ok(api.keyboardShortcutsHtml().includes('Open YO!Agent in a right pane'), 'shortcut overlay documents the YO!Agent pane shortcut');
     assert.ok(api.keyboardShortcutsHtml().includes('Pin / unpin active tab'), 'shortcut overlay lists the Pin Tab chord');
     assert.ok(api.keyboardShortcutsHtml().includes('Ctrl+K Enter'), 'shortcut overlay renders the platform Pin Tab chord on PC/Linux');
     assert.ok(api.keyboardShortcutsHtml().includes('Previous / next tab') && api.keyboardShortcutsHtml().includes('Meta+← / Meta+→'), 'shortcut overlay documents Meta+Arrow pane-tab navigation');
@@ -4936,7 +4946,7 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(stoppedImmediate, 1, 'focused terminal Cmd-Left stops sibling handlers');
     assert.equal(terminalNavApi.currentSessionActionTarget(), '1', 'Mac Cmd-Left moves back to the previous visible pane tab');
     screenshotNavApi = loadYomux('?platform=mac', ['8001', '8002', '8003'], 'https:', 'MacIntel');
-    screenshotEditor = screenshotNavApi.fileEditorItemFor('/home/keivenc/yolomux.dev2/tests/TERMINAL_INVENTORY.md');
+    screenshotEditor = screenshotNavApi.fileEditorItemFor('/home/tester/yolomux.dev2/tests/TERMINAL_INVENTORY.md');
     screenshotNavSlots = screenshotNavApi.emptyLayoutSlots();
     screenshotNavSlots[screenshotNavApi.layoutTreeKey] = screenshotNavApi.splitNode(
       'row',
@@ -5105,7 +5115,7 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(api.fuzzySearchScore('2223', ['ABC-2223']) > api.fuzzySearchScore('2223', ['hello22 23']), 'fuzzy matcher ranks raw contiguous numeric matches above separated numeric runs');
     assert.ok(api.fuzzySearchScore('2223', ['ABC-2223']) > api.fuzzySearchScore('2223', ['2-2-2-3']), 'fuzzy matcher ranks raw contiguous numeric matches above punctuation-separated numeric runs');
     assert.ok(api.fuzzySearchScore('READ', ['README.md']) > api.fuzzySearchScore('READ', ['src/README.md']), 'fuzzy matcher prefers primary field prefixes');
-    assert.ok(api.fuzzySearchScore('yoagent', ['YO!agent']) > api.fuzzySearchScore('yoagent', ['1', 'y o agent in details']), 'punctuation-insensitive label prefixes beat scattered detail matches');
+    assert.ok(api.fuzzySearchScore('yoagent', ['YO!Agent']) > api.fuzzySearchScore('yoagent', ['1', 'y o agent in details']), 'punctuation-insensitive label prefixes beat scattered detail matches');
     assert.deepStrictEqual(Array.from(api.fuzzySubsequenceMatch('xy', 'helloXandYyy').indexes), [5, 9], 'fuzzy matcher exposes matched indexes for result highlighting');
     assert.ok(api.fuzzyHighlightHtml('xy', 'helloXandYyy').includes('<mark class="fuzzy-match">X</mark>'), 'palette results highlight matched characters');
     assert.ok(api.fuzzyHighlightHtml('xy', 'helloXandYyy', {markClass: 'info-tree-search-match'}).includes('<mark class="info-tree-search-match">X</mark>'), 'shared fuzzy highlighter supports the Info tree mark class without a second matcher');
@@ -5125,14 +5135,26 @@ async function runCrossSurfaceStateSuite() {
     assert.ok(api.searchRankWeights.paneNameContiguous.files > api.searchRankWeights.domainPrior.files.file, 'Cmd-P gives a contiguous pane name match priority over a comparable file match');
     assert.ok(api.searchRankWeights.domainPrior.command.pane > api.searchRankWeights.domainPrior.command.file, 'Shift-Cmd-P domain weights rank panes before files for comparable matches');
     assert.ok(
-      api.commandPaletteItemScore({group: 'Tabs', label: 'YO!agent', detail: '', searchFields: ['YO!agent']}, 'yoagent') >
+      api.commandPaletteItemScore({group: 'Tabs', label: 'YO!Agent', detail: '', searchFields: ['YO!Agent']}, 'yoagent') >
         api.commandPaletteItemScore({group: 'Tabs', label: '1', detail: 'y o agent buried in details', searchFields: ['1', 'y o agent buried in details']}, 'yoagent'),
-      'command palette ranks YO!agent first for punctuation-insensitive prefix queries'
+      'command palette ranks YO!Agent first for punctuation-insensitive prefix queries'
     );
     const fileCandidate = (label, options = {}) => {
       const path = options.path || `/repo/current/${label}`;
-      return {category: 'file', group: 'Files', label, detail: path, path, key: `file:${path}`, mtime: options.mtime || 0, searchFields: [label, path]};
+      return {category: 'file', group: 'Files', label, detail: path, path, key: `file:${path}`, mtime: options.mtime || 0, sortBonus: options.sortBonus || 0, searchFields: [label, path]};
     };
+    const commandCandidate = label => ({category: 'command', group: 'Menu', label, detail: '', searchFields: [label]});
+    const prefixRankScores = [
+      commandCandidate('new code'),
+      commandCandidate('new Codex'),
+      commandCandidate('Codex new'),
+      commandCandidate('brandnew codebase'),
+      fileCandidate('working_empty_prompt_below_counter__claude-code-2.1.186_20260623.yaml', {sortBonus: 1000000}),
+    ].map(item => api.commandPaletteItemScore(item, 'new code'));
+    assert.ok(prefixRankScores[0] > prefixRankScores[1], 'exact labels outrank ordered word prefixes');
+    assert.ok(prefixRankScores[1] > prefixRankScores[2], 'ordered word prefixes outrank unordered word prefixes');
+    assert.ok(prefixRankScores[2] > prefixRankScores[3], 'unordered word prefixes outrank contiguous embedded matches');
+    assert.ok(prefixRankScores[3] > prefixRankScores[4], 'contiguous embedded matches outrank scattered matches even with a strong file bonus');
     const paneCandidate = (label, options = {}) => ({category: 'pane', group: 'Tabs', label, detail: options.detail || '', key: `pane:${label}`, mtime: options.mtime || 0, searchFields: [label, options.detail || '']});
     assert.ok(
       api.commandPaletteItemScore(paneCandidate('2', {detail: 'keivenchang/ABC-2223__zephyrus-reasoning-end-token-stream-split'}), '2223', {surface: 'files'}) >
@@ -5269,12 +5291,12 @@ async function runCrossSurfaceStateSuite() {
     ];
   });
 
-  test('cross-surface host state 24: YO!info, YO!agent, Finder, Search & Runs, and Preferences are standalone virtual tabs', () => {
+  test('cross-surface host state 24: YO!info, YO!Agent, Finder, Search & Runs, and Preferences are standalone virtual tabs', () => {
     for (const row of rankingCases) {
       const actual = [...rankValues(row.surface, row.query, row.candidates, row)];
       assert.deepStrictEqual(row.limit ? actual.slice(0, row.limit) : actual, row.expected, row.name);
     }
-    // YO!info, YO!agent, Finder, Search & Runs, and Preferences are standalone virtual tabs.
+    // YO!info, YO!Agent, Finder, Search & Runs, and Preferences are standalone virtual tabs.
     api.setClientSettingsPatchForTest({general: {enable_experimental_features: true}});
     const paletteItems = api.commandPaletteCommandItems();
     const expectedVirtualLabels = [api.infoItemId, api.yoagentItemId, api.fileExplorerItemId, api.searchHistoryItemId, api.prefsItemId].map(api.itemLabel);
@@ -5283,7 +5305,7 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(expectedVirtualLabels.every(label => paletteVirtualLabels.some(item => item.label === label)), true, 'command palette includes all virtual tabs');
     assert.equal(paletteVirtualLabels.every(item => item.group === 'Tabs'), true, 'virtual tab palette entries come from the Tabs group, not duplicate menu commands');
     assert.equal(paletteItems.some(item => item.targetItem === '__changes__'), false, 'retired standalone Differ is absent from the command palette');
-    assert.ok(paletteItems.some(item => item.group === 'Tabs' && item.targetItem === api.yoagentItemId), 'YO!agent is a standalone palette tab');
+    assert.ok(paletteItems.some(item => item.group === 'Tabs' && item.targetItem === api.yoagentItemId), 'YO!Agent is a standalone palette tab');
     const finderPaletteItem = paletteItems.find(item => item.targetItem === api.fileExplorerItemId);
     assert.ok(finderPaletteItem, 'command palette has a Finder/File Explorer tab row');
     assert.ok(
@@ -5380,8 +5402,8 @@ async function runCrossSurfaceStateSuite() {
   });
   test('cross-surface host state 25: C15 follow-up: cmd-P path mode offers a pinned "Open folder in Finder" row (Enter opens...', () => {
     assert.deepStrictEqual(
-      canonical(api.cursorStyleFileReference('/home/keivenc/yolomux.dev1/20260609-001.png', {imageIndex: 1})),
-      {label: '[Image #1]', detail: "'/home/keivenc/yolomux.dev1/20260609-001.png'"},
+      canonical(api.cursorStyleFileReference('/home/tester/yolomux.dev1/20260609-001.png', {imageIndex: 1})),
+      {label: '[Image #1]', detail: "'/home/tester/yolomux.dev1/20260609-001.png'"},
       'file quick-open can render image hits in Popular IDE-style reference form'
     );
     assert.deepStrictEqual(
@@ -5389,16 +5411,16 @@ async function runCrossSurfaceStateSuite() {
       {label: '[Image #7]', detail: "'/home/test/with spaces/[draft] it'\\''s $fine.png'"},
       'Search image references shell-quote paths with spaces and shell-special characters'
     );
-    api.setFileQuickOpenCandidatesForTest('/home/keivenc/yolomux.dev1', [
-      {name: '20260609-001.png', path: '/home/keivenc/yolomux.dev1/20260609-001.png', relative_path: '20260609-001.png', kind: 'file'},
-      {name: '20260609-002.png', path: '/home/keivenc/yolomux.dev1/20260609-002.png', relative_path: '20260609-002.png', kind: 'file'},
-      {name: "[draft] it's $fine.png", path: "/home/keivenc/yolomux.dev1/screens with spaces/[draft] it's $fine.png", relative_path: "screens with spaces/[draft] it's $fine.png", kind: 'file'},
+    api.setFileQuickOpenCandidatesForTest('/home/tester/yolomux.dev1', [
+      {name: '20260609-001.png', path: '/home/tester/yolomux.dev1/20260609-001.png', relative_path: '20260609-001.png', kind: 'file'},
+      {name: '20260609-002.png', path: '/home/tester/yolomux.dev1/20260609-002.png', relative_path: '20260609-002.png', kind: 'file'},
+      {name: "[draft] it's $fine.png", path: "/home/tester/yolomux.dev1/screens with spaces/[draft] it's $fine.png", relative_path: "screens with spaces/[draft] it's $fine.png", kind: 'file'},
     ]);
     const imageItems = api.fileQuickOpenItems().filter(item => item.key.includes('20260609-00'));
     assert.deepStrictEqual(canonical(imageItems.map(item => item.label)), ['[Image #1]', '[Image #2]'], 'Search image results use Popular IDE-style image numbering');
-    assert.equal(imageItems[0].detail, "'/home/keivenc/yolomux.dev1/20260609-001.png'", 'Search image result details show the quoted absolute path');
+    assert.equal(imageItems[0].detail, "'/home/tester/yolomux.dev1/20260609-001.png'", 'Search image result details show the quoted absolute path');
     const specialImageItem = api.fileQuickOpenItems().find(item => item.path.includes('[draft]'));
-    assert.equal(specialImageItem.detail, "'/home/keivenc/yolomux.dev1/screens with spaces/[draft] it'\\''s $fine.png'", 'Search image result details safely quote special-character paths');
+    assert.equal(specialImageItem.detail, "'/home/tester/yolomux.dev1/screens with spaces/[draft] it'\\''s $fine.png'", 'Search image result details safely quote special-character paths');
     // C15 follow-up: cmd-P path mode offers a pinned "Open folder in Finder" row (Enter opens the typed
     // directory), while a subfolder entry descends and a file entry opens.
     api.setFileQuickOpenCandidatesForTest('/repo/app', [
@@ -5725,7 +5747,7 @@ async function runCrossSurfaceStateSuite() {
       }
     }
     const sourceEnCatalog = JSON.parse(fs.readFileSync('static_src/locales/en.json', 'utf8'));
-    assert.equal(sourceEnCatalog['common.details'], 'details', 'W5: generic popover/YO!agent Details copy stays separate from pane Info Bar labels');
+    assert.equal(sourceEnCatalog['common.details'], 'details', 'W5: generic popover/YO!Agent Details copy stays separate from pane Info Bar labels');
     assert.ok(controlsHtml.includes(`title="${hideDetailsLabel}" aria-label="${hideDetailsLabel}" aria-pressed="true"`), 'pane header Info Bar toggle starts as the hide Info Bar action');
     assert.equal(controlsHtml.includes('title="YO!Info" aria-label="YO!Info"'), false, 'pane header detail toggle is not mislabeled as the YO!info pane');
     detailsPanel = new TestElement('panel-1');
@@ -5885,9 +5907,9 @@ async function runCrossSurfaceStateSuite() {
     assert.equal(api.panelControlsHtml(api.finderItemId).includes('data-pane-actions'), false);
     assert.equal(JSON.parse(fs.readFileSync('static/locales/en.json', 'utf8'))['finder.toolbar.rootLabel'], undefined, 'Finder toolbar no longer carries a Root button label');
     assert.equal(JSON.parse(fs.readFileSync('static/locales/en.json', 'utf8'))['finder.rootMode.fixed'], undefined, 'Finder toolbar no longer carries a Root mode title');
-    const serverShell = fs.readFileSync('yomux_lib/web.py', 'utf8');
+    const serverShell = fs.readFileSync('cmd/yomux-go/pages/home.gohtml', 'utf8');
     assert.ok(serverShell.includes('id="fileExplorerRootMode"'));
-    assert.ok(serverShell.includes('id="fileExplorerRootMode"') && serverShell.includes('server_string(locale, "finder.toolbar.syncLabel")'), 'Server-rendered Finder root toggle starts with the localized Sync label');
+    assert.ok(serverShell.includes('id="fileExplorerRootMode"') && serverShell.includes('{{t "finder.toolbar.syncLabel"}}'), 'Server-rendered Finder root toggle starts with the localized Sync label');
     assert.equal(serverShell.includes('>Root</button>'), false, 'Server-rendered Finder root toggle must not flash Root before JS runs');
     const readonlyApi = loadYomux('', ['1'], 'http:', 'Linux x86_64', 'readonly');
     assert.equal(readonlyApi.tmuxSessionActionCommands('1').every(item => item.disabled), true);

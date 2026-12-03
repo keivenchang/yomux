@@ -52,6 +52,30 @@ def test_native_preferences_search_matches_translated_terms_and_rejects_unmatche
     browser.get(server.base_url + '/?sessions=__prefs__')
     wait = WebDriverWait(browser, 20)
     wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-preferences-search]'))
+    rows = browser.execute_script("""
+      const search = document.querySelector('.preferences-search-row');
+      const block = document.querySelector('.preferences-path-rows');
+      const paths = [...block.querySelectorAll('.preferences-path-row')];
+      const note = block.querySelector('.preferences-path-help');
+      const labels = paths.map(row => row.querySelector('.preferences-path-label')?.textContent.trim());
+      const settingsPath = settingsConfigPath();
+      const authPath = authConfigPath();
+      return {
+        searchFirst: Boolean(search && paths[0] && (search.compareDocumentPosition(paths[0]) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        labels,
+        pathMatch: authPath === settingsPath.replace(/settings[.]yaml$/, 'auth.yaml'),
+        passwordHelpAfterPaths: Boolean(note && paths[paths.length - 1]?.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING),
+        compactThreeLineBlock: Boolean(block && block.children.length === 3 && block.getBoundingClientRect().height <= 116),
+        passwordHelp: note?.textContent.trim() || '',
+      };
+    """)
+    assert rows['searchFirst'], rows
+    assert rows['labels'] == ['settings.yaml', 'auth.yaml'], rows
+    assert rows['pathMatch'], rows
+    assert rows['passwordHelpAfterPaths'], rows
+    assert rows['compactThreeLineBlock'], rows
+    assert rows['passwordHelp'].endswith('yomux passwd.'), rows
+    assert '<NAME>' not in rows['passwordHelp'] and 'auth.yaml' not in rows['passwordHelp']
 
     def search(query):
         assert browser.execute_script("""

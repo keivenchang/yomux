@@ -59,7 +59,7 @@ type shareDocument struct {
 	texCancel    context.CancelFunc
 	// texGeneration identifies the latest scheduled compile, so a finished one clears only its own cancel.
 	texGeneration uint64
-	// diskVersion is the file version Saved was last read from by a poll; nil forces a reread.
+	// diskVersion is the last settled disk observation, including rejected text; nil forces a reread.
 	diskVersion os.FileInfo
 	// diskReads counts the full rereads polls performed.
 	diskReads uint64
@@ -70,6 +70,26 @@ func (doc *shareDocument) cancelTeX() {
 	if doc.texCancel != nil {
 		doc.texCancel()
 		doc.texCancel = nil
+	}
+}
+
+// The caller holds doc.mu. A rejected disk version must never become a save baseline.
+func (doc *shareDocument) admitSavedDiskText(data []byte, info os.FileInfo) bool {
+	doc.recordDiskVersion(info)
+	if !shareTextSupported(data) {
+		doc.Paused = "unsupported_file"
+		return false
+	}
+	record := shareDiskRecord(doc.Path, data)
+	doc.Saved, doc.lineEnding = record.Saved, record.LineEnding
+	doc.Paused = ""
+	return true
+}
+
+func (doc *shareDocument) recordDiskVersion(info os.FileInfo) {
+	doc.diskVersion = nil
+	if info != nil && fileVersionSettled(info, fileSettleClock()) {
+		doc.diskVersion = info
 	}
 }
 
@@ -216,8 +236,8 @@ func (s *server) reserveShareHistory(bytes int) bool {
 // shared reports whether a live share grant includes the document.
 func (s *server) refreshShareDocument(ctx context.Context, doc *shareDocument, shared bool) {
 	// Every poll lands here while holding doc.mu, so skip rereading up to 1 MiB when the file
-	// is still the version Saved came from.
-	if doc.Paused == "" && doc.diskVersion != nil {
+	// is still the last observed version. A rejected version retains its pause and save baseline.
+	if doc.diskVersion != nil {
 		if current, err := os.Stat(doc.Path); err == nil && sameFileVersion(doc.diskVersion, current) {
 			return
 		}
@@ -230,6 +250,8 @@ func (s *server) refreshShareDocument(ctx context.Context, doc *shareDocument, s
 		return
 	}
 	if !shareTextSupported(data) {
+		// An unsupported version is settled until it changes, but do not promote it to Saved.
+		doc.recordDiskVersion(info)
 		doc.Paused = "unsupported_file"
 		return
 	}
@@ -255,12 +277,14 @@ func (s *server) refreshShareDocument(ctx context.Context, doc *shareDocument, s
 		}
 		changes, err := json.Marshal([]any{prefix, replacement, suffix})
 		if err != nil {
+			doc.diskVersion = nil
 			doc.Paused = "external_change"
 			return
 		}
 		operation := shareOperation{ClientID: "external", Changes: changes}
 		addedBytes := len(changes) + len(operation.ClientID)
 		if len(doc.operations) >= 100000 || doc.historyBytes+addedBytes > 16<<20 || !s.reserveShareHistory(addedBytes) {
+			doc.diskVersion = nil
 			doc.Paused = "document_revision_limit"
 			return
 		}
@@ -274,10 +298,8 @@ func (s *server) refreshShareDocument(ctx context.Context, doc *shareDocument, s
 	if strings.Contains(string(data), "\r\n") {
 		doc.lineEnding = "\r\n"
 	}
+	doc.recordDiskVersion(info)
 	doc.Paused = ""
-	if fileVersionSettled(info, fileSettleClock()) {
-		doc.diskVersion = info
-	}
 }
 
 func (s *server) shareJournalPath(path string) string {
@@ -456,14 +478,15 @@ func (s *server) shareDocumentRequest(w http.ResponseWriter, r *http.Request, do
 				shareFailure(w, 403, "host_resolution_required")
 				return
 			}
-			data, _, failure := doc.file.Reauthorize(r.Context())
+			data, info, failure := doc.file.Reauthorize(r.Context())
 			if failure != nil {
 				shareFailure(w, 409, "file_unavailable")
 				return
 			}
-			doc.Saved = normalizeShareText(string(data))
-			doc.Paused = ""
-			doc.diskVersion = nil
+			if !doc.admitSavedDiskText(data, info) {
+				shareFailure(w, 409, doc.Paused)
+				return
+			}
 
 		}
 		if version == len(doc.operations) && len(b.Updates) > 0 {
@@ -569,7 +592,7 @@ func (s *server) shareDocumentRequest(w http.ResponseWriter, r *http.Request, do
 		return
 	}
 	saveContext, cancelSave := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-	if active && doc.Text == doc.Saved && (doc.Paused == "" || doc.Paused == "file_unavailable" || doc.Paused == "document_revision_limit") {
+	if active && doc.Text == doc.Saved && (doc.Paused == "" || doc.Paused == "file_unavailable" || doc.Paused == "unsupported_file" || doc.Paused == "document_revision_limit") {
 		s.refreshShareDocument(saveContext, doc, shared)
 	} else {
 		s.saveShareDocument(saveContext, doc, shared)
@@ -639,10 +662,10 @@ func (s *server) shareRecovery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.shares.mu.Lock()
-		defer s.shares.mu.Unlock()
 		s.shareInitLocked()
 		doc := s.shares.documents[body.Path]
 		if doc == nil {
+			s.shares.mu.Unlock()
 			file, failure := s.finder.GrantFile(r.Context(), body.Path)
 			if failure != nil {
 				shareFailure(w, 409, failure.Code)
@@ -657,39 +680,41 @@ func (s *server) shareRecovery(w http.ResponseWriter, r *http.Request) {
 				shareFailure(w, 409, failure.Code)
 				return
 			}
+			s.shares.mu.Lock()
+			if s.shares.documents[body.Path] != nil || len(s.shares.documents) >= 32 || r.Context().Err() != nil {
+				s.releaseShareDocumentsLocked(r.Context(), map[string]*shareDocument{body.Path: doc})
+				s.shares.mu.Unlock()
+				shareFailure(w, 409, "document_session_changed")
+				return
+			}
 			s.shares.documents[body.Path] = doc
 		}
 		doc.mu.Lock()
-		defer doc.mu.Unlock()
-		current, _, failure := doc.file.Reauthorize(r.Context())
+		shared := s.shareGrantIncludes(doc.Path, false)
+		s.shares.mu.Unlock()
+		defer func() {
+			doc.mu.Unlock()
+			s.shares.mu.Lock()
+			s.sharePruneLocked()
+			s.shares.mu.Unlock()
+		}()
+		current, info, failure := doc.file.Reauthorize(r.Context())
 		if failure != nil {
 			shareFailure(w, 409, failure.Code)
 			return
 		}
-		doc.Saved = normalizeShareText(string(current))
-		doc.Paused = ""
-		doc.diskVersion = nil
-		if err := s.journalShareDocument(doc, doc.Text); err != nil {
-			shareFailure(w, 503, "journal_unavailable")
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-		defer cancel()
-		s.saveShareDocument(ctx, doc, s.shareGrantIncludes(doc.Path, false))
-		if doc.Paused != "" {
+		if !doc.admitSavedDiskText(current, info) {
 			shareFailure(w, 409, doc.Paused)
 			return
 		}
-		if !s.shareDocumentActive(doc.Path) {
-			if failure := doc.file.ReleaseWrites(ctx); failure != nil {
-				shareFailure(w, 503, failure.Code)
-				return
-			}
-			if !s.shareGrantIncludes(doc.Path, false) {
-				doc.cancelTeX()
-			}
-			delete(s.shares.documents, doc.Path)
-			s.shares.historyBytes.Add(-int64(doc.historyBytes))
+		// The recovery record (and every subsequently accepted operation) already journals the
+		// draft. Save first so a journal refresh failure cannot prevent source/PDF publication.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		s.saveShareDocument(ctx, doc, shared)
+		if doc.Paused != "" {
+			shareFailure(w, 409, doc.Paused)
+			return
 		}
 		jsonResponse(w, 200, map[string]any{"restored": true})
 		return

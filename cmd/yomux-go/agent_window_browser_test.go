@@ -183,9 +183,9 @@ try:
     const model=sessionAgentWindowStatusModel('working');
     const tab=document.querySelector('.file-tree-row[data-tabber-type="normal"][data-tabber-session="working"]');
     const dot=tab?.querySelector('.agent-window-status-dot.status-indicator--working');
-    const animation=dot?.getAnimations().find(a=>a.animationName==='agent-status-opacity-pulse');
+    const animation=dot?.getAnimations({subtree:true}).find(a=>a.animationName==='agent-status-spinner-rotate');
     let paint=[];
-    if(animation){animation.pause();const duration=animation.effect.getTiming().duration;for(const fraction of [0,0.25,0.5,0.75]){animation.currentTime=duration*fraction;paint.push(getComputedStyle(dot).opacity);}}
+    if(animation){animation.pause();const duration=animation.effect.getTiming().duration;for(const fraction of [0,0.25,0.5,0.75]){animation.currentTime=duration*fraction;paint.push(getComputedStyle(dot,'::before').transform);}}
     return {phase,collector,activity,auto,model,refresh,dom:tab?.outerHTML||'',animation:animation?.animationName,paint,tabberOpen:!!document.querySelector('#panel-__tabber__')};
    })().then(done,error=>done({error:String(error),stack:error.stack}));
   ''',phase)
@@ -196,7 +196,7 @@ try:
   model=result['model']['agents']
   if not rows or rows[0].get('state')!='working': failures.append((phase,'canonical',rows))
   if not model or model[0].get('state')!='working': failures.append((phase,'model',model))
-  if result.get('animation')!='agent-status-opacity-pulse' or len(set(result['paint']))<2: failures.append((phase,'pulse',result.get('animation'),result['paint']))
+  if result.get('animation')!='agent-status-spinner-rotate' or len(set(result['paint']))<2: failures.append((phase,'spinner',result.get('animation'),result['paint']))
   if result['auto']['sessions']['working']['enabled'] or not result['tabberOpen']: failures.append((phase,'layout'))
   if phase=='refresh-pending' and not (result['activity']['cache']['stale'] and result['activity']['cache']['refreshing']): failures.append((phase,'barrier'))
   if phase=='complete' and (result['activity']['cache']['stale'] or result['activity']['cache']['generation']<=1): failures.append((phase,'publication'))

@@ -1077,16 +1077,17 @@ async function refreshOpenFilesFromPush(payload = {}) {
 async function refreshFileExplorerFromPush(payload = {}, options = {}) {
   const nextToken = payload?.token ? String(payload.token || '') : '';
   if (payload?.mode === 'full' && nextToken) fileExplorerFilesystemWatchToken = nextToken;
-  if (options.fromWatchDiff !== true && nextToken) {
-    if (fileExplorerFilesystemPushToken === nextToken) return;
-    fileExplorerFilesystemPushToken = nextToken;
-  }
-  const treeVisible = fileExplorerTreePaneIsVisible();
   const changedPaths = [
     ...(Array.isArray(payload?.paths) ? payload.paths : []),
     ...(Array.isArray(payload?.directories) ? payload.directories.map(item => item?.path || item?.data?.path || '') : []),
     ...(Array.isArray(payload?.removed_roots) ? payload.removed_roots : []),
   ];
+  scheduleVisiblePreviewAssetRefresh(changedPaths);
+  if (options.fromWatchDiff !== true && nextToken) {
+    if (fileExplorerFilesystemPushToken === nextToken) return;
+    fileExplorerFilesystemPushToken = nextToken;
+  }
+  const treeVisible = fileExplorerTreePaneIsVisible();
   const removedPaths = Array.isArray(payload?.removed_paths) ? payload.removed_paths : [];
   if (removedPaths.length) {
     markFileExplorerDeletedPaths(removedPaths);
@@ -1759,7 +1760,7 @@ function retireFileExplorerDirectoryDemand(path, options = {}) {
   if (pendingPathsToReconcile.length) {
     void settleFileExplorerDirectoryFailures(pendingPathsToReconcile.map(candidate => [candidate, null]), () => true, {publish: false});
   }
-  if (options.preserveActiveSync !== true) cancelPendingFileExplorerActiveSync({invalidateOpen: false});
+  if (options.preserveActiveGeneration !== true) cancelPendingFileExplorerActiveSync({invalidateOpen: false});
   refreshLayoutUrlStateSoon();
   syncServerWatchRoots();
   return true;
@@ -2437,8 +2438,16 @@ function fileExplorerPathInputs() {
   ].filter(Boolean);
 }
 
+// Unsent text in the Finder path box. Tree refreshes (sync, reconciliation, listings) write the
+// committed root through this owner, so a draft always wins until Enter, Escape, or a click away.
+let fileExplorerPathDraft = null;
+
 function setFileExplorerPathElementValue(node, path) {
   if (!node) return;
+  if (fileExplorerPathDraft !== null && 'value' in node) {
+    if (node.value !== fileExplorerPathDraft) node.value = fileExplorerPathDraft;
+    return;
+  }
   const display = typeof compactHomePath === 'function' ? (compactHomePath(path) || path) : path;
   if ('value' in node) node.value = display;
   else node.textContent = display;
@@ -2637,6 +2646,7 @@ function fileTreeRepoHoverController(row, path) {
 
 async function commitFileExplorerPathInput(input) {
   const raw = 'value' in input ? input.value : input.textContent;
+  endFileExplorerPathDraft();
   const target = expandUserPath(raw);
   if (!target) return false;
   const opened = await openFileExplorerManualRoot(target);
@@ -2651,6 +2661,10 @@ function bindFileExplorerPathInput(input) {
   if (!input) return null;
   return bindScopedOnce(input, 'file-explorer-path-input', scope => {
   scope.ownEvent('keydown', input, 'keydown', event => {
+    if (handleFileExplorerPathSuggestionKeydown(event, input)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
@@ -2658,12 +2672,204 @@ function bindFileExplorerPathInput(input) {
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
+      endFileExplorerPathDraft();
       setFileExplorerPathDisplay();
       input.blur?.();
     }
   });
   scope.ownEvent('focus', input, 'focus', () => input.select?.());
+  scope.ownEvent('input', input, 'input', () => {
+    fileExplorerPathDraft = input.value;
+    installFileExplorerPathDraftListeners();
+    renderFileExplorerPathSuggestions(input);
   });
+  scope.ownEvent('blur', input, 'blur', () => hideFileExplorerPathSuggestions());
+  });
+}
+
+function endFileExplorerPathDraft() {
+  fileExplorerPathDraft = null;
+  hideFileExplorerPathSuggestions();
+}
+
+const fileExplorerPathSuggestState = {node: null, input: null, items: [], activeIndex: -1, request: 0, dir: '', entries: null, listenersInstalled: false};
+const FILE_EXPLORER_PATH_SUGGESTION_LIMIT = 200;
+
+// Only a user pointer press outside the box abandons a draft; a background focus change keeps it.
+function installFileExplorerPathDraftListeners() {
+  if (fileExplorerPathSuggestState.listenersInstalled) return;
+  fileExplorerPathSuggestState.listenersInstalled = true;
+  document.addEventListener('pointerdown', abandonFileExplorerPathDraftOnPointer, true);
+  window.addEventListener('resize', () => hideFileExplorerPathSuggestions());
+}
+
+function abandonFileExplorerPathDraftOnPointer(event) {
+  if (fileExplorerPathDraft === null) return;
+  if (event.target?.closest?.('.file-explorer-path-inline, .file-explorer-path-suggestions')) return;
+  endFileExplorerPathDraft();
+  setFileExplorerPathDisplay();
+}
+
+// "/tmp/sv" lists names in /tmp starting with "sv"; "/tmp/s*v*g*" treats each * as any run of characters.
+function fileExplorerPathSuggestionQuery(raw) {
+  const text = String(raw || '');
+  const slash = text.lastIndexOf('/');
+  if (slash < 0) return null;
+  const typedDir = text.slice(0, slash + 1);
+  const dir = normalizeDirectoryPath(expandUserPath(typedDir));
+  if (!dir.startsWith('/') || typedDir.includes('*')) return null;
+  return {typedDir, dir, pattern: text.slice(slash + 1)};
+}
+
+function fileExplorerPathNameMatcher(pattern) {
+  if (!pattern.includes('*')) {
+    const prefix = pattern.toLowerCase();
+    return name => name.toLowerCase().startsWith(prefix);
+  }
+  const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  const matcher = new RegExp(`^${source}$`, 'i');
+  return name => matcher.test(name);
+}
+
+function fileExplorerPathSuggestionItems(query, entries) {
+  const matches = fileExplorerPathNameMatcher(query.pattern);
+  const showHidden = fileExplorerShowHidden || query.pattern.startsWith('.');
+  return entries
+    .filter(entry => entry?.name && (showHidden || !entry.name.startsWith('.')) && matches(entry.name))
+    .map(entry => ({name: entry.name, dir: entry.kind === 'dir'}))
+    .sort((a, b) => (Number(b.dir) - Number(a.dir)) || a.name.localeCompare(b.name, undefined, {numeric: true}))
+    .slice(0, FILE_EXPLORER_PATH_SUGGESTION_LIMIT);
+}
+
+async function renderFileExplorerPathSuggestions(input) {
+  const state = fileExplorerPathSuggestState;
+  const query = fileExplorerPathSuggestionQuery(input.value);
+  const request = ++state.request;
+  if (!query) {
+    hideFileExplorerPathSuggestions();
+    return;
+  }
+  // A plain listing stops at the server's per-directory cap, so a big folder (/tmp) would hide most
+  // names. The typed text goes along as a name query: the server searches every entry and returns
+  // a ranked superset, which the exact prefix/wildcard match below narrows.
+  const nameQuery = query.pattern.split('*').filter(Boolean).join(' ');
+  const cacheKey = `${query.dir}\n${nameQuery}`;
+  if (state.dir !== cacheKey || !Array.isArray(state.entries)) {
+    let entries = null;
+    try {
+      const nameParam = nameQuery ? `&name_query=${encodeURIComponent(nameQuery)}` : '';
+      const payload = await apiFetchJson(`/api/fs/fast/list?path=${encodeURIComponent(query.dir)}${nameParam}`);
+      entries = Array.isArray(payload?.entries) ? payload.entries : [];
+    } catch (_error) {
+      entries = [];
+    }
+    if (request !== state.request) return;
+    state.dir = cacheKey;
+    state.entries = entries;
+  }
+  if (document.activeElement !== input || fileExplorerPathDraft === null) return;
+  const items = fileExplorerPathSuggestionItems(query, state.entries);
+  if (!items.length) {
+    hideFileExplorerPathSuggestions();
+    return;
+  }
+  const popover = ensureFileExplorerPathSuggestions();
+  state.input = input;
+  state.items = items.map(item => ({...item, value: `${query.typedDir}${item.name}${item.dir ? '/' : ''}`}));
+  state.activeIndex = -1;
+  popover.innerHTML = state.items.map((item, index) => (
+    `<button type="button" class="file-explorer-path-suggestion${item.dir ? ' is-dir' : ''}" role="option" aria-selected="false" data-file-explorer-path-option="${index}" title="${esc(item.value)}">${esc(item.name)}${item.dir ? '/' : ''}</button>`
+  )).join('');
+  const rect = input.getBoundingClientRect();
+  popover.style.left = `${Math.round(rect.left)}px`;
+  popover.style.top = `${Math.round(rect.bottom + 2)}px`;
+  popover.style.minWidth = `${Math.round(rect.width)}px`;
+  popover.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', popover.id);
+}
+
+function ensureFileExplorerPathSuggestions() {
+  const state = fileExplorerPathSuggestState;
+  if (state.node) return state.node;
+  const popover = document.createElement('div');
+  popover.className = 'file-explorer-path-suggestions';
+  popover.id = 'file-explorer-path-suggestions';
+  popover.role = 'listbox';
+  popover.hidden = true;
+  // Keep the path box focused while picking with the pointer.
+  popover.addEventListener('pointerdown', event => event.preventDefault());
+  popover.addEventListener('click', event => {
+    const option = event.target.closest?.('[data-file-explorer-path-option]');
+    if (!option || !popover.contains(option)) return;
+    event.preventDefault();
+    chooseFileExplorerPathSuggestion(Number(option.dataset.fileExplorerPathOption));
+  });
+  state.node = popover;
+  (appOverlayRootElement() || document.body).appendChild(popover);
+  return popover;
+}
+
+function hideFileExplorerPathSuggestions() {
+  const state = fileExplorerPathSuggestState;
+  state.request += 1;
+  if (state.node) state.node.hidden = true;
+  if (state.input) {
+    state.input.setAttribute('aria-expanded', 'false');
+    state.input.removeAttribute('aria-controls');
+  }
+  state.input = null;
+  state.items = [];
+  state.activeIndex = -1;
+  state.dir = '';
+  state.entries = null;
+}
+
+function chooseFileExplorerPathSuggestion(index) {
+  const state = fileExplorerPathSuggestState;
+  const input = state.input;
+  const item = state.items[index];
+  if (!input || !item) return false;
+  input.value = item.value;
+  fileExplorerPathDraft = item.value;
+  input.focus?.();
+  input.setSelectionRange?.(item.value.length, item.value.length);
+  if (item.dir) renderFileExplorerPathSuggestions(input);
+  else hideFileExplorerPathSuggestions();
+  return true;
+}
+
+function handleFileExplorerPathSuggestionKeydown(event, input) {
+  const state = fileExplorerPathSuggestState;
+  const open = state.node && !state.node.hidden && state.input === input && state.items.length > 0;
+  if (!open) return false;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const count = state.items.length;
+    state.activeIndex = state.activeIndex < 0 ? (delta > 0 ? 0 : count - 1) : (state.activeIndex + delta + count) % count;
+    state.node.querySelectorAll('[data-file-explorer-path-option]').forEach((option, index) => {
+      const active = index === state.activeIndex;
+      option.classList.toggle(CLS.active, active);
+      option.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) option.scrollIntoView?.({block: 'nearest'});
+    });
+    return true;
+  }
+  if (event.key === 'Tab' && !event.shiftKey) {
+    event.preventDefault();
+    return chooseFileExplorerPathSuggestion(Math.max(0, state.activeIndex));
+  }
+  if (event.key === 'Enter' && state.activeIndex >= 0) {
+    event.preventDefault();
+    return chooseFileExplorerPathSuggestion(state.activeIndex);
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    hideFileExplorerPathSuggestions();
+    return true;
+  }
+  return false;
 }
 
 function pathIsInsideDirectory(path, root) {
@@ -2738,6 +2944,8 @@ function fileExplorerSessionFilesPaneIsVisible() {
 }
 
 function scheduleFileExplorerActiveTabSync(preferredItem = null, options = {}) {
+  if (typeof deferFileExplorerRevealDuringPictureGesture === 'function'
+      && deferFileExplorerRevealDuringPictureGesture('tab-sync', () => scheduleFileExplorerActiveTabSync(preferredItem, options))) return;
   if (!fileExplorerIsOpen()) return;
   if (fileExplorerRootMode !== 'sync') return;
   const explicit = options.explicit === true;
@@ -5125,6 +5333,15 @@ function openFileImagePreview(anchor, path, entry, point = null, options = {}) {
   appOverlayRootElement().appendChild(popover);
   fileImagePreviewPopover = popover;
   positionFileImagePreview(anchor, popover, point);
+  // An SVG with only a viewBox has no natural size; inside this shrink-to-fit popover it collapses to
+  // nothing and only the padding shows. Give such a picture the preview's full size instead.
+  if (mediaKind === 'image') {
+    media.addEventListener('load', () => {
+      if (fileImagePreviewPopover !== popover || media.getBoundingClientRect().width >= 8) return;
+      media.style.width = `${Math.round(fileExplorerImagePreviewMaxPx)}px`;
+      positionFileImagePreview(anchor, popover, point);
+    }, {once: true});
+  }
   if (options.sourceUrl) {
     media.src = options.sourceUrl;
   } else {
@@ -5205,6 +5422,8 @@ function updateFileExplorerCurrentFileHighlightRows(rows) {
 }
 
 function scheduleFileExplorerActiveFileReveal(path = activeFile, options = {}) {
+  if (typeof deferFileExplorerRevealDuringPictureGesture === 'function'
+      && deferFileExplorerRevealDuringPictureGesture('reveal', () => scheduleFileExplorerActiveFileReveal(path, options))) return;
   if (bootstrap.guestWorkspace) return;
   if (!path) {
     updateFileExplorerCurrentFileHighlight();
@@ -5230,14 +5449,23 @@ function scheduleFileExplorerActiveFileReveal(path = activeFile, options = {}) {
   }
   const root = normalizeDirectoryPath(currentFileExplorerRoot());
   if (!fileExplorerIsOpen() || !pathIsInsideDirectory(target, root)) return;
-  if (!fileExplorerTreeContainers().some(container => container.querySelector?.('.file-tree-row[data-path]'))) return;
+  // One click on an editor reveals twice (pointer focus, then the panel click). A second reveal of the same
+  // file and root would supersede the first mid-expansion, and the superseded renderer then removes the
+  // branch children the newer one adopted, leaving that tree collapsed.
+  const inFlight = fileExplorerSyncState.activeReveal;
+  if (inFlight && inFlight.target === target && inFlight.root === root
+      && inFlight.explicit === (options.explicit === true) && inFlight.generation === fileExplorerSyncState.generation) return;
   if (options.explicit === true) fileWorkspaceState.invalidateInteraction();
   const generation = ++fileExplorerSyncState.generation;
+  const reveal = {target, root, generation, explicit: options.explicit === true};
+  fileExplorerSyncState.activeReveal = reveal;
   const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : callback => setTimeout(callback, 0);
   schedule(() => {
     if (generation !== fileExplorerSyncState.generation) return;
     expandFileExplorerTreesToPath(target, root, generation, options.explicit === true ? {user: true} : {auto: true}).catch(error => {
       console.warn('Finder active file reveal failed', error);
+    }).finally(() => {
+      if (fileExplorerSyncState.activeReveal === reveal) fileExplorerSyncState.activeReveal = null;
     });
   });
 }
@@ -5633,6 +5861,38 @@ function sharedTreeExpansionApi(controller, options = {}) {
   };
 }
 
+// iOS Safari can drop the synthesized click for a tap on a row, so a touch or pen tap runs the row's
+// click behavior on pointerup, like tab activation, and the click that may follow is swallowed.
+function bindTouchTapActivation(scope, root, rowSelector, activate) {
+  let start = null;
+  let swallowClickUntil = 0;
+  scope.ownEvent('tree-touch-down', root, 'pointerdown', event => {
+    start = event.pointerType !== 'mouse' && event.isPrimary !== false
+      ? {row: event.target?.closest?.(rowSelector), x: event.clientX, y: event.clientY}
+      : null;
+  });
+  scope.ownEvent('tree-touch-cancel', root, 'pointercancel', () => {
+    start = null;
+  });
+  scope.ownEvent('tree-touch-up', root, 'pointerup', event => {
+    const begun = start;
+    start = null;
+    if (!begun?.row || event.pointerType === 'mouse' || event.target?.closest?.(rowSelector) !== begun.row) return;
+    if (Math.abs(event.clientX - begun.x) > 10 || Math.abs(event.clientY - begun.y) > 10) return;
+    if (activate(event, begun.row)) swallowClickUntil = performanceNow() + 800;
+  });
+  scope.ownEvent('tree-touch-click', root, 'click', event => {
+    if (!swallowClickUntil || performanceNow() > swallowClickUntil) return;
+    swallowClickUntil = 0;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+}
+
+function bindSharedTreeTouchTap(scope, tree, controller, rowSelector) {
+  bindTouchTapActivation(scope, tree, rowSelector, event => controller.handleClick(event, tree));
+}
+
 function sharedTreeClickHandler(controller, options = {}) {
   return function handleSharedTreeClick(event, panel, clickOptions = {}) {
     if (typeof dockviewTabContentInteractionSuppressed === 'function' && dockviewTabContentInteractionSuppressed()) {
@@ -5642,7 +5902,9 @@ function sharedTreeClickHandler(controller, options = {}) {
     const row = clickOptions.row || event?.target?.closest?.(options.rowSelector || '.file-tree-row[data-path]');
     if (!row || !panel?.contains?.(row) || !controller.rows(panel).includes(row)) return false;
     if (typeof options.shouldIgnoreEvent === 'function' && options.shouldIgnoreEvent(event)) return false;
-    if (typeof globalShortcutTargetAllowsAppAction === 'function' && !globalShortcutTargetAllowsAppAction(event?.target) && !clickOptions.row) return false;
+    // A click is judged by its own target. iOS Safari leaves focus in the terminal after a tap on a
+    // plain row, so including the focused element would refuse every tap there.
+    if (typeof globalShortcutTargetAllowsAppAction === 'function' && !globalShortcutTargetAllowsAppAction(event?.target, {includeActiveElement: false}) && !clickOptions.row) return false;
     const onDisclosure = Boolean(event?.target?.closest?.('.file-tree-icon'));
     consumeSharedTreeEvent(event);
     const selectionOnly = controller.selectFromClick(panel, row, event);
@@ -5830,7 +6092,7 @@ function fileExplorerIndexPartialDetails(payload = {}) {
 
 // The ONE file-index freshness derivation for every surface. `/api/fs/search` and
 // `/api/fs/index-status` both spread `SnapshotFreshness.payload_fields()`
-// (yomux_lib/search/file_index.py), so the Finder index badge and Quick Open read this record and
+// (tools/search/file_index.py), so the Finder index badge and Quick Open read this record and
 // nothing else. A second copy of this judgement is exactly how the live incident shipped: a snapshot
 // whose producer was dead degraded to "building" and the user was told nothing at all.
 const FILE_INDEX_STALE_FRESHNESS_STATES = ['stale', 'orphaned'];
@@ -7413,7 +7675,7 @@ function buildTabberNormalRows() {
           normalPaneItem,
           normalWindowView: windowView,
           label: `${visibleSession} ${description}`.trim(),
-          normalNameHtml: tabberNormalRowNameHtml(session, pinnedTabIconHtml(normalPaneItem) + icon, description, windowIdentity, repository),
+          normalNameHtml: tabberNormalRowNameHtml(session, pinnedTabIconHtml(normalPaneItem) + icon, description, windowIdentity, repository, windowData),
           branchText: repoBranchDisplayText(repository),
           repoRoot: repository?.root || '',
         },
@@ -7525,14 +7787,18 @@ async function renameTabberDescription(session, windowIndex, windowId, descripti
   }
 }
 
-function tabberNormalRowNameHtml(session, leadingHtml, description, windowIdentity = '', repository = null) {
+function tabberNormalRowNameHtml(session, leadingHtml, description, windowIdentity = '', repository = null, windowData = null) {
   const info = transcriptMetadataState.payload.sessions?.[session] || {};
   const auto = autoApproveStates.get(session)?.enabled === true;
   const state = sessionState(session, info);
   const decorations = sessionTabStatusDecorations(session, info, auto, {state, toggle: false});
+  // A window row's ASK belongs to its own agent; a session-wide ASK would mark running siblings too.
+  const windowAttention = windowData?.agentKey && windowData.agentStatus
+    ? agentWindowAttentionBadgeHtml(agentWindowAttentionEvent(windowData.agentStatus, session)) : '';
+  const stateMarker = windowData ? `${windowAttention}${decorations.factMarker}` : decorations.stateMarker;
   const identityHtml = windowIdentity ? `<span class="tabber-normal-window-identity">${esc(windowIdentity)}</span>` : '';
   const title = tmuxPaneTabHtml(session, info, state, auto, {
-    leadingHtml: `${leadingHtml || ''}${decorations.stateMarker}${decorations.yoloHtml}`,
+    leadingHtml: `${leadingHtml || ''}${stateMarker}${decorations.yoloHtml}`,
     showState: true, showBadges: true, showDetail: false,
     windowIdentityHtml: `${identityHtml}${tabberRepositoryStatusHtml(repository)}`,
   });
@@ -7557,10 +7823,30 @@ function tabberRowNameHtml(titleHtml, description) {
 }
 
 function tabberRowActivityHtml(data) {
+  // The row's leading slot keeps only the agent identity; its status mark sits at the row end.
   return data.agentKey
-    ? agentWindowActivityIconHtmlForStatus(data.agentStatus, data.agentKey, data.session, {statusBeforeAgent: true})
+    ? agentWindowActivityIconHtmlForStatus(data.agentStatus, data.agentKey, data.session, {hideStatusMarker: true})
       || agentIcon(data.agentKey, {label: agentLabel(data.agentKey)})
     : '';
+}
+
+function tabberRowStatusMarkHtml(data) {
+  return data.agentKey && data.agentStatus
+    ? agentWindowActivityIconHtmlForStatus(data.agentStatus, data.agentKey, data.session, {statusOnly: true})
+    : '';
+}
+
+function tabberRowAgeAndMarkHtml(data, fallbackDateText, mtime) {
+  // Right-aligned row end: the muted row age followed by the status mark. In Ago mode the age is the
+  // compact form (<1m, 5m, 2h) of the same timestamp the row sorts by; other date modes keep their text.
+  const markHtml = tabberRowStatusMarkHtml(data);
+  if (!markHtml) return '';
+  const recency = Number(mtime) || 0;
+  const ageText = fallbackDateText && recency > 0 && fileExplorerTreeDateModeForView('tabber') === 'relative'
+    ? agentWindowCompactAgeText(Math.max(0, Date.now() / 1000 - recency)) || fallbackDateText
+    : fallbackDateText;
+  const ageHtml = ageText ? `<span class="agent-window-status-age">${esc(ageText)}</span>` : '';
+  return `<span class="agent-window-status-row-end">${ageHtml}${markHtml}</span>`;
 }
 
 function scheduleDeferredTabberRefresh(options = {}) {
@@ -7711,7 +7997,7 @@ function tabberTreeRowViewModel(row, fullPath, entry, depth, options = {}) {
       disclosureExpanded: expandable ? expanded : undefined,
       nameHtml,
       dateText: (data.normalSuppressMtimeDate === true ? '' : (data.dateText || (entry.mtime ? fileTreeMtimeText(entry, {view: 'tabber'}) : ''))),
-      dateHtml: data.dateHtml || '',
+      dateHtml: tabberRowAgeAndMarkHtml(data, data.normalSuppressMtimeDate === true ? '' : (data.dateText || (entry.mtime ? fileTreeMtimeText(entry, {view: 'tabber'}) : '')), entry.mtime) || data.dateHtml || '',
     },
     recencyEntry: entry,
     recencyOptions: options,

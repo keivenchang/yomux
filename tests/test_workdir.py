@@ -6,15 +6,15 @@ import subprocess
 
 import pytest
 
-from yomux_lib import common
-from yomux_lib import workdir
-from yomux_lib.agent_comms import codex_app_server
-from yomux_lib.infra.common import canonical_yomux_working_directory
-from yomux_lib.workdir import agent_auth_status
-from yomux_lib.workdir import agent_command
-from yomux_lib.workdir import available_agent_commands
-from yomux_lib.workdir import available_terminal_commands
-from yomux_lib.workdir import terminal_command
+from tools.infra import common
+from tools.workspace import workdir
+from tools.agent_comms import codex_app_server
+from tools.infra.common import canonical_yomux_working_directory
+from tools.workspace.workdir import agent_auth_status
+from tools.workspace.workdir import agent_command
+from tools.workspace.workdir import available_agent_commands
+from tools.workspace.workdir import available_terminal_commands
+from tools.workspace.workdir import terminal_command
 
 
 @pytest.fixture(autouse=True)

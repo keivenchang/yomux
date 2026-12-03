@@ -26,7 +26,7 @@ from tools.instance_isolation import PRODUCT_ROOT_KEYS
 
 from tools.product_environment import product_env_name
 
-from yomux_lib.infra.inotify_capacity import inotify_watch_descriptor_count
+from tools.infra.inotify_capacity import inotify_watch_descriptor_count
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/keivenchang/yomux/internal/tailfile"
 )
@@ -26,6 +27,10 @@ const (
 	transcriptParsedTailBytes                   = 64 * 1024
 	transcriptPrefixBytes                       = 64 * 1024
 	transcriptMaxPendingLineBytes               = 8 * 1024 * 1024
+	transcriptDiscardLineTailBytes              = 64 * 1024
+	transcriptCodexUsageProjectionBytes         = 64 * 1024
+	transcriptDiscardJSONTokenBytes             = 256
+	transcriptDiscardJSONMaxDepth               = 128
 	maxTranscriptCursorSidecarBytes             = 128 * 1024 * 1024
 	maxLegacyTranscriptCursorSidecarBytes       = 128 * 1024 * 1024
 	maxTranscriptCursorStates                   = 4096
@@ -35,6 +40,52 @@ const (
 	maxCodexForkRepairNameBytes                 = 255
 	maxCodexForkRepairPageEntries               = 4096
 	maxClaudeMessageIDState                     = 4096
+)
+
+type transcriptDiscardJSONFrame struct {
+	Kind   byte
+	Expect byte
+	Path   byte
+	Key    string
+}
+
+const (
+	discardFrameObject byte = iota + 1
+	discardFrameArray
+)
+
+const (
+	discardPathOther byte = iota
+	discardPathRoot
+	discardPathPayload
+)
+
+const (
+	discardExpectObjectKeyOrEnd byte = iota + 1
+	discardExpectObjectKey
+	discardExpectObjectColon
+	discardExpectObjectValue
+	discardExpectObjectCommaOrEnd
+	discardExpectArrayValueOrEnd
+	discardExpectArrayValue
+	discardExpectArrayCommaOrEnd
+)
+
+const (
+	discardLexNone byte = iota
+	discardLexNumber
+	discardLexLiteral
+)
+
+const (
+	discardNumberMinus byte = iota + 1
+	discardNumberZero
+	discardNumberInteger
+	discardNumberDot
+	discardNumberFraction
+	discardNumberExponent
+	discardNumberExponentSign
+	discardNumberExponentDigits
 )
 
 // TranscriptSource identifies one provider JSONL transcript and its attribution.
@@ -75,6 +126,32 @@ type TranscriptScannerState struct {
 	Prefix                 []byte
 	PrefixCompressed       []byte `json:"prefix_compressed,omitempty"`
 	PendingLine            []byte
+	// DiscardLineBytes advances within an oversized row while Offset remains at
+	// its preceding record boundary. The bounded tail validates resumed bytes.
+	DiscardingLine   bool
+	DiscardLineBytes int64
+	DiscardLineTail  []byte
+	// Only Codex's direct compacted payload usage record survives the oversized payload.
+	DiscardLineProjection     []byte
+	DiscardLineProjectionDone bool
+	DiscardJSONStack          []transcriptDiscardJSONFrame
+	DiscardJSONLexical        byte
+	DiscardJSONNumberState    byte
+	DiscardJSONLiteral        string
+	DiscardJSONLiteralIndex   int
+	DiscardJSONString         bool
+	DiscardJSONStringIsKey    bool
+	DiscardJSONStringKeep     bool
+	DiscardJSONStringEscape   bool
+	DiscardJSONUnicodeLeft    int
+	DiscardJSONStringUTF8     []byte
+	DiscardJSONStringRaw      []byte
+	DiscardJSONStringLong     bool
+	DiscardJSONRootStarted    bool
+	DiscardJSONRootDone       bool
+	DiscardJSONCompacted      bool
+	DiscardJSONCapture        bool
+	DiscardJSONCaptureDepth   int
 	// ParsedTail is the bounded suffix immediately before Offset. Prefix alone
 	// cannot detect an in-place rewrite after the first 64 KiB, which would make
 	// the next incremental scan resume from a different record boundary.
@@ -541,11 +618,24 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 
 	before := cloneTranscriptState(*state)
 	after := cloneTranscriptState(*state)
+	if after.DiscardingLine {
+		if after.DiscardLineBytes <= 0 || len(after.PendingLine) != 0 || len(after.DiscardLineTail) > transcriptDiscardLineTailBytes || len(after.DiscardLineProjection) > transcriptCodexUsageProjectionBytes || len(after.DiscardJSONStack) > transcriptDiscardJSONMaxDepth || len(after.DiscardJSONStringUTF8) >= utf8.UTFMax || len(after.DiscardJSONStringRaw) > transcriptDiscardJSONTokenBytes || after.DiscardJSONLexical > discardLexLiteral || after.DiscardLineProjectionDone && (after.DiscardJSONCapture || len(after.DiscardLineProjection) == 0) || after.DiscardJSONRootDone && len(after.DiscardJSONStack) != 0 {
+			return TranscriptScanResult{}, fmt.Errorf("oversized transcript discard checkpoint is malformed")
+		}
+		for _, frame := range after.DiscardJSONStack {
+			if len(frame.Key) > transcriptDiscardJSONTokenBytes {
+				return TranscriptScanResult{}, fmt.Errorf("oversized transcript discard checkpoint has an oversized JSON key")
+			}
+		}
+	} else if after.DiscardLineBytes != 0 || len(after.DiscardLineTail) != 0 || len(after.DiscardLineProjection) != 0 || after.DiscardLineProjectionDone || len(after.DiscardJSONStack) != 0 || after.DiscardJSONLexical != discardLexNone || after.DiscardJSONNumberState != 0 || after.DiscardJSONLiteral != "" || after.DiscardJSONLiteralIndex != 0 || after.DiscardJSONString || after.DiscardJSONStringIsKey || after.DiscardJSONStringKeep || after.DiscardJSONStringEscape || after.DiscardJSONUnicodeLeft != 0 || len(after.DiscardJSONStringUTF8) != 0 || len(after.DiscardJSONStringRaw) != 0 || after.DiscardJSONStringLong || after.DiscardJSONRootStarted || after.DiscardJSONRootDone || after.DiscardJSONCompacted || after.DiscardJSONCapture || after.DiscardJSONCaptureDepth != 0 {
+		return TranscriptScanResult{}, fmt.Errorf("oversized transcript discard checkpoint has inactive state")
+	}
 	after.Path = source.Path
 	fileSize := info.Size()
 	fileModTimeNS := info.ModTime().UnixNano()
 	pendingEnd := after.Offset + int64(len(after.PendingLine))
-	reset := options.ForceReset || (before.Path != "" && (after.Path != before.Path || after.Offset > fileSize || (len(after.PendingLine) > 0 && fileSize < pendingEnd) || identityChanged(after, info)))
+	discardEnd := after.Offset + after.DiscardLineBytes
+	reset := options.ForceReset || (before.Path != "" && (after.Path != before.Path || after.Offset > fileSize || (len(after.PendingLine) > 0 && fileSize < pendingEnd) || (after.DiscardingLine && (after.DiscardLineBytes <= 0 || fileSize < discardEnd)) || identityChanged(after, info)))
 	if reset {
 		resetTranscriptContent(&after)
 	} else if before.Path != "" && !after.UsageCommittedEOFKnown {
@@ -646,6 +736,26 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 			result.Reset = true
 		}
 	}
+	if !reset && after.DiscardingLine && len(after.DiscardLineTail) > 0 {
+		tailLength := len(after.DiscardLineTail)
+		if int64(tailLength) > sampleBytes {
+			tailLength = int(sampleBytes)
+		}
+		tailOffset := after.Offset + after.DiscardLineBytes - int64(tailLength)
+		current, admitted, readErr := readAt(tailOffset, tailLength)
+		if readErr != nil {
+			return TranscriptScanResult{}, readErr
+		}
+		if !admitted {
+			result.BudgetExhausted = true
+			return result, nil
+		}
+		if !bytes.Equal(current, after.DiscardLineTail[len(after.DiscardLineTail)-tailLength:]) {
+			reset = true
+			resetTranscriptContent(&after)
+			result.Reset = true
+		}
+	}
 	if after.Prefix == nil {
 		prefixSize := int(sampleBytes)
 		if int64(prefixSize) > fileSize {
@@ -691,7 +801,7 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 	if source.Provider == "claude" {
 		boundClaudeMessageState(&after)
 	}
-	if after.Offset == fileSize && len(after.PendingLine) == 0 {
+	if after.Offset == fileSize && len(after.PendingLine) == 0 && !after.DiscardingLine {
 		after.UsageCommittedEOFSize = fileSize
 		after.UsageCommittedEOFKnown = true
 		if err := options.Context.Err(); err != nil {
@@ -713,6 +823,9 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 		remaining = 0
 	}
 	contentStart := after.Offset + int64(len(after.PendingLine))
+	if after.DiscardingLine {
+		contentStart = after.Offset + after.DiscardLineBytes
+	}
 	snapshotContentLimit := fileSize - contentStart
 	if snapshotContentLimit < 0 {
 		snapshotContentLimit = 0
@@ -751,19 +864,52 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 				break
 			}
 		}
+		// A final CR is the one alternate record terminator accepted by Python.
+		// Normalize it before either pending-line or oversized-line processing.
+		if !complete && !budgetCut && len(line) > 0 && line[len(line)-1] == '\r' &&
+			transcriptReadThroughSnapshotEOF(contentStart+contentSource.read, fileSize) {
+			complete = true
+		}
 		contentConsumed += lineBytes
-		if len(after.PendingLine)+len(line) > transcriptMaxPendingLineBytes {
-			return TranscriptScanResult{}, fmt.Errorf("transcript record exceeds %d-byte parser limit", transcriptMaxPendingLineBytes)
+		if !after.DiscardingLine && len(after.PendingLine)+len(line) > transcriptMaxPendingLineBytes {
+			after.DiscardingLine = true
+			after.DiscardLineBytes = int64(len(after.PendingLine))
+			appendDiscardLineTail(&after, after.PendingLine)
+			if source.Provider == "codex" {
+				if err := observeDiscardedCodexLine(&after, after.PendingLine); err != nil {
+					return TranscriptScanResult{}, err
+				}
+			}
+			after.PendingLine = nil
+		}
+		if after.DiscardingLine {
+			after.DiscardLineBytes += lineBytes
+			appendDiscardLineTail(&after, line)
+			if source.Provider == "codex" {
+				if err := observeDiscardedCodexLine(&after, line); err != nil {
+					return TranscriptScanResult{}, err
+				}
+			}
+			if complete {
+				if source.Provider == "codex" {
+					if finishErr := finishDiscardedCodexLine(source, &after, options, &result); finishErr != nil {
+						return TranscriptScanResult{}, finishErr
+					}
+				} else {
+					after.ClaudeSequence++
+				}
+				result.RecordsParsed++
+				after.Offset += after.DiscardLineBytes
+				clearDiscardedLine(&after)
+				continue
+			}
+			result.BudgetExhausted = budgetCut || !transcriptReadThroughSnapshotEOF(contentStart+contentSource.read, fileSize)
+			break
 		}
 		line = append(after.PendingLine, line...)
 		trimmed := bytes.TrimSpace(line)
 		// An EOF snapshot is not a record boundary: the writer may still append
 		// bytes, and Python leaves every unterminated JSONL row pending.
-		// A final CR is the one alternate terminator accepted by Python.
-		if !complete && !budgetCut && len(line) > 0 && line[len(line)-1] == '\r' &&
-			transcriptReadThroughSnapshotEOF(contentStart+contentSource.read, fileSize) {
-			complete = true
-		}
 		if !complete {
 			after.PendingLine = append(after.PendingLine[:0], line...)
 			result.BudgetExhausted = budgetCut || !transcriptReadThroughSnapshotEOF(contentStart+contentSource.read, fileSize)
@@ -799,34 +945,14 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 		if err != nil {
 			return TranscriptScanResult{}, err
 		}
-		if source.Provider == "codex" {
-			sequence := after.CodexSequence - 1
-			threadID := transcriptThreadIdentity(source, &after)
-			for index := range atoms {
-				atoms[index].EventID = fmt.Sprintf("codex:%s:%d", threadID, sequence)
-			}
+		if appendNormalizedTranscriptRecord(source, &after, record, options, &result, atoms) {
+			break
 		}
-		if source.Provider == "codex" && after.CodexSuppressForkHistory {
-			for _, atom := range atoms {
-				if tombstone, ok := usageAtomTombstone(atom); ok {
-					result.Tombstones = append(result.Tombstones, tombstone)
-				}
-			}
-			atoms = nil
-		}
-		if options.CodexForkRepairOnly {
-			atoms = nil
-			if codexInterAgentHandoff(record) {
-				after.CodexForkRepairComplete = true
-				break
-			}
-		}
-		result.Atoms = append(result.Atoms, atoms...)
 	}
 	if options.CodexForkRepairOnly && after.Offset >= fileSize && len(after.PendingLine) == 0 {
 		after.CodexForkRepairComplete = true
 	}
-	if after.Offset == fileSize && len(after.PendingLine) == 0 {
+	if after.Offset == fileSize && len(after.PendingLine) == 0 && !after.DiscardingLine {
 		after.UsageCommittedEOFSize = fileSize
 		after.UsageCommittedEOFKnown = true
 	}
@@ -849,7 +975,7 @@ func ScanTranscript(source TranscriptSource, state *TranscriptScannerState, opti
 		}
 	}
 	if (result.RecordsParsed >= options.MaxRecords || result.BytesRead >= options.MaxBytes) &&
-		after.Offset+int64(len(after.PendingLine)) < fileSize {
+		after.Offset+int64(len(after.PendingLine))+after.DiscardLineBytes < fileSize {
 		result.BudgetExhausted = true
 	}
 	if err := options.Context.Err(); err != nil {
@@ -869,6 +995,7 @@ func resetTranscriptContent(state *TranscriptScannerState) {
 	state.UsageCommittedEOFKnown = false
 	state.Prefix = nil
 	state.PendingLine = nil
+	clearDiscardedLine(state)
 	state.ParsedTail = nil
 	state.ClaudeUsage = nil
 	state.ClaudeOccurrences = nil
@@ -915,6 +1042,610 @@ func (r *transcriptCountingReader) Read(buffer []byte) (int, error) {
 // charged through the wrapped reader and may be reread later.
 func readTranscriptLine(ctx context.Context, reader *bufio.Reader, maxBytes int64) ([]byte, int64, bool, bool, error) {
 	return tailfile.ReadRecord(ctx, reader, maxBytes)
+}
+
+func appendDiscardLineTail(state *TranscriptScannerState, data []byte) {
+	if len(data) >= transcriptDiscardLineTailBytes {
+		state.DiscardLineTail = append(state.DiscardLineTail[:0], data[len(data)-transcriptDiscardLineTailBytes:]...)
+		return
+	}
+	state.DiscardLineTail = append(state.DiscardLineTail, data...)
+	if len(state.DiscardLineTail) > transcriptDiscardLineTailBytes {
+		state.DiscardLineTail = append(state.DiscardLineTail[:0], state.DiscardLineTail[len(state.DiscardLineTail)-transcriptDiscardLineTailBytes:]...)
+	}
+}
+
+func clearDiscardedLine(state *TranscriptScannerState) {
+	state.DiscardingLine = false
+	state.DiscardLineBytes = 0
+	state.DiscardLineTail = nil
+	state.DiscardLineProjection = nil
+	state.DiscardLineProjectionDone = false
+	state.DiscardJSONStack = nil
+	state.DiscardJSONLexical = discardLexNone
+	state.DiscardJSONNumberState = 0
+	state.DiscardJSONLiteral = ""
+	state.DiscardJSONLiteralIndex = 0
+	state.DiscardJSONString = false
+	state.DiscardJSONStringIsKey = false
+	state.DiscardJSONStringKeep = false
+	state.DiscardJSONStringEscape = false
+	state.DiscardJSONUnicodeLeft = 0
+	state.DiscardJSONStringUTF8 = nil
+	state.DiscardJSONStringRaw = nil
+	state.DiscardJSONStringLong = false
+	state.DiscardJSONRootStarted = false
+	state.DiscardJSONRootDone = false
+	state.DiscardJSONCompacted = false
+	state.DiscardJSONCapture = false
+	state.DiscardJSONCaptureDepth = 0
+}
+
+func observeDiscardedCodexLine(state *TranscriptScannerState, data []byte) error {
+	for _, value := range data {
+		if state.DiscardJSONRootDone {
+			if !transcriptJSONWhitespace(value) {
+				return fmt.Errorf("oversized transcript record has trailing data after its JSON object")
+			}
+			continue
+		}
+		if state.DiscardJSONLexical == discardLexNumber {
+			consumed, err := consumeDiscardJSONNumber(state, value)
+			if err != nil {
+				return err
+			}
+			if consumed {
+				if state.DiscardJSONCapture {
+					if err := appendDiscardLineProjectionByte(state, value); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+		}
+		if state.DiscardJSONLexical == discardLexLiteral {
+			if state.DiscardJSONLiteralIndex >= len(state.DiscardJSONLiteral) || value != state.DiscardJSONLiteral[state.DiscardJSONLiteralIndex] {
+				return fmt.Errorf("oversized transcript record contains malformed JSON literal")
+			}
+			if state.DiscardJSONCapture {
+				if err := appendDiscardLineProjectionByte(state, value); err != nil {
+					return err
+				}
+			}
+			state.DiscardJSONLiteralIndex++
+			if state.DiscardJSONLiteralIndex == len(state.DiscardJSONLiteral) {
+				state.DiscardJSONLexical = discardLexNone
+				state.DiscardJSONLiteral = ""
+				state.DiscardJSONLiteralIndex = 0
+				if err := completeDiscardJSONValue(state); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if state.DiscardJSONString {
+			closing := value == '"' && !state.DiscardJSONStringEscape && state.DiscardJSONUnicodeLeft == 0
+			if state.DiscardJSONCapture {
+				if err := appendDiscardLineProjectionByte(state, value); err != nil {
+					return err
+				}
+			}
+			if err := consumeDiscardJSONStringByte(state, value); err != nil {
+				return err
+			}
+			if closing {
+				if err := completeDiscardJSONString(state); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if transcriptJSONWhitespace(value) {
+			continue
+		}
+		if state.DiscardJSONCapture {
+			if err := appendDiscardLineProjectionByte(state, value); err != nil {
+				return err
+			}
+		}
+		if state.DiscardJSONLexical == discardLexNumber {
+			if err := completeDiscardJSONNumber(state); err != nil {
+				return err
+			}
+		}
+		if value == '"' && discardJSONObjectExpectsKey(state) {
+			state.DiscardJSONString = true
+			state.DiscardJSONStringIsKey = true
+			state.DiscardJSONStringKeep = true
+			state.DiscardJSONStringRaw = state.DiscardJSONStringRaw[:0]
+			state.DiscardJSONStringLong = false
+			continue
+		}
+		handled, err := consumeDiscardJSONStructureByte(state, value)
+		if err != nil {
+			return err
+		}
+		if handled {
+			continue
+		}
+		if !canStartDiscardJSONValue(state) {
+			return fmt.Errorf("oversized transcript record has malformed JSON structure")
+		}
+		childPath, target, err := beginDiscardJSONValue(state, value)
+		if err != nil {
+			return err
+		}
+		if target {
+			if err := appendDiscardLineProjectionByte(state, value); err != nil {
+				return err
+			}
+		}
+		switch value {
+		case '{':
+			if len(state.DiscardJSONStack) == 0 {
+				if state.DiscardJSONRootStarted {
+					return fmt.Errorf("oversized transcript record has multiple JSON roots")
+				}
+				state.DiscardJSONRootStarted = true
+				childPath = discardPathRoot
+			}
+			if len(state.DiscardJSONStack) >= transcriptDiscardJSONMaxDepth {
+				return fmt.Errorf("oversized transcript record exceeds JSON nesting limit")
+			}
+			state.DiscardJSONStack = append(state.DiscardJSONStack, transcriptDiscardJSONFrame{Kind: discardFrameObject, Expect: discardExpectObjectKeyOrEnd, Path: childPath})
+		case '[':
+			if len(state.DiscardJSONStack) == 0 {
+				return fmt.Errorf("oversized Codex transcript root is not an object")
+			}
+			if len(state.DiscardJSONStack) >= transcriptDiscardJSONMaxDepth {
+				return fmt.Errorf("oversized transcript record exceeds JSON nesting limit")
+			}
+			state.DiscardJSONStack = append(state.DiscardJSONStack, transcriptDiscardJSONFrame{Kind: discardFrameArray, Expect: discardExpectArrayValueOrEnd, Path: childPath})
+		case '"':
+			state.DiscardJSONString = true
+			state.DiscardJSONStringIsKey = false
+			state.DiscardJSONStringKeep = discardJSONRootTypeValue(state)
+			state.DiscardJSONStringRaw = state.DiscardJSONStringRaw[:0]
+			state.DiscardJSONStringLong = false
+		case 't', 'f', 'n':
+			state.DiscardJSONLexical = discardLexLiteral
+			switch value {
+			case 't':
+				state.DiscardJSONLiteral = "true"
+			case 'f':
+				state.DiscardJSONLiteral = "false"
+			case 'n':
+				state.DiscardJSONLiteral = "null"
+			}
+			state.DiscardJSONLiteralIndex = 1
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			state.DiscardJSONLexical = discardLexNumber
+			state.DiscardJSONNumberState = startDiscardJSONNumber(value)
+		case ':':
+			if len(state.DiscardJSONStack) == 0 {
+				return fmt.Errorf("oversized transcript record has a misplaced JSON colon")
+			}
+			frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+			if frame.Kind != discardFrameObject || frame.Expect != discardExpectObjectColon {
+				return fmt.Errorf("oversized transcript record has a misplaced JSON colon")
+			}
+			frame.Expect = discardExpectObjectValue
+		case ',':
+			if len(state.DiscardJSONStack) == 0 {
+				return fmt.Errorf("oversized transcript record has a misplaced JSON comma")
+			}
+			frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+			switch {
+			case frame.Kind == discardFrameObject && frame.Expect == discardExpectObjectCommaOrEnd:
+				frame.Expect = discardExpectObjectKey
+			case frame.Kind == discardFrameArray && frame.Expect == discardExpectArrayCommaOrEnd:
+				frame.Expect = discardExpectArrayValue
+			default:
+				return fmt.Errorf("oversized transcript record has a misplaced JSON comma")
+			}
+		case '}':
+			if len(state.DiscardJSONStack) == 0 {
+				return fmt.Errorf("oversized transcript record has a misplaced JSON object close")
+			}
+			frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+			if frame.Kind != discardFrameObject || frame.Expect != discardExpectObjectKeyOrEnd && frame.Expect != discardExpectObjectCommaOrEnd {
+				return fmt.Errorf("oversized transcript record has a malformed JSON object")
+			}
+			state.DiscardJSONStack = state.DiscardJSONStack[:len(state.DiscardJSONStack)-1]
+			if err := completeDiscardJSONValue(state); err != nil {
+				return err
+			}
+		case ']':
+			if len(state.DiscardJSONStack) == 0 {
+				return fmt.Errorf("oversized transcript record has a misplaced JSON array close")
+			}
+			frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+			if frame.Kind != discardFrameArray || frame.Expect != discardExpectArrayValueOrEnd && frame.Expect != discardExpectArrayCommaOrEnd {
+				return fmt.Errorf("oversized transcript record has a malformed JSON array")
+			}
+			state.DiscardJSONStack = state.DiscardJSONStack[:len(state.DiscardJSONStack)-1]
+			if err := completeDiscardJSONValue(state); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("oversized transcript record contains malformed JSON value")
+		}
+	}
+	return nil
+}
+
+func transcriptJSONWhitespace(value byte) bool {
+	return value == ' ' || value == '\t' || value == '\r' || value == '\n'
+}
+
+func discardJSONObjectExpectsKey(state *TranscriptScannerState) bool {
+	if len(state.DiscardJSONStack) == 0 {
+		return false
+	}
+	frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+	return frame.Kind == discardFrameObject && (frame.Expect == discardExpectObjectKeyOrEnd || frame.Expect == discardExpectObjectKey)
+}
+
+func canStartDiscardJSONValue(state *TranscriptScannerState) bool {
+	if len(state.DiscardJSONStack) == 0 {
+		return !state.DiscardJSONRootStarted
+	}
+	frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+	if frame.Kind == discardFrameObject {
+		return frame.Expect == discardExpectObjectValue
+	}
+	return frame.Expect == discardExpectArrayValueOrEnd || frame.Expect == discardExpectArrayValue
+}
+
+func consumeDiscardJSONStructureByte(state *TranscriptScannerState, value byte) (bool, error) {
+	switch value {
+	case ':':
+		if len(state.DiscardJSONStack) == 0 {
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON colon")
+		}
+		frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		if frame.Kind != discardFrameObject || frame.Expect != discardExpectObjectColon {
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON colon")
+		}
+		frame.Expect = discardExpectObjectValue
+		return true, nil
+	case ',':
+		if len(state.DiscardJSONStack) == 0 {
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON comma")
+		}
+		frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		switch {
+		case frame.Kind == discardFrameObject && frame.Expect == discardExpectObjectCommaOrEnd:
+			frame.Expect = discardExpectObjectKey
+		case frame.Kind == discardFrameArray && frame.Expect == discardExpectArrayCommaOrEnd:
+			frame.Expect = discardExpectArrayValue
+		default:
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON comma")
+		}
+		return true, nil
+	case '}':
+		if len(state.DiscardJSONStack) == 0 {
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON object close")
+		}
+		frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		if frame.Kind != discardFrameObject || frame.Expect != discardExpectObjectKeyOrEnd && frame.Expect != discardExpectObjectCommaOrEnd {
+			return true, fmt.Errorf("oversized transcript record has a malformed JSON object")
+		}
+		state.DiscardJSONStack = state.DiscardJSONStack[:len(state.DiscardJSONStack)-1]
+		return true, completeDiscardJSONValue(state)
+	case ']':
+		if len(state.DiscardJSONStack) == 0 {
+			return true, fmt.Errorf("oversized transcript record has a misplaced JSON array close")
+		}
+		frame := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		if frame.Kind != discardFrameArray || frame.Expect != discardExpectArrayValueOrEnd && frame.Expect != discardExpectArrayCommaOrEnd {
+			return true, fmt.Errorf("oversized transcript record has a malformed JSON array")
+		}
+		state.DiscardJSONStack = state.DiscardJSONStack[:len(state.DiscardJSONStack)-1]
+		return true, completeDiscardJSONValue(state)
+	default:
+		return false, nil
+	}
+}
+
+func beginDiscardJSONValue(state *TranscriptScannerState, first byte) (byte, bool, error) {
+	if len(state.DiscardJSONStack) == 0 {
+		if first != '{' {
+			return discardPathOther, false, fmt.Errorf("oversized Codex transcript root is not an object")
+		}
+		return discardJSONContainerPath(state, first), false, nil
+	}
+	parent := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+	if parent.Kind == discardFrameObject && parent.Path == discardPathRoot && parent.Key == "type" {
+		state.DiscardJSONCompacted = false
+	}
+	if parent.Kind == discardFrameObject && parent.Path == discardPathRoot && parent.Key == "payload" {
+		state.DiscardLineProjection = nil
+		state.DiscardLineProjectionDone = false
+		state.DiscardJSONCapture = false
+		state.DiscardJSONCaptureDepth = 0
+	}
+	if parent.Kind == discardFrameObject && parent.Path == discardPathPayload && parent.Key == "latest_token_usage_record" {
+		state.DiscardLineProjection = nil
+		state.DiscardLineProjectionDone = false
+		state.DiscardJSONCapture = true
+		state.DiscardJSONCaptureDepth = len(state.DiscardJSONStack)
+		return discardPathOther, true, nil
+	}
+	if first == '{' {
+		return discardJSONContainerPath(state, first), false, nil
+	}
+	return discardPathOther, false, nil
+}
+
+func discardJSONRootTypeValue(state *TranscriptScannerState) bool {
+	if len(state.DiscardJSONStack) != 1 {
+		return false
+	}
+	frame := state.DiscardJSONStack[0]
+	return frame.Kind == discardFrameObject && frame.Path == discardPathRoot && frame.Key == "type"
+}
+
+func appendDiscardLineProjectionByte(state *TranscriptScannerState, value byte) error {
+	if len(state.DiscardLineProjection) >= transcriptCodexUsageProjectionBytes {
+		return fmt.Errorf("oversized Codex latest token usage record exceeds %d-byte projection limit", transcriptCodexUsageProjectionBytes)
+	}
+	state.DiscardLineProjection = append(state.DiscardLineProjection, value)
+	return nil
+}
+
+func consumeDiscardJSONStringByte(state *TranscriptScannerState, value byte) error {
+	if len(state.DiscardJSONStringUTF8) > 0 {
+		state.DiscardJSONStringUTF8 = append(state.DiscardJSONStringUTF8, value)
+		if utf8.FullRune(state.DiscardJSONStringUTF8) {
+			runeValue, size := utf8.DecodeRune(state.DiscardJSONStringUTF8)
+			if runeValue == utf8.RuneError && size == 1 {
+				return fmt.Errorf("oversized transcript record contains invalid UTF-8 in a JSON string")
+			}
+			state.DiscardJSONStringUTF8 = nil
+		}
+	} else if state.DiscardJSONUnicodeLeft == 0 && !state.DiscardJSONStringEscape && value >= utf8.RuneSelf {
+		candidate := []byte{value}
+		if utf8.FullRune(candidate) {
+			runeValue, size := utf8.DecodeRune(candidate)
+			if runeValue == utf8.RuneError && size == 1 {
+				return fmt.Errorf("oversized transcript record contains invalid UTF-8 in a JSON string")
+			}
+		} else {
+			state.DiscardJSONStringUTF8 = candidate
+		}
+	}
+	if state.DiscardJSONUnicodeLeft > 0 {
+		if !isHexDigit(value) {
+			return fmt.Errorf("oversized transcript record has an invalid JSON unicode escape")
+		}
+		state.DiscardJSONUnicodeLeft--
+	} else if state.DiscardJSONStringEscape {
+		state.DiscardJSONStringEscape = false
+		switch value {
+		case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+		case 'u':
+			state.DiscardJSONUnicodeLeft = 4
+		default:
+			return fmt.Errorf("oversized transcript record has an invalid JSON escape")
+		}
+	} else if value == '\\' {
+		state.DiscardJSONStringEscape = true
+	} else if value == '"' {
+		state.DiscardJSONString = false
+	} else if value < 0x20 {
+		return fmt.Errorf("oversized transcript record contains an unescaped JSON control byte")
+	}
+	if value != '"' && state.DiscardJSONStringKeep && !state.DiscardJSONStringLong {
+		if len(state.DiscardJSONStringRaw) == transcriptDiscardJSONTokenBytes {
+			state.DiscardJSONStringLong = true
+			state.DiscardJSONStringRaw = nil
+		} else {
+			state.DiscardJSONStringRaw = append(state.DiscardJSONStringRaw, value)
+		}
+	}
+	return nil
+}
+
+func completeDiscardJSONString(state *TranscriptScannerState) error {
+	var value string
+	if !state.DiscardJSONStringLong {
+		raw := make([]byte, 0, len(state.DiscardJSONStringRaw)+2)
+		raw = append(raw, '"')
+		raw = append(raw, state.DiscardJSONStringRaw...)
+		raw = append(raw, '"')
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return fmt.Errorf("oversized transcript record has a malformed JSON string")
+		}
+	}
+	if state.DiscardJSONStringIsKey {
+		if len(state.DiscardJSONStack) == 0 {
+			return fmt.Errorf("oversized transcript record has a JSON key outside an object")
+		}
+		frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		if frame.Kind != discardFrameObject || frame.Expect != discardExpectObjectKeyOrEnd && frame.Expect != discardExpectObjectKey {
+			return fmt.Errorf("oversized transcript record has a misplaced JSON key")
+		}
+		frame.Key = value
+		frame.Expect = discardExpectObjectColon
+	} else {
+		if discardJSONRootTypeValue(state) {
+			state.DiscardJSONCompacted = value == "compacted"
+		}
+		if err := completeDiscardJSONValue(state); err != nil {
+			return err
+		}
+	}
+	state.DiscardJSONString = false
+	state.DiscardJSONStringIsKey = false
+	state.DiscardJSONStringKeep = false
+	state.DiscardJSONStringEscape = false
+	state.DiscardJSONUnicodeLeft = 0
+	if len(state.DiscardJSONStringUTF8) != 0 {
+		return fmt.Errorf("oversized transcript record ends a JSON string in incomplete UTF-8")
+	}
+	state.DiscardJSONStringRaw = nil
+	state.DiscardJSONStringLong = false
+	return nil
+}
+
+func completeDiscardJSONValue(state *TranscriptScannerState) error {
+	if len(state.DiscardJSONStack) == 0 {
+		state.DiscardJSONRootDone = true
+	} else {
+		frame := &state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+		switch {
+		case frame.Kind == discardFrameObject && frame.Expect == discardExpectObjectValue:
+			frame.Expect = discardExpectObjectCommaOrEnd
+			frame.Key = ""
+		case frame.Kind == discardFrameArray && (frame.Expect == discardExpectArrayValueOrEnd || frame.Expect == discardExpectArrayValue):
+			frame.Expect = discardExpectArrayCommaOrEnd
+		default:
+			return fmt.Errorf("oversized transcript record has malformed JSON value placement")
+		}
+	}
+	if state.DiscardJSONCapture && len(state.DiscardJSONStack) == state.DiscardJSONCaptureDepth {
+		state.DiscardJSONCapture = false
+		state.DiscardJSONCaptureDepth = 0
+		state.DiscardLineProjectionDone = true
+	}
+	return nil
+}
+
+func completeDiscardJSONNumber(state *TranscriptScannerState) error {
+	switch state.DiscardJSONNumberState {
+	case discardNumberZero, discardNumberInteger, discardNumberFraction, discardNumberExponentDigits:
+		state.DiscardJSONLexical = discardLexNone
+		state.DiscardJSONNumberState = 0
+		return completeDiscardJSONValue(state)
+	default:
+		return fmt.Errorf("oversized transcript record has an incomplete JSON number")
+	}
+}
+
+func startDiscardJSONNumber(value byte) byte {
+	switch value {
+	case '-':
+		return discardNumberMinus
+	case '0':
+		return discardNumberZero
+	default:
+		return discardNumberInteger
+	}
+}
+
+func consumeDiscardJSONNumber(state *TranscriptScannerState, value byte) (bool, error) {
+	stateValue := state.DiscardJSONNumberState
+	switch {
+	case value >= '0' && value <= '9':
+		switch stateValue {
+		case discardNumberMinus:
+			if value == '0' {
+				state.DiscardJSONNumberState = discardNumberZero
+			} else {
+				state.DiscardJSONNumberState = discardNumberInteger
+			}
+		case discardNumberZero:
+			return false, fmt.Errorf("oversized transcript record has a leading zero in a JSON number")
+		case discardNumberInteger, discardNumberFraction, discardNumberExponentDigits:
+		case discardNumberDot:
+			state.DiscardJSONNumberState = discardNumberFraction
+		case discardNumberExponent, discardNumberExponentSign:
+			state.DiscardJSONNumberState = discardNumberExponentDigits
+		default:
+			return false, fmt.Errorf("oversized transcript record has a malformed JSON number")
+		}
+		return true, nil
+	case value == '.' && (stateValue == discardNumberZero || stateValue == discardNumberInteger):
+		state.DiscardJSONNumberState = discardNumberDot
+		return true, nil
+	case (value == 'e' || value == 'E') && (stateValue == discardNumberZero || stateValue == discardNumberInteger || stateValue == discardNumberFraction):
+		state.DiscardJSONNumberState = discardNumberExponent
+		return true, nil
+	case (value == '+' || value == '-') && stateValue == discardNumberExponent:
+		state.DiscardJSONNumberState = discardNumberExponentSign
+		return true, nil
+	case transcriptJSONWhitespace(value) || value == ',' || value == ']' || value == '}':
+		return false, completeDiscardJSONNumber(state)
+	default:
+		return false, fmt.Errorf("oversized transcript record has a malformed JSON number")
+	}
+}
+
+func discardJSONContainerPath(state *TranscriptScannerState, first byte) byte {
+	if len(state.DiscardJSONStack) == 0 {
+		return discardPathRoot
+	}
+	parent := state.DiscardJSONStack[len(state.DiscardJSONStack)-1]
+	if parent.Kind == discardFrameObject && parent.Path == discardPathRoot && parent.Key == "payload" && first == '{' {
+		return discardPathPayload
+	}
+	return discardPathOther
+}
+
+func isHexDigit(value byte) bool {
+	return value >= '0' && value <= '9' || value >= 'a' && value <= 'f' || value >= 'A' && value <= 'F'
+}
+
+func appendNormalizedTranscriptRecord(source TranscriptSource, state *TranscriptScannerState, record map[string]any, options TranscriptScanOptions, result *TranscriptScanResult, atoms []UsageAtom) bool {
+	if source.Provider == "codex" {
+		sequence := state.CodexSequence - 1
+		threadID := transcriptThreadIdentity(source, state)
+		for index := range atoms {
+			atoms[index].EventID = fmt.Sprintf("codex:%s:%d", threadID, sequence)
+		}
+	}
+	if source.Provider == "codex" && state.CodexSuppressForkHistory {
+		for _, atom := range atoms {
+			if tombstone, ok := usageAtomTombstone(atom); ok {
+				result.Tombstones = append(result.Tombstones, tombstone)
+			}
+		}
+		atoms = nil
+	}
+	if options.CodexForkRepairOnly {
+		atoms = nil
+		if codexInterAgentHandoff(record) {
+			state.CodexForkRepairComplete = true
+			return true
+		}
+	}
+	result.Atoms = append(result.Atoms, atoms...)
+	return false
+}
+
+func finishDiscardedCodexLine(source TranscriptSource, state *TranscriptScannerState, options TranscriptScanOptions, result *TranscriptScanResult) error {
+	if source.Provider != "codex" || !state.DiscardJSONRootDone || len(state.DiscardJSONStack) != 0 || state.DiscardJSONLexical != discardLexNone || state.DiscardJSONString || !state.DiscardJSONCompacted || !state.DiscardLineProjectionDone {
+		return fmt.Errorf("oversized transcript record has no valid direct Codex compacted usage projection")
+	}
+	var record map[string]any
+	if err := json.Unmarshal(state.DiscardLineProjection, &record); err != nil {
+		return fmt.Errorf("decode oversized Codex latest token usage record: %w", err)
+	}
+	payload, _ := record["payload"].(map[string]any)
+	threadUsage, hasThreadUsage := payload["thread_token_usage"].(map[string]any)
+	usage, hasUsage := payload["usage"].(map[string]any)
+	current, transition := codexUsageCounters(threadUsage), codexUsageCounters(usage)
+	if record["type"] != "token_usage_record" || !hasThreadUsage || !hasUsage || len(current) == 0 || len(transition) == 0 {
+		return fmt.Errorf("oversized Codex latest token usage record lacks thread and transition counters")
+	}
+	if len(codexUsageDomains(state)["thread"]) == 0 {
+		baseline := cloneCounters(current)
+		for key, value := range transition {
+			if value < 0 || current[key] < value {
+				return fmt.Errorf("oversized Codex latest token usage record has an invalid transition baseline")
+			}
+			baseline[key] = current[key] - value
+		}
+		state.CodexUsageDomains["thread"] = baseline
+	}
+	state.CodexSequence++
+	atoms, err := normalizeTranscriptRecord(source, state, record)
+	if err != nil {
+		return err
+	}
+	appendNormalizedTranscriptRecord(source, state, record, options, result, atoms)
+	return nil
 }
 
 // transcriptLineMayContainUsage is a cheap lexical gate for the JSONL hot
@@ -1819,6 +2550,11 @@ func cloneTranscriptState(state TranscriptScannerState) TranscriptScannerState {
 	copyState.Prefix = append([]byte(nil), state.Prefix...)
 	copyState.PrefixCompressed = append([]byte(nil), state.PrefixCompressed...)
 	copyState.PendingLine = append([]byte(nil), state.PendingLine...)
+	copyState.DiscardLineTail = append([]byte(nil), state.DiscardLineTail...)
+	copyState.DiscardLineProjection = append([]byte(nil), state.DiscardLineProjection...)
+	copyState.DiscardJSONStack = append([]transcriptDiscardJSONFrame(nil), state.DiscardJSONStack...)
+	copyState.DiscardJSONStringUTF8 = append([]byte(nil), state.DiscardJSONStringUTF8...)
+	copyState.DiscardJSONStringRaw = append([]byte(nil), state.DiscardJSONStringRaw...)
 	copyState.ParsedTail = append([]byte(nil), state.ParsedTail...)
 	copyState.ParsedTailCompressed = append([]byte(nil), state.ParsedTailCompressed...)
 	copyState.ClaudeUsage = make(map[string]UsageCounters, len(state.ClaudeUsage))

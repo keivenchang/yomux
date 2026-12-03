@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from yomux_lib.tmux import sessions
+from tools.tmux import sessions
 
 
 @pytest.mark.parametrize("payload", [b"null", b"[]", b"1", b'"text"', b"\xff"])

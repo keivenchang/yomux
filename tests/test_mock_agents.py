@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -18,9 +19,9 @@ from tests.helpers.mock_agents import short_tmux_socket_path
 from tests.helpers.mock_agents import tmux_cmd
 from tests.helpers.mock_agents import wait_for_mockcase_render
 
-from yomux_lib.agent_tui import classify_agent_pane
-from yomux_lib.approval.prompt_detector import model_capacity_notice_visible
-from yomux_lib.tmux_utils import PRODUCT_TMUX_SOCKET_ENV
+from tools.tmux.agent_tui import classify_agent_pane
+from tools.approval.prompt_detector import model_capacity_notice_visible
+from tools.tmux.tmux_utils import PRODUCT_TMUX_SOCKET_ENV
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -166,6 +167,64 @@ def test_codex_capacity_live_composer_in_private_tmux(monkeypatch, tmp_path, sce
             else:
                 assert model_capacity_notice_visible(captured.stdout)
         tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "/exit", "Enter")
+    finally:
+        tmux_cmd(tmux_binary, socket_path, "kill-server")
+        shutil.rmtree(socket_path.parent, ignore_errors=True)
+
+
+def test_codex_finished_turn_prints_worked_for_separator(monkeypatch, capsys):
+    # Real Codex ends a turn with `─ Worked for <duration> ───`; YOmux reads that line as the
+    # completed-turn marker. A plain rule left a finished mock with no completion evidence.
+    monkeypatch.setattr(mock_agent_common, "PERMISSION_STYLE", "codex")
+    monkeypatch.setattr(mock_agent_common, "terminal_width", lambda: 40)
+    monkeypatch.setattr(mock_agent_common, "print_codex_working", lambda *_args, **_kwargs: "")
+
+    mock_agent_common.cmd_codex_sleep("3")
+
+    rows = capsys.readouterr().out.splitlines()
+    ran = rows.index("• Ran sleep 3")
+    assert rows[ran + 1:ran + 4] == ["  └ (no output)", "", "─ Worked for 3s " + "─" * 24]
+
+
+def test_codex_yesno_approval_matches_real_capture_in_private_tmux(monkeypatch, tmp_path):
+    """The approval modal scrolls the transcript instead of overwriting it and replaces the composer."""
+    tmux_binary = shutil.which("tmux")
+    if not tmux_binary:
+        pytest.skip("tmux is not installed")
+    socket_path = short_tmux_socket_path("yoapproval")
+    session = f"yt-{os.getpid()}-{uuid.uuid4().hex[:8]}-1"
+    monkeypatch.setenv(PRODUCT_TMUX_SOCKET_ENV, str(socket_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    command = shlex.join([sys.executable, str(TOOLS_DIR / "codex.py"), "--mock"])
+    created = tmux_cmd(tmux_binary, socket_path, "new-session", "-d", "-s", session, "-x", "100", "-y", "34", command)
+    assert created.returncode == 0, created.stderr
+    try:
+        ready, pane = wait_for_mockcase_render(tmux_binary, socket_path, session, "Explain this codebase")
+        assert ready, pane
+        # A long listing fills the transcript first, as in the user's repro.
+        sent = tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "mock list", "Enter")
+        assert sent.returncode == 0, sent.stderr
+        ready, pane = wait_for_mockcase_render(tmux_binary, socket_path, session, "Scripted capacity scenarios")
+        assert ready, pane
+        sent = tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "yesno", "Enter")
+        assert sent.returncode == 0, sent.stderr
+        ready, pane = wait_for_mockcase_render(tmux_binary, socket_path, session, "Press enter to confirm or esc to cancel")
+        assert ready, pane
+        captured = tmux_cmd(tmux_binary, socket_path, "capture-pane", "-p", "-t", session)
+        assert captured.returncode == 0, captured.stderr
+        rows = [line.rstrip() for line in captured.stdout.splitlines()]
+        visible = [line for line in rows if line]
+        assert visible[-1] == "  Press enter to confirm or esc to cancel", rows
+        assert "Explain this codebase" not in captured.stdout
+        assert "› yesno" in rows
+        assert "• Mock build script — 3 steps, each needs Yes/No." in rows
+        running = rows.index("◦ Running mkdir -p build/output")
+        assert rows[running - 2:running] == ["", ""]
+        detected = classify_mockcase_until({"pane_target": session, "agent_kind": "codex"}, "approval")
+        assert detected.screen["key"] == "approval"
+        tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "y")
+        ready, pane = wait_for_mockcase_render(tmux_binary, socket_path, session, "✔ You approved codex to run mkdir -p build/output this time")
+        assert ready, pane
     finally:
         tmux_cmd(tmux_binary, socket_path, "kill-server")
         shutil.rmtree(socket_path.parent, ignore_errors=True)
@@ -2121,7 +2180,9 @@ def test_opencode_sleep_adds_its_submitted_prompt_when_called_directly(monkeypat
     assert state["opencode_history"] == "sleep 10"
 
 
-def test_codex_permission_prompt_reserves_footer(monkeypatch):
+def test_codex_permission_prompt_replaces_composer_like_real_capture(monkeypatch):
+    # Real codex-cli 0.141 shell approvals end with `Press enter to confirm or esc to cancel`;
+    # the composer and model footer are not drawn below the modal.
     class TtyBuffer(io.StringIO):
         def isatty(self):
             return True
@@ -2143,15 +2204,14 @@ def test_codex_permission_prompt_reserves_footer(monkeypatch):
     rendered = output.getvalue()
     assert "• Mock build script — 1 step" in rendered
     assert "● Mock build script" not in rendered
-    assert "\x1b[1;1H  Would you like to run the following command?" in rendered
-    assert "\x1b[3;1H  $ mkdir -p build/output" in rendered
-    assert "\x1b[5;1H› 1. Yes, proceed (y)" in rendered
-    assert "\x1b[6;1H  2. Yes, and don't ask again" in rendered
-    assert "\x1b[8;1H  Press enter to confirm or esc to cancel" in rendered
-    assert "\x1b[9;1H\x1b[2K" in rendered
-    assert "\x1b[10;1H\x1b[2K› \x1b[2mExplain this codebase\x1b[0m" in rendered
-    assert "\x1b[11;1H\x1b[2K" in rendered
-    assert "\x1b[12;1H\x1b[2K  gpt-5.5 xhigh · ~/yolomux.dev8002" in rendered
+    assert "\x1b[1;1H◦ Running mkdir -p build/output" in rendered
+    assert "\x1b[4;1H  Would you like to run the following command?" in rendered
+    assert "\x1b[6;1H  $ mkdir -p build/output" in rendered
+    assert "\x1b[8;1H› 1. Yes, proceed (y)" in rendered
+    assert "\x1b[9;1H  2. Yes, and don't ask again" in rendered
+    assert "\x1b[12;1H  Press enter to confirm or esc to cancel" in rendered
+    assert "Explain this codebase" not in rendered
+    assert "gpt-5.5 xhigh" not in rendered
     assert "prompt_top_row" in state
     assert "prompt_bottom_row" in state
 
@@ -2359,7 +2419,7 @@ def test_claude_permission_approval_preserves_footer_before_work(monkeypatch):
     monkeypatch.setattr(mock_agent_common, "PROMPT_GLYPH", "❯")
     monkeypatch.setattr(mock_agent_common, "terminal_width", lambda: 80)
     monkeypatch.setattr(mock_agent_common, "terminal_height", lambda: 12)
-    monkeypatch.setattr(mock_agent_common, "run_with_agent_working_status", lambda _command, _use_real: ("(No output)", 2))
+    monkeypatch.setattr(mock_agent_common, "run_with_agent_working_status", lambda _command, _use_real, _state=None: ("(No output)", 2))
     state = {
         "pending": "permission",
         "command": "sleep 2",
@@ -2377,6 +2437,45 @@ def test_claude_permission_approval_preserves_footer_before_work(monkeypatch):
     assert "tmux focus-events off" not in rendered
     assert "? for shortcuts · ← for agents" in rendered
     assert "● Bash(sleep 2)" in rendered
+
+
+def test_claude_approved_command_uses_live_working_block(monkeypatch):
+    class TtyBuffer(io.StringIO):
+        def isatty(self):
+            return True
+
+    output = TtyBuffer()
+    monkeypatch.setattr(sys, "stdout", output)
+    monkeypatch.setattr(mock_agent_common, "PERMISSION_STYLE", "claude")
+    monkeypatch.setattr(mock_agent_common, "PROMPT_GLYPH", "❯")
+    monkeypatch.setattr(mock_agent_common, "terminal_width", lambda: 80)
+    monkeypatch.setattr(mock_agent_common, "terminal_height", lambda: 12)
+    frame_written = threading.Event()
+    write_block = mock_agent_common.write_claude_working_block
+
+    def recording_write_block(seconds, state):
+        row = write_block(seconds, state)
+        frame_written.set()
+        return row
+
+    def command_after_first_frame(_command):
+        assert frame_written.wait(5)
+        return "(No output)"
+
+    monkeypatch.setattr(mock_agent_common, "write_claude_working_block", recording_write_block)
+    monkeypatch.setattr(mock_agent_common, "result_for_command", command_after_first_frame)
+    state = {"claude_working_verb": "unused"}
+
+    result, _elapsed = mock_agent_common.run_with_agent_working_status("sleep 2", False, state)
+
+    rendered = output.getvalue()
+    assert result == "(No output)"
+    # The counter row sits directly above the composer rule, keeps the idle footer chrome,
+    # and never prints the old two-row block whose newline scrolled each frame into the transcript.
+    assert "⎿  Tip:" not in rendered
+    assert "tokens)" in rendered
+    assert "? for shortcuts · ← for agents" in rendered
+    assert "claude_working" not in state
 
 
 def test_claude_question_mark_renders_shortcuts_overlay(monkeypatch, capsys):

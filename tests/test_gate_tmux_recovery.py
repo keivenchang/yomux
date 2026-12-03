@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from yomux_lib import tmux
+from tools import tmux
 
 
 @pytest.mark.xfail(strict=True, reason="Deferred: revision-bound Go recovery and shared live/Lost identity are not implemented.")

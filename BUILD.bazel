@@ -1,6 +1,8 @@
+load("@rules_go//go:def.bzl", "TOOLS_NOGO", "nogo")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//:tools/bazel_rules.bzl", "frontend_assets", "native_python_binary", "native_python_test", "runtime_tree")
+load("//:tools/developer_python_sources.bzl", "DEVELOPER_PYTHON_FILES", "DEVELOPER_PYTHON_GLOBS")
 
 exports_files([
     "version.yaml",
@@ -8,8 +10,28 @@ exports_files([
     "tools/bazel_runtime_toolchain.bzl",
     "static_src/js/yomux/10_core_utils.js",
     "static_src/js/yomux/20_layout_state.js",
-    "yomux_lib/version.py",
+    "tools/product_version.py",
 ])
+
+nogo(
+    name = "go_vet",
+    visibility = ["//visibility:public"],
+    # Standard vet passes exposed by rules_go; cgocall is not supported by its raw-source API.
+    deps = [
+        analyzer
+        for analyzer in TOOLS_NOGO
+        if analyzer.split("/")[-1].split(":")[0] not in [
+            "atomicalign",
+            "buildssa",
+            "ctrlflow",
+            "deepequalerrors",
+            "findcall",
+            "inspect",
+            "nilness",
+            "sortslice",
+        ]
+    ],
+)
 
 toolchain_type(
     name = "runtime_toolchain_type",
@@ -48,14 +70,40 @@ filegroup(
 )
 
 filegroup(
+    name = "python_infra_bootstrap",
+    srcs = [
+        "tools/infra/__init__.py",
+        "tools/infra/atomic_file.py",
+        "tools/infra/filesystem_preflight.py",
+        "tools/infra/host_identity.py",
+        "tools/infra/numeric.py",
+        "tools/infra/root_paths.py",
+        "tools/infra/worktree_writer.py",
+        "tools/instance_isolation.py",
+        "tools/product_environment.py",
+        "tools/product_namespace.json",
+    ],
+)
+
+filegroup(
+    name = "developer_python_modules",
+    testonly = True,
+    srcs = [
+        "tools/developer_python_sources.bzl",
+        ":python_infra_bootstrap",
+    ] + DEVELOPER_PYTHON_FILES + glob(DEVELOPER_PYTHON_GLOBS),
+)
+
+filegroup(
     name = "python_test_support",
     testonly = True,
     srcs = [
         "assets/runtime/internal_rates_2026-09-10.json",
         "version.yaml",
+        ":developer_python_modules",
         ":runtime_assets",
         "//cmd/yomux-go:runtime_limits.json",
-    ] + glob(["yomux_lib/**/*.py"]),
+    ],
 )
 
 filegroup(
@@ -121,9 +169,10 @@ filegroup(
     testonly = True,
     srcs = [
         "version.yaml",
+        ":developer_python_modules",
         ":runtime_assets",
         "//cmd/yomux-go:runtime_limits.json",
-    ] + glob(["yomux_lib/**/*.py"]),
+    ],
 )
 
 filegroup(
@@ -153,10 +202,8 @@ filegroup(
         "tests/fixtures/settings_native_contract.json",
         ":go_test_python_support",
         ":go_test_tool_inputs",
-    ] + glob([
-        "yomux_lib/yoagent/builtin_context/*.md",
-        "yomux_lib/yoagent/builtin_skills/*.yaml",
-    ]),
+        "//internal/yoagent:builtin_files",
+    ],
 )
 
 runtime_tree(
@@ -194,6 +241,7 @@ filegroup(
         "assets/runtime/internal_model_pricing.json",
         "assets/runtime/model_pricing.json",
         "yomux_lib/__init__.py",
+        ":python_infra_bootstrap",
     ],
 )
 
@@ -273,7 +321,6 @@ filegroup(
     srcs = [
         "conftest.py",
         "pyproject.toml",
-        "pytest.ini",
         "tests/aged_state.py",
         "tests/conftest.py",
         "tests/e2e_browser_harness.py",
@@ -283,6 +330,7 @@ filegroup(
         "tests/helpers/browser_boot.py",
         "tests/helpers/fixture_content_root.py",
         "tests/helpers/fixture_tools.py",
+        "tests/helpers/native_go_page_fixture.py",
         "tests/helpers/pdf_fixtures.py",
         "tests/helpers/route_contract.py",
         "tests/helpers/terminal_url_fixtures.py",
@@ -352,12 +400,20 @@ filegroup(
     srcs = [
         "conftest.py",
         "pyproject.toml",
-        "pytest.ini",
+        "tests/aged_state.py",
+        "tests/browser_helpers/__init__.py",
+        "tests/browser_helpers/browser_console.py",
         "tests/conftest.py",
+        "tests/fixtures/retired_route_contract.json",
+        "tests/gate_harness.py",
         "tests/helpers/__init__.py",
         "tests/helpers/agent_client_fixtures.py",
         "tests/helpers/fixture_tools.py",
+        "tests/helpers/native_go_page_fixture.py",
+        "tests/helpers/route_contract.py",
+        "tests/isolated_dev_server.py",
         "tests/test_agent_status_docker.py",
+        "tests/tmux_runtime.py",
         "tools/auto_approve_tmux.py",
         "tools/docker_image.py",
         "tools/fake_llm_server.py",
@@ -371,7 +427,10 @@ filegroup(
         ":integration_python_tools",
         ":pytest_collection_support",
         ":python_test_support",
-    ] + glob(["tools/mockers/**/*.py"]),
+    ] + glob([
+        "tests/gate_helpers/**/*.py",
+        "tools/mockers/**/*.py",
+    ]),
 )
 
 runtime_tree(
@@ -434,30 +493,23 @@ filegroup(
         "tools/bazel_native.py",
         "tools/docker_image.py",
         "tools/fixture_storage.py",
+        "tools/infra/atomic_file.py",
+        "tools/infra/background_scheduler.py",
+        "tools/infra/host_identity.py",
+        "tools/infra/process_claims.py",
+        "tools/infra/transient_paths.py",
         "tools/instance_isolation.py",
+        "tools/local_services/__init__.py",
+        "tools/local_services/lifetime.py",
+        "tools/local_services/rpc.py",
+        "tools/local_services/runtime.py",
         "tools/native_darwin_launcher.py",
         "tools/native_process_scope.py",
         "tools/product_environment.py",
         "tools/product_namespace.json",
         "tools/tmux_paths.py",
         "yomux_lib/__init__.py",
-        "yomux_lib/atomic_file.py",
-        "yomux_lib/background_scheduler.py",
-        "yomux_lib/host_identity.py",
-        "yomux_lib/infra/__init__.py",
-        "yomux_lib/infra/atomic_file.py",
-        "yomux_lib/infra/background_scheduler.py",
-        "yomux_lib/infra/filesystem_preflight.py",
-        "yomux_lib/infra/host_identity.py",
-        "yomux_lib/infra/numeric.py",
-        "yomux_lib/infra/process_claims.py",
-        "yomux_lib/infra/root_paths.py",
-        "yomux_lib/infra/transient_paths.py",
-        "yomux_lib/infra/worktree_writer.py",
-        "yomux_lib/local_services/__init__.py",
-        "yomux_lib/local_services/lifetime.py",
-        "yomux_lib/local_services/rpc.py",
-        "yomux_lib/local_services/runtime.py",
+        ":python_infra_bootstrap",
     ],
 )
 
@@ -469,6 +521,7 @@ filegroup(
         "go.mod",
         "tools/bazel_rules.bzl",
         "tools/bazel_runtime_toolchain.bzl",
+        "tools/developer_python_sources.bzl",
         "//cmd/fake-llm:BUILD.bazel",
         "//cmd/yomux-go:BUILD.bazel",
         "//internal/atomicfile:BUILD.bazel",
@@ -771,14 +824,13 @@ filegroup(
         "tools/bazel_test_entrypoint.sh",
         "tools/browser_runtime.py",
         "tools/fixture_storage.py",
+        "tools/infra/transient_paths.py",
         "tools/instance_isolation.py",
         "tools/native_process_scope.py",
         "tools/product_environment.py",
         "tools/product_namespace.json",
         "tools/tmux_paths.py",
-        "yomux_lib/infra/filesystem_preflight.py",
-        "yomux_lib/infra/host_identity.py",
-        "yomux_lib/infra/transient_paths.py",
+        ":python_infra_bootstrap",
     ],
 )
 

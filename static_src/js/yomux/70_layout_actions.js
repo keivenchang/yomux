@@ -2463,7 +2463,7 @@ function tmuxSessionNameError(name) {
   const text = String(name || '').trim();
   if (!text) return t('rename.error.required');
   if (text.length > 64) return t('rename.error.tooLong');
-  // Keep in sync with TMUX_SESSION_NAME_RE in yomux_lib/app.py.
+  // The server separately validates launch names in validSessionLaunchName.
   if (!/^[A-Za-z0-9_. -]+$/.test(text)) return t('rename.error.invalidChars');
   return '';
 }

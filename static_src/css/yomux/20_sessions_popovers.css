@@ -132,9 +132,6 @@
   --agent-status-ball-fill: var(--pr-status-passing);
   --attention-ring-rgb: var(--agent-status-working-rgb);
 }
-.status-indicator--working {
-  --agent-status-play-path: polygon(8% 0, 100% 50%, 8% 100%);
-}
 .status-indicator--cooldown {
   color: var(--agent-status-cooldown);
   --agent-status-ball-fill: var(--agent-status-cooldown);
@@ -190,20 +187,23 @@
 .status-indicator--settled {
   color: var(--agent-inactive-marker-bg);
 }
-.status-indicator--attention {
-  color: var(--danger-text);
-  --agent-status-ball-fill: var(--bad);
-  --attention-ring-rgb: var(--agent-status-attention-ring-rgb);
-}
+/* ASK (needs input or blocked) is the paused state: yellow. Red is reserved for an unavailable agent. */
+.status-indicator--attention,
 .status-indicator--blocked {
-  color: var(--danger-text);
-  --agent-status-ball-fill: var(--bad);
+  color: var(--agent-status-pause-text);
+  --agent-status-ball-fill: var(--agent-status-pause);
   --attention-ring-rgb: var(--agent-status-attention-ring-rgb);
 }
-.status-indicator--dot.status-indicator--attention {
-  color: var(--bad);
+.status-indicator--unavailable {
+  color: var(--danger-text);
+  --agent-status-ball-fill: var(--bad);
+  --attention-ring-rgb: var(--agent-status-unavailable-ring-rgb);
 }
+.status-indicator--dot.status-indicator--attention,
 .status-indicator--dot.status-indicator--blocked {
+  color: var(--agent-status-pause);
+}
+.status-indicator--dot.status-indicator--unavailable {
   color: var(--bad);
 }
 .status-indicator--dot.status-indicator--cooldown {
@@ -295,46 +295,92 @@
   filter: none;
   box-shadow: none;
 }
-.agent-window-status-dot--play {
-  --agent-status-shape-path: var(--agent-status-play-path);
-}
-.agent-window-status-dot--pause {
-  --agent-status-shape-path: polygon(12% 0, 38% 0, 38% 100%, 12% 100%, 12% 0, 62% 0, 88% 0, 88% 100%, 62% 100%, 62% 0);
-}
-.agent-window-status-dot--stop {
-  --agent-status-shape-path: inset(0);
-}
-.agent-window-status-glyph > .agent-window-status-dot:is(.agent-window-status-dot--play, .agent-window-status-dot--pause, .agent-window-status-dot--stop) {
-  /* Keep the status slot and pulse while changing only its single-color silhouette. */
-  clip-path: var(--agent-status-shape-path);
-  border: 0;
-  border-radius: 0;
-}
-.agent-window-status-glyph:has(> .agent-window-status-dot:is(.agent-window-status-dot--play, .agent-window-status-dot--pause, .agent-window-status-dot--stop)) {
-  /* Outline outside the clipped glyph so matching tab colors cannot hide its edges. */
-  filter: drop-shadow(1px 0 0 var(--agent-status-ball-border))
-    drop-shadow(-1px 0 0 var(--agent-status-ball-border))
-    drop-shadow(0 1px 0 var(--agent-status-ball-border))
-    drop-shadow(0 -1px 0 var(--agent-status-ball-border));
-}
-/* Parent Tabs summarize every visible child state with equal, crisp colors instead of averaging them
-   into an unreadable brown. The child glyphs remain single-state symbols. */
-.agent-window-status-glyph > .agent-window-status-dot--attention-cooldown {
-  --agent-status-ball-fill: conic-gradient(var(--bad) 0 50%, var(--agent-status-cooldown) 50% 100%);
-}
-.agent-window-status-glyph > .agent-window-status-dot--attention-working {
-  --agent-status-ball-fill: conic-gradient(var(--bad) 0 50%, var(--pr-status-passing) 50% 100%);
-}
-.agent-window-status-glyph > .agent-window-status-dot--cooldown-working {
-  --agent-status-ball-fill: conic-gradient(var(--agent-status-cooldown) 0 50%, var(--pr-status-passing) 50% 100%);
-}
-.agent-window-status-glyph > .agent-window-status-dot--attention-cooldown-working {
-  --agent-status-ball-fill: conic-gradient(var(--bad) 0 33.333%, var(--agent-status-cooldown) 33.333% 66.666%, var(--pr-status-passing) 66.666% 100%);
-}
 .agent-window-status-glyph > .agent-window-status-dot.status-indicator--working.heartbeat-pulse,
 .agent-window-status-glyph > .agent-window-status-dot.status-indicator--cooldown.heartbeat-pulse,
 .agent-window-status-glyph > .agent-window-status-dot.status-indicator--attention.heartbeat-pulse {
   animation-name: agent-status-opacity-pulse;
+}
+/* Status marks: working is a ring with a rotating blue arc, done is a solid green dot, needs input or
+   blocked is a yellow pause (flashing until seen, then steady), and only an unavailable agent is red.
+   The ring rotates on ::before so the shared opacity pulse and the Preferences pulse switch never
+   stop or restart the spinner. The center stays transparent so the row background shows through. */
+.agent-window-status-glyph > .agent-window-status-dot.status-indicator--dot.agent-window-status-dot--spinner:not(.agent-window-status-dot--acknowledging) {
+  position: relative;
+  background: transparent;
+  border: 0;
+  animation: none;
+}
+.agent-window-status-dot--spinner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: var(--space-2) solid var(--agent-status-spinner-track);
+  border-inline-start-color: var(--agent-status-working-arc);
+  border-top-color: var(--agent-status-working-arc);
+  border-radius: 50%;
+  animation: agent-status-spinner-rotate var(--motion-activity-duration) linear infinite;
+}
+@keyframes agent-status-spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.agent-window-status-glyph > .agent-window-status-dot.status-indicator--dot.agent-window-status-dot--spinner.agent-window-status-dot--acknowledging {
+  position: relative;
+  background: transparent;
+  border: 0;
+}
+.agent-window-status-dot--spinner.agent-window-status-dot--acknowledging::before {
+  border-color: var(--muted);
+  animation: none;
+}
+.agent-window-status-glyph > .agent-window-status-dot--done:not(.agent-window-status-dot--acknowledging) {
+  --agent-status-ball-fill: var(--agent-status-cooldown);
+}
+.agent-window-status-glyph > .agent-window-status-dot--error:not(.agent-window-status-dot--acknowledging) {
+  --agent-status-ball-fill: var(--bad);
+}
+.agent-window-status-glyph > .agent-window-status-dot.agent-window-status-dot--pause {
+  /* ASK is an amber dot with two pause bars, the same round family as the done and unavailable dots. */
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(to right, transparent 27%, var(--agent-status-pause-bars) 27% 44%, transparent 44% 56%,
+    var(--agent-status-pause-bars) 56% 73%, transparent 73%) center / 100% 52% no-repeat, var(--agent-status-ball-fill);
+}
+.agent-window-status-glyph > .agent-window-status-dot--pause:not(.agent-window-status-dot--acknowledging) {
+  --agent-status-ball-fill: var(--agent-status-pause);
+}
+.agent-window-status-glyph > .agent-window-status-dot.status-indicator--dot.agent-window-status-dot--pause.agent-window-status-dot--unseen {
+  animation: agent-status-opacity-pulse var(--pulse-duration) var(--status-pulse-timing) var(--attention-animation-delay, 0s) infinite;
+}
+.agent-window-status-glyph > .agent-window-status-dot.status-indicator--dot.agent-window-status-dot--pause.agent-window-status-dot--seen {
+  animation: none;
+  opacity: 1;
+}
+.agent-window-status-count {
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.agent-window-status-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.agent-window-status-age {
+  color: var(--muted);
+}
+.agent-status-attention:is(.status-indicator--attention, .status-indicator--blocked) {
+  color: var(--agent-status-pause-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-window-status-dot--spinner::before,
+  .agent-window-status-glyph > .agent-window-status-dot.status-indicator--dot.agent-window-status-dot--pause.agent-window-status-dot--unseen {
+    animation: none;
+  }
 }
 /* Agent status = a static AI symbol followed by a separate filled status ball:
    [symbol][ball]. Activity is communicated by opacity, never glow. The active/current state is the
@@ -506,9 +552,9 @@ html.status-pulse-disabled .ci-indicator.pr-status-failing {
   transform: none !important;
   transition: none !important;
 }
-/* Green play is continuous work, not the optional broad status animation. It must keep its shared
+/* Working is continuous work, not the optional broad status animation. It must keep its shared
    opacity pulse even when attention/cooldown animation is disabled in Preferences. */
-html.status-pulse-disabled .status-indicator--dot.status-indicator--working.heartbeat-pulse,
+html.status-pulse-disabled .status-indicator--dot.status-indicator--working.heartbeat-pulse:not(.agent-window-status-dot--spinner),
 html.status-pulse-disabled .js-debug-live-pulse.heartbeat-pulse {
   animation-name: agent-status-opacity-pulse !important;
   animation-duration: var(--pulse-duration) !important;
@@ -821,7 +867,7 @@ body.tab-meta-hidden .tmux-pane-tab-token .tab-symbol {
   background: var(--active-tab-muted-bg);
 }
 .session-agent-row.attention {
-  color: var(--danger-text);
+  color: var(--agent-status-pause-text);
 }
 .session-agent-kind {
   display: inline-flex;
@@ -843,7 +889,7 @@ body.tab-meta-hidden .tmux-pane-tab-token .tab-symbol {
   margin-inline: var(--space-3);
 }
 .session-agent-row.attention .session-agent-status {
-  color: var(--danger-text);
+  color: var(--agent-status-pause-text);
 }
 .session-agent-status.status-indicator--label,
 .tabber-agent-status.status-indicator--label {

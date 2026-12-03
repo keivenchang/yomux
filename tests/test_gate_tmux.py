@@ -28,7 +28,7 @@ from tests.gate_harness import gate_tmux  # noqa: F401
 from tests.tmux_runtime import clear_isolated_product_environment
 from tests.tmux_runtime import patch_isolated_product_environment
 from tests.tmux_runtime import run_isolated_tmux
-from yomux_lib.tmux import tmux_utils
+from tools.tmux import tmux_utils
 
 
 pytestmark = pytest.mark.socket

@@ -10,8 +10,8 @@ import pytest
 from tools import docker_image
 from tools import bazel_execution_contract
 from tools.bazel_execution_contract import repository_release_context
-from yomux_lib import common
-from yomux_lib import version
+from tools.infra import common
+from tools import product_version as version
 
 
 def test_package_and_runtime_versions_use_one_source():
@@ -20,7 +20,7 @@ def test_package_and_runtime_versions_use_one_source():
     version_match = common.YOMUX_VERSION_ASSIGNMENT_RE.search(version_source)
     assert version_match is not None
     assert version_match.group(1) == version.YOMUX_VERSION == common.YOMUX_VERSION
-    assert 'version = { attr = "yomux_lib.version.YOMUX_VERSION" }' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = { attr = "tools.product_version.YOMUX_VERSION" }' in (root / "pyproject.toml").read_text(encoding="utf-8")
     go_source = (root / "cmd" / "yomux-go" / "main.go").read_text(encoding="utf-8")
     assert not re.search(r'^const version\s*=', go_source, re.MULTILINE)
     go_build = (root / "cmd" / "yomux-go" / "BUILD.bazel").read_text(encoding="utf-8")
@@ -28,8 +28,7 @@ def test_package_and_runtime_versions_use_one_source():
     version_rule = (root / "tools" / "bazel_rules.bzl").read_text(encoding="utf-8")
     assert '"source": attr.label(allow_single_file = True, default = "//:version.yaml")' in version_rule
     assert '"generator": attr.label(executable = True, cfg = "exec", default = "//tools/versiongen:versiongen")' in version_rule
-    assert "YOMUX_VERSION = \"" not in (root / "yomux_lib" / "common.py").read_text(encoding="utf-8")
-    assert "YOMUX_VERSION = \"" not in (root / "yomux_lib" / "infra" / "common.py").read_text(encoding="utf-8")
+    assert "YOMUX_VERSION = \"" not in (root / "tools" / "infra" / "common.py").read_text(encoding="utf-8")
 
 
 def test_go_product_version_generator_reads_the_canonical_source(tmp_path):

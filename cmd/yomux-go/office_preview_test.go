@@ -226,7 +226,7 @@ func TestOfficeRealSandbox(t *testing.T) {
 	command, err := officeSandboxCommand(context.Background(), "/usr/bin/python3", job, []string{"-c", `import os,socket,sys
 assert not os.path.exists(sys.argv[1])
 assert not os.path.exists('/etc/passwd')
-assert not os.path.exists('/home/keivenc/.ssh')
+assert not os.path.exists('/home/tester/.ssh')
 s=socket.socket()
 try: s.connect(('1.1.1.1',443))
 except OSError: pass
@@ -327,8 +327,24 @@ func TestOfficeConcurrentRequestsAndAbandonedJobs(t *testing.T) {
 			}
 		}
 	}()
-	if _, err := io.ReadFull(events, make([]byte, 2)); err != nil {
+	if _, err := io.ReadFull(events, make([]byte, 1)); err != nil {
 		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.officePreviewMu.Lock()
+		waiters := 0
+		for _, flight := range s.officePreviewFlights {
+			waiters += flight.waiters
+		}
+		s.officePreviewMu.Unlock()
+		if waiters == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("identical requests did not share the conversion")
+		}
+		runtime.Gosched()
 	}
 	third := httptest.NewRecorder()
 	s.officePreview(third, httptest.NewRequest("POST", "/api/fs/office-preview", strings.NewReader(body)))

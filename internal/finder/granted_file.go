@@ -45,6 +45,19 @@ func (s *Service) GrantFile(ctx context.Context, raw string) (*GrantedFile, *Err
 	if _, _, failure := g.Read(ctx, MaxRawBytes); failure != nil {
 		return nil, failure
 	}
+	s.registerGrantedFile(g)
+	return g, nil
+}
+
+// Fork retains the admitted namespace while giving a new document its own reservation owner.
+// Register the fork so authorized saves advance its file identity with every other live grant.
+func (g *GrantedFile) Fork() *GrantedFile {
+	next := &GrantedFile{service: g.service, path: g.path, identities: g.identitySnapshot()}
+	g.service.registerGrantedFile(next)
+	return next
+}
+
+func (s *Service) registerGrantedFile(g *GrantedFile) {
 	s.grantRegistryMu.Lock()
 	if s.grantedFiles == nil {
 		s.grantedFiles = make(map[string][]weak.Pointer[GrantedFile])
@@ -64,7 +77,6 @@ func (s *Service) GrantFile(ctx context.Context, raw string) (*GrantedFile, *Err
 	}
 	s.grantedFiles[g.path] = append(s.grantedFiles[g.path], weak.Make(g))
 	s.grantRegistryMu.Unlock()
-	return g, nil
 }
 
 func (g *GrantedFile) Read(ctx context.Context, limit int64) ([]byte, os.FileInfo, *Error) {

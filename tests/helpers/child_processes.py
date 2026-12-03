@@ -5,7 +5,7 @@
 import os
 import time
 
-from yomux_lib.infra.host_identity import process_state
+from tools.infra.host_identity import process_state
 
 
 def fork_blocking_child():

@@ -892,11 +892,12 @@ def test_api_debug_phases_do_not_reuse_a_full_native_resource_buffer(browser, tm
         const originalFetch = window.fetch;
         try {
           performance.clearResourceTimings();
-          performance.setResourceTimingBufferSize(1);
+          performance.setResourceTimingBufferSize(250);
           await (await window.__nativeResourceFetch(url, {cache: 'no-store'})).arrayBuffer();
           await window.__yomuxTestWaitFor(() => performance.getEntriesByName(absolute).length === 1,
             {timeoutMs: 5000, description: 'retained native fetch resource entry'});
           const retained = performance.getEntriesByName(absolute)[0];
+          performance.setResourceTimingBufferSize(performance.getEntriesByType('resource').length);
           const requestStart = performance.now();
           window.fetch = (input, options) => String(input).startsWith(url)
             ? window.__nativeResourceFetch(input, options) : originalFetch(input, options);

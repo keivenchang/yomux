@@ -324,6 +324,24 @@ button:hover {
   background: rgba(180, 35, 50, 0.16);
   border: 1px solid rgba(255, 138, 149, 0.55);
 }
+.login-password-help {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.login-error .login-password-help {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  color: #ffd8dc;
+  border-top: 1px solid rgba(255, 138, 149, 0.3);
+}
+.login-password-help code {
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+.login-error .login-password-help code {
+  color: #fff;
+}
 .login-warning {
   color: #ffe7a3;
   background: rgba(245, 197, 66, 0.13);

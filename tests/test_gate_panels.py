@@ -338,6 +338,7 @@ def test_advanced_diagnostics_are_fetched_only_while_their_disclosure_is_open(br
     Requesting that route on every poll would put all of it back and nothing rendered would show it,
     so the assertion is on the REQUEST LIST, driven through the real click path in a real browser.
     """
+    browser.set_window_size(1280, 1200)
     load_live_runtime_boot_fixture(browser, tmp_path, "?debug=1&sessions=debug")
     _open_daemons_with_frozen_poll(browser)
     run_when_browser_ready(
@@ -354,9 +355,24 @@ def test_advanced_diagnostics_are_fetched_only_while_their_disclosure_is_open(br
     assert closed_requests == ["/api/system-status"], closed_requests
 
     # Opening it is the demand signal, through a real mouse click on the real summary.
-    fast_pointer_actions(browser).click(
-        browser.find_element(By.CSS_SELECTOR, "[data-js-debug-system-advanced-summary]")
-    ).perform()
+    advanced_summary = browser.find_element(By.CSS_SELECTOR, "[data-js-debug-system-advanced-summary]")
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});", advanced_summary)
+    summary_geometry = browser.execute_script(
+        """
+        const rect = arguments[0].getBoundingClientRect();
+        const grid = document.getElementById('grid')?.getBoundingClientRect();
+        return {
+          viewport: {width: window.innerWidth, height: window.innerHeight},
+          summary: {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height},
+          grid: grid && {left: grid.left, top: grid.top, right: grid.right, bottom: grid.bottom, width: grid.width, height: grid.height},
+        };
+        """,
+        advanced_summary,
+    )
+    assert summary_geometry["summary"]["width"] > 0 and summary_geometry["summary"]["height"] > 0, summary_geometry
+    assert 0 <= summary_geometry["summary"]["left"] + summary_geometry["summary"]["width"] / 2 < summary_geometry["viewport"]["width"], summary_geometry
+    assert 0 <= summary_geometry["summary"]["top"] + summary_geometry["summary"]["height"] / 2 < summary_geometry["viewport"]["height"], summary_geometry
+    fast_pointer_actions(browser).click(advanced_summary).perform()
     opened = browser.execute_async_script(
         """
         const done = arguments[arguments.length - 1];

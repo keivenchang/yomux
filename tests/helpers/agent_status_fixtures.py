@@ -25,11 +25,13 @@ def agent_status_glyph_html(kind, state, element_id, *, subwindow=False):
     svg = CLAUDE_WORKING_ICON_SVG if kind == "claude" else CODEX_WORKING_ICON_SVG
     label = f"{'Claude' if kind == 'claude' else 'Codex'} {state}"
     dot_classes = ["status-indicator", "status-indicator--dot", f"status-indicator--{state}", "heartbeat-pulse", "agent-window-activity-icon", "agent-window-status-dot", f"agent-window-activity-icon--{state}"]
-    shape = {"working": "play", "attention": "stop", "cooldown": "pause"}.get(state)
-    if shape:
-        dot_classes.append(f"agent-window-status-dot--{shape}")
+    mark = {"working": "spinner", "attention": "pause", "cooldown": "done"}.get(state)
+    if mark:
+        dot_classes.append(f"agent-window-status-dot--{mark}")
     if state in ("attention", "cooldown"):
         dot_classes.append("attention-pulse")
+    if mark == "pause":
+        dot_classes.append("agent-window-status-dot--unseen")
     return f"""
       <span class="agent-window-activity{' agent-window-activity--subwindow' if subwindow else ''} agent-window-activity--{state}" title="{label}" aria-label="{label}" style="--attention-animation-delay:0s">
         <span id="{element_id}" class="agent-icon {kind} agent-window-activity-icon agent-window-agent-icon agent-window-activity-icon--{state} agent-window-agent-icon--{state}" aria-label="{label}" title="{label}">

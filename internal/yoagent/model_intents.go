@@ -230,7 +230,7 @@ func stringValues(values []string) []any {
 func ModelIntentPrompt(intent ModelIntent, question string, sessions []string, schema map[string]any) string {
 	encodedSessions, _ := json.Marshal(uniqueKnownSessions(sessions))
 	encodedSchema, _ := json.Marshal(schema)
-	return fmt.Sprintf("You are a read-only YO!agent intent planner. Do not use tools, do not run commands, and do not contact or send anything to tmux. Invoke preset %q by interpreting the user request against only this contract. Known tmux sessions: %s. If and only if the request unambiguously matches the preset, return exactly the JSON object matching this schema with no surrounding prose: %s. Use only known sessions. If any required field is ambiguous, return exactly <no-plan/>.\n\nUser request: %s", intent.Name, encodedSessions, encodedSchema, question)
+	return fmt.Sprintf("You are a read-only YO!Agent intent planner. Do not use tools, do not run commands, and do not contact or send anything to tmux. Invoke preset %q by interpreting the user request against only this contract. Known tmux sessions: %s. If and only if the request unambiguously matches the preset, return exactly the JSON object matching this schema with no surrounding prose: %s. Use only known sessions. If any required field is ambiguous, return exactly <no-plan/>.\n\nUser request: %s", intent.Name, encodedSessions, encodedSchema, question)
 }
 
 func ParseModelIntentPlan(answer string, intent ModelIntent, sessions []string) map[string]any {

@@ -10,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra.transient_paths import TransientPathError
-from yomux_lib.infra.transient_paths import create_run_root
-from yomux_lib.infra.transient_paths import NAMESPACE_SERVER
-from yomux_lib.infra.transient_paths import NAMESPACE_TEST
-from yomux_lib.infra.transient_paths import remove_run_root
-from yomux_lib.infra.transient_paths import recover_stale_run_root
-from yomux_lib.infra.host_identity import process_start_identity
+from tools.infra.host_identity import HostIdentity
+from tools.infra.transient_paths import TransientPathError
+from tools.infra.transient_paths import create_run_root
+from tools.infra.transient_paths import NAMESPACE_SERVER
+from tools.infra.transient_paths import NAMESPACE_TEST
+from tools.infra.transient_paths import remove_run_root
+from tools.infra.transient_paths import recover_stale_run_root
+from tools.infra.host_identity import process_start_identity
 
 
 def fixture_identity(*, stable_host_id: str = "host-a", pid: int = 4242) -> HostIdentity:

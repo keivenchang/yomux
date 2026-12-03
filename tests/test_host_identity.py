@@ -9,16 +9,15 @@ import subprocess
 
 import pytest
 
-from yomux_lib import host_identity as public_host_identity_module
-from yomux_lib.host_identity import HostIdentity
-from yomux_lib.host_identity import HostIdentityError
-from yomux_lib.host_identity import LateHostIdentityOverrideError
-from yomux_lib.host_identity import LocalProcessReason
-from yomux_lib.host_identity import current_host_identity
-from yomux_lib.host_identity import is_current_local_process
-from yomux_lib.host_identity import normalize_stable_host_id
-from yomux_lib.host_identity import process_start_identity
-from yomux_lib.infra import host_identity as infra_host_identity_module
+from tools.infra.host_identity import HostIdentity
+from tools.infra.host_identity import HostIdentityError
+from tools.infra.host_identity import LateHostIdentityOverrideError
+from tools.infra.host_identity import LocalProcessReason
+from tools.infra.host_identity import current_host_identity
+from tools.infra.host_identity import is_current_local_process
+from tools.infra.host_identity import normalize_stable_host_id
+from tools.infra.host_identity import process_start_identity
+from tools.infra import host_identity as infra_host_identity_module
 
 
 def fixture_identity(
@@ -203,10 +202,6 @@ def test_invalid_late_host_id_override_preserves_the_effective_identity(monkeypa
         assert caught.value.rejected_override_valid is False
     finally:
         current_host_identity.cache_clear()
-
-
-def test_public_host_identity_import_is_the_single_infra_module() -> None:
-    assert public_host_identity_module is infra_host_identity_module
 
 
 def test_process_start_identity_reads_proc_stat_field_22_with_parentheses_in_command(tmp_path: Path) -> None:

@@ -148,9 +148,19 @@ func TestResolveRunfileFailsForUndeclaredInput(t *testing.T) {
 func TestRepositoryTreeContainsPricingInputs(t *testing.T) {
 	root := RepoRoot(t)
 	want := []string{
-		"yomux_lib/__init__.py",
-		"assets/runtime/model_pricing.json",
 		"assets/runtime/internal_model_pricing.json",
+		"assets/runtime/model_pricing.json",
+		"tools/infra/__init__.py",
+		"tools/infra/atomic_file.py",
+		"tools/infra/filesystem_preflight.py",
+		"tools/infra/host_identity.py",
+		"tools/infra/numeric.py",
+		"tools/infra/root_paths.py",
+		"tools/infra/worktree_writer.py",
+		"tools/instance_isolation.py",
+		"tools/product_environment.py",
+		"tools/product_namespace.json",
+		"yomux_lib/__init__.py",
 	}
 	for _, relative := range want {
 		if _, err := os.Stat(filepath.Join(root, relative)); err != nil {
@@ -238,5 +248,74 @@ func TestRulesGoRunfilesAppliesRepositoryMapping(t *testing.T) {
 	}
 	if got != target {
 		t.Fatalf("Rlocation() = %q, want %q", got, target)
+	}
+}
+
+func TestRepoPathManifestOnlyRuntimeTreeAndDirectLeaves(t *testing.T) {
+	for _, scenario := range []struct {
+		name           string
+		configuredRoot bool
+		directory      bool
+	}{
+		{name: "declared-tree-directory", configuredRoot: true, directory: true},
+		{name: "direct-leaf-outside-declared-tree", configuredRoot: true},
+		{name: "direct-leaf-without-declared-tree"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			root := t.TempDir()
+			tree := filepath.Join(root, "physical runtime tree")
+			if err := os.MkdirAll(tree, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			relative := "internal/stats/testdata/fixture.sql"
+			leaf := filepath.Join(root, "direct fixture.sql")
+			if scenario.directory {
+				relative = "internal/yoagent/builtin"
+				leaf = filepath.Join(tree, relative, "skills", "settings-operator.yaml")
+				if err := os.MkdirAll(filepath.Dir(leaf), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(leaf, []byte("declared fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			manifest := filepath.Join(root, "MANIFEST")
+			// A manifest declares the tree artifact and individual leaves, without parent
+			// directory records for the directly declared files.
+			leafRunfile := relative
+			if scenario.directory {
+				leafRunfile += "/skills/settings-operator.yaml"
+			}
+			contents := "yomux/" + leafRunfile + " " + leaf + "\n"
+			rootRunfile := ""
+			if scenario.configuredRoot {
+				rootRunfile = "yomux/fixture_runtime"
+				contents += rootRunfile + " " + tree + "\n"
+			}
+			if err := os.WriteFile(manifest, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RUNFILES_MANIFEST_FILE", manifest)
+			t.Setenv("RUNFILES_DIR", "")
+			t.Setenv("TEST_SRCDIR", "")
+			t.Setenv("YOMUX_REPO_ROOT_RUNFILE", rootRunfile)
+			t.Setenv("YOLOMUX_REPO_ROOT_RUNFILE", rootRunfile)
+			if !scenario.directory {
+				if got := RepoPath(t, relative); got != leaf {
+					t.Fatalf("direct fixture=%q, want %q", got, leaf)
+				}
+				return
+			}
+			materialized := MaterializeRepoRoot(t, relative)
+			path := filepath.Join(materialized, relative, "skills", "settings-operator.yaml")
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				t.Fatalf("materialized builtin is not a private regular file: %v, %v", info, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "declared fixture" {
+				t.Fatalf("materialized builtin=%q, error=%v", data, err)
+			}
+		})
 	}
 }

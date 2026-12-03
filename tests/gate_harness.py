@@ -31,36 +31,37 @@ from urllib.parse import parse_qs
 from urllib.parse import urlsplit
 
 import pytest
+from tools.python_sources import developer_python_files
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
-from yomux_lib import common
-from yomux_lib import auth as auth_module
-from yomux_lib.auth import TEST_AUTH_BYPASS_ENV
+from tools.infra import common
+from tools import auth as auth_module
+from tools.auth import TEST_AUTH_BYPASS_ENV
 from tests.helpers.fixture_tools import run_fixture_cleanup_phases
 from tests.helpers.route_contract import RESPONSE_SSE
 from tests.helpers.route_contract import RESPONSE_WEBSOCKET
 from tests.helpers.route_contract import route_for_request
-from yomux_lib.infra.inotify_capacity import INOTIFY_FD_TARGET
-from yomux_lib.infra.inotify_capacity import INOTIFY_MAX_USER_INSTANCES_PATH
-from yomux_lib.infra.inotify_capacity import INOTIFY_MAX_USER_WATCHES_PATH
-from yomux_lib.infra.inotify_capacity import UNMEASURED_LIMIT
-from yomux_lib.infra.inotify_capacity import inotify_instance_census
-from yomux_lib.infra.inotify_capacity import process_fd_owners
-from yomux_lib.infra.inotify_capacity import read_kernel_limit
-from yomux_lib.infra.worktree_writer import child_process_artifact_environment
-from yomux_lib.observability.failure_severity import EXPECTED_OUTCOME_LOG_LEVEL
-from yomux_lib.local_services.registry import bounded_process_table
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import SpawnProcessOwnership
-from yomux_lib.local_services.registry import SpawnOwnershipProof
-from yomux_lib.local_services.registry import process_spawn_generation
-from yomux_lib.host_identity import process_start_identity
+from tools.infra.inotify_capacity import INOTIFY_FD_TARGET
+from tools.infra.inotify_capacity import INOTIFY_MAX_USER_INSTANCES_PATH
+from tools.infra.inotify_capacity import INOTIFY_MAX_USER_WATCHES_PATH
+from tools.infra.inotify_capacity import UNMEASURED_LIMIT
+from tools.infra.inotify_capacity import inotify_instance_census
+from tools.infra.inotify_capacity import process_fd_owners
+from tools.infra.inotify_capacity import read_kernel_limit
+from tools.infra.worktree_writer import child_process_artifact_environment
+from tools.observability.failure_severity import EXPECTED_OUTCOME_LOG_LEVEL
+from tools.local_services.registry import bounded_process_table
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import SpawnProcessOwnership
+from tools.local_services.registry import SpawnOwnershipProof
+from tools.local_services.registry import process_spawn_generation
+from tools.infra.host_identity import process_start_identity
 from http.server import ThreadingHTTPServer as FixtureHTTPServer
-from yomux_lib.server_logs import SERVER_LOGS
-from yomux_lib.workspace import uploads as uploads_module
-from yomux_lib.workspace import workdir as workdir_module
+from tools.server_logs import SERVER_LOGS
+from tools.workspace import uploads as uploads_module
+from tools.workspace import workdir as workdir_module
 from tests.browser_helpers.browser_console import assert_browser_journey_error_free
 from tests.browser_helpers.browser_console import acknowledge_browser_diagnostic_receipts
 from tests.browser_helpers.browser_console import begin_browser_journey_surface_tracking
@@ -321,7 +322,7 @@ def resolved_gate_writable_paths(paths: GateRuntimePaths) -> dict[str, Path]:
     resolved[f"env:{GATE_HOME_ENV_VAR}"] = Path(os.environ[GATE_HOME_ENV_VAR])
     resolved[f"env:{GATE_ROOT_ENV_VAR}"] = Path(product_env("ROOT") or "")
     resolved.update({f"module:{label}": path for label, path in paths.patched_module_paths})
-    resolved["module:yomux_lib.workspace.uploads.UPLOAD_TMP_BASE"] = uploads_module.UPLOAD_TMP_BASE
+    resolved["module:tools.workspace.uploads.UPLOAD_TMP_BASE"] = uploads_module.UPLOAD_TMP_BASE
     resolved["env:TMPDIR"] = Path(os.environ["TMPDIR"])
     resolved["fixture:tmp_dir"] = paths.tmp_dir
     resolved["fixture:chrome_profile_dir"] = paths.chrome_profile_dir
@@ -339,9 +340,13 @@ def patch_imported_writable_constants(
         key=lambda item: len(item[0].parts),
         reverse=True,
     )
+    declared_modules = {
+        ".".join(path.relative_to(Path(__file__).resolve().parents[1]).with_suffix("").parts).removesuffix(".__init__")
+        for path in developer_python_files(Path(__file__).resolve().parents[1])
+    }
     patched: list[tuple[str, Path]] = []
     for module_name, module in tuple(sys.modules.items()):
-        if not module_name.startswith("yomux_lib") or module is None:
+        if module is None or not (module_name.startswith("yomux_lib") or module_name in declared_modules):
             continue
         for attribute, value in tuple(vars(module).items()):
             if not isinstance(value, Path):
@@ -461,8 +466,8 @@ def gate_runtime_paths(
     )
     patched_paths = dict(patched_module_paths)
     for label, module in (
-        ("yomux_lib.infra.common.AUTH_CONFIG_PATH", common),
-        ("yomux_lib.auth.AUTH_CONFIG_PATH", auth_module),
+        ("tools.infra.common.AUTH_CONFIG_PATH", common),
+        ("tools.auth.AUTH_CONFIG_PATH", auth_module),
     ):
         monkeypatch.setattr(module, "AUTH_CONFIG_PATH", auth_config_path)
         patched_paths[label] = auth_config_path
@@ -864,7 +869,7 @@ def retire_expected_fixture_typed_api_failure(
 
     ``code`` names an EXPECTED outcome of what the fixture asked for -- a file the test itself
     deleted, a directory the user browsed to that is not there.  ``failure_record_level``
-    (``yomux_lib/observability/failure_severity.py``) is the one owner of that distinction and
+    (``tools/observability/failure_severity.py``) is the one owner of that distinction and
     records such a row at ``info``, because ``{"warning", "error"}`` is the release-blocking set the
     live soak and every retirement helper here collect.  So this retires an INFO row, and it holds
     the rule from both sides: the transition must contain no release-blocking row at all, and it

@@ -51,3 +51,12 @@ filegroup(
     ),
     visibility = ["//:__pkg__"],
 )
+
+filegroup(
+    name = "builtin_files",
+    srcs = glob([
+        "builtin/context/*.md",
+        "builtin/skills/*.yaml",
+    ]),
+    visibility = ["//visibility:public"],
+)

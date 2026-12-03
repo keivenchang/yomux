@@ -431,7 +431,7 @@ func TestNativeSettingsPythonWriterPreservesIndependentPatch(t *testing.T) {
 	defer cancel()
 	command := exec.CommandContext(ctx, "python3", "-c", `import sys
 from pathlib import Path
-from yomux_lib.workspace.settings import locked_settings_file, _read_settings_file_unlocked, _write_settings_file_unlocked, merge_settings
+from tools.workspace.settings import locked_settings_file, _read_settings_file_unlocked, _write_settings_file_unlocked, merge_settings
 path = Path(sys.argv[1])
 with locked_settings_file(path):
     current, error = _read_settings_file_unlocked(path)

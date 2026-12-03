@@ -34,29 +34,28 @@ if __package__ in {None, ""}:
 
 from tools.product_environment import product_env
 from tools.instance_isolation import normalize_yomux_environment
-from yomux_lib.tmux.agent_tui import capture_agent_pane
-from yomux_lib.tmux.agent_tui import classify_agent_pane
-from yomux_lib.common import split_csv
-from yomux_lib.common import path_mtime_or_zero
-from yomux_lib.locales import message_fields
-from yomux_lib.locales import resolve_locale_preference
-from yomux_lib.locales import user_message_payload
-from yomux_lib.tmux.tmux_utils import cmd_error
-from yomux_lib.tmux.tmux_utils import run_cmd
-from yomux_lib.tmux.tmux_utils import tmux
-from yomux_lib.tmux.tmux_utils import tmux_capture_pane
-from yomux_lib.tmux.tmux_utils import tmux_capture_pane_styled
-from yomux_lib.tmux.tmux_utils import use_machine_tmux_for_operator_launch
-from yomux_lib.web import current_language_pref
-from yomux_lib.web import html_lang_dir_attrs
-from yomux_lib.web import server_string
+from tools.tmux.agent_tui import capture_agent_pane
+from tools.tmux.agent_tui import classify_agent_pane
+from tools.infra.common import split_csv
+from tools.infra.common import path_mtime_or_zero
+from tools.workspace.locales import message_fields
+from tools.workspace.locales import resolve_locale_preference
+from tools.workspace.locales import user_message_payload
+from tools.tmux.tmux_utils import cmd_error
+from tools.tmux.tmux_utils import run_cmd
+from tools.tmux.tmux_utils import tmux
+from tools.tmux.tmux_utils import tmux_capture_pane
+from tools.tmux.tmux_utils import tmux_capture_pane_styled
+from tools.tmux.tmux_utils import use_machine_tmux_for_operator_launch
+from tools.web import current_language_pref
+from tools.web import html_lang_dir_attrs
+from tools.web import server_string
 
 
 DEFAULT_SESSIONS = ("project1", "project2", "project3", "project4")
 DEFAULT_SLOTS = 6
 DEFAULT_LINES = 90
 DEFAULT_CONTAINER_HELPER = Path.home() / "utils" / "container" / "show_project_containers.py"
-# TODO(OpenCode): consume the shared visible-client registry instead of this local wall-only list.
 AGENT_COMMANDS = {"claude", "codex"}
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 STATIC_CONTENT_TYPES = {

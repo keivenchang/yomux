@@ -1040,7 +1040,7 @@ function readableParamComponent(value) {
 }
 
 // Legacy compatibility: old layout snapshots may still carry the merged-pane sub-tab marker. New
-// yoagent/yosup URL tokens resolve directly to the standalone YO!agent tab through TAB_TYPES.
+// yoagent/yosup URL tokens resolve directly to the standalone YO!Agent tab through TAB_TYPES.
 function maybeAdoptYoagentDeepLink(params) {
   const raw = [params.get('tabs') || '', params.get('sessions') || '', params.get('active') || ''].join(',');
   const referencesYoagent = raw
@@ -4049,12 +4049,14 @@ function keyboardLegendCatalog() {
     {section: t('legend.section.agentStatus'), items: [
       {sampleHtml: keyboardLegendStatusSample('working', '●', {glyph: true}), label: t('legend.shape.working.label'), detail: t('legend.shape.working.detail')},
       {sampleHtml: keyboardLegendStatusSample('cooldown', '●', {glyph: true}), label: t('legend.shape.cooldown.label'), detail: t('legend.shape.cooldown.detail')},
-      {sampleHtml: keyboardLegendStatusSample('attention', '●', {glyph: true}), label: t('legend.shape.attention.label'), detail: t('legend.shape.attention.detail')},
+      {sampleHtml: keyboardLegendStatusSample('attention', '●', {glyph: true}), label: AGENT_WINDOW_ASK_LABEL, detail: t('legend.shape.attention.detail')},
+      {sampleHtml: keyboardLegendStatusSample('unavailable', '●', {glyph: true}), label: t('legend.shape.unavailable.label'), detail: t('legend.shape.unavailable.detail')},
     ]},
     {section: t('legend.section.colors'), items: [
-      {sampleHtml: keyboardLegendStatusSample('working'), label: t('legend.color.green.label'), detail: t('legend.color.green.detail')},
-      {sampleHtml: keyboardLegendStatusSample('cooldown'), label: t('legend.color.yellow.label'), detail: t('legend.color.yellow.detail')},
-      {sampleHtml: keyboardLegendStatusSample('attention'), label: t('legend.color.red.label'), detail: t('legend.color.red.detail')},
+      {sampleHtml: keyboardLegendStatusSample('blue'), label: t('pref.appearance.editor_cursor_color.blue'), detail: t('legend.color.blue.detail')},
+      {sampleHtml: keyboardLegendStatusSample('green'), label: t('legend.color.green.label'), detail: t('legend.color.green.detail')},
+      {sampleHtml: keyboardLegendStatusSample('yellow'), label: t('legend.color.yellow.label'), detail: t('legend.color.yellow.detail')},
+      {sampleHtml: keyboardLegendStatusSample('red'), label: t('legend.color.red.label'), detail: t('legend.color.red.detail')},
       {sampleHtml: keyboardLegendStatusSample('merged'), label: t('legend.color.purple.label'), detail: t('legend.color.purple.detail')},
       {sampleHtml: keyboardLegendStatusSample('closed'), label: t('legend.color.gray.label'), detail: t('legend.color.gray.detail')},
       {sampleHtml: `<span class="keyboard-legend-meta keyboard-legend-meta-branch">${esc(t('info.field.gitBranch'))}</span>`, label: t('legend.color.metadata.label'), detail: t('legend.color.metadata.detail')},
@@ -4240,9 +4242,9 @@ function commandPaletteValidateFileTabPaths(items = commandPaletteAllTabItems())
   }
 }
 
-function commandPaletteVisibleTabItems() {
+function commandPaletteVisibleTabItems({validate = true} = {}) {
   const items = commandPaletteAllTabItems();
-  commandPaletteValidateFileTabPaths(items);
+  if (validate) commandPaletteValidateFileTabPaths(items);
   return items.filter(experimentalPaneItemAvailable).filter(item => {
     const path = fileItemPath(item);
     return !path || !commandPaletteFilePathKnownMissing(path);
@@ -4259,6 +4261,10 @@ function flattenMenuCommands(items, prefix = []) {
   for (const item of items || []) {
     if (item.type === 'submenu') {
       result.push(...flattenMenuCommands(item.items, [...prefix, item.label]));
+    } else if (item.type === 'command-pair') {
+      result.push(...flattenMenuCommands([item.primary, item.secondary], prefix));
+    } else if (item.type === 'command-row') {
+      result.push(...flattenMenuCommands(item.items, prefix));
     } else if (item.type === 'command' && item.action && !item.disabled) {
       result.push({
         group: t('palette.group.menu'),
@@ -4287,8 +4293,7 @@ function commandPaletteKeybinding(label, detail = '') {
 
 // a short localized label for an editor/preview view mode, shown as a chip on a deduped row.
 function commandPaletteViewModeLabel(mode) {
-  if (mode === 'preview') return t('editor.mode.viewEdit');
-  if (mode === 'split') return t('editor.mode.split');
+  if (mode === 'preview' || mode === 'split') return editorModeLabel(mode);
   if (mode === 'diff') return t('common.diff');
   return t('editor.mode.textEdit');
 }
@@ -4351,12 +4356,7 @@ function commandPaletteCommandItems() {
     }
     tabItems.push(tabRow(editorItem, {key: `file:${path}`, viewModes}));
   }
-  const tabItemIds = new Set(allTabItems);
-  const menuItems = appMenuTree()
-    .flatMap(menu => flattenMenuCommands(menu.items, [menu.label]))
-    .filter(item => !commandPaletteCommandTargetsMissingFile(item))
-    .filter(item => !(item.targetItem && isVirtualItem(item.targetItem) && tabItemIds.has(item.targetItem)))
-    .map(item => ({...item, category: 'command'}));
+  const menuItems = commandPaletteMenuCommandItems(allTabItems);
   const settingItems = preferenceSections().flatMap(section => section.items.map(item => ({
     group: t('palette.group.settings'),
     category: 'setting',
@@ -4382,6 +4382,15 @@ function commandPaletteCommandItems() {
   // verb and make a filename lookup look like duplicate search hits; keep
   // those actions in the file context menu instead.
   return [...tabItems, ...menuItems, ...settingItems];
+}
+
+function commandPaletteMenuCommandItems(tabItems = commandPaletteVisibleTabItems(), {includeTabs = true} = {}) {
+  const tabItemIds = new Set(tabItems);
+  return appMenuTree({includeTabs})
+    .flatMap(menu => flattenMenuCommands(menu.items, [menu.label]))
+    .filter(item => !commandPaletteCommandTargetsMissingFile(item))
+    .filter(item => !(item.targetItem && isVirtualItem(item.targetItem) && tabItemIds.has(item.targetItem)))
+    .map(item => ({...item, category: 'command'}));
 }
 
 function commandPaletteDropActionPath() {
@@ -4649,7 +4658,7 @@ function fileQuickOpenItem(path, options = {}) {
     path,
     mtime: commandPaletteNumericTime(options.mtime || options.mtimeNs || 0),
     iconText: isDir ? disclosureTriangleCollapsedGlyph : fileIconFor(label),
-    keybinding: isDir ? 'Enter' : `${appShortcutText('Enter')} ${t('editor.mode.split')}`,
+    keybinding: isDir ? 'Enter' : `${appShortcutText('Enter')} ${editorModeLabel('split')}`,
     searchFields: [label, path, detail, options.relativePath || '', cursorReference?.label || ''],
     sortBonus: Number(options.sortBonus || 0),
     quickOpenHistory: options.quickOpenHistory === true,
@@ -4852,16 +4861,19 @@ function commandPaletteMergedItems() {
   return [...dedupedFileItems, ...commandPaletteCommandItems()];
 }
 
+function fileQuickOpenCommandItems() {
+  return [...fileQuickOpenItems(), ...commandPaletteMenuCommandItems(commandPaletteVisibleTabItems({validate: false}), {includeTabs: false})];
+}
+
 function commandPaletteCandidateItems(mode = commandPaletteMode, rawQuery = commandPaletteState.query) {
   const parts = fileQuickOpenQueryParts(rawQuery);
   if (parts.commandMode) return commandPaletteCommandItems();                          // `>` = actions only
   if (parts.symbolMode || fileQuickOpenPathQuery(rawQuery).active) return fileQuickOpenItems(); // `@` / path = files only
-  if (mode === 'files' && !String(rawQuery || '').trim()
-    && !fileQuickOpenState.error && !fileQuickOpenState.loading && !fileQuickOpenState.indexWarming) return fileQuickOpenEmptyItems();
-  // Cmd-P is a file chooser, not a broad command search.  Keeping its candidate
-  // source file-only means an exact filename cannot be displaced by contextual
-  // FILE ACTIONS rows. Shift-Cmd-P remains the mixed command/pane surface.
-  if (mode === 'files') return fileQuickOpenItems();
+  if (mode === 'files' && !String(rawQuery || '').trim()) {
+    if (!fileQuickOpenState.error && !fileQuickOpenState.loading && !fileQuickOpenState.indexWarming) return fileQuickOpenEmptyItems();
+    return fileQuickOpenItems();
+  }
+  if (mode === 'files') return fileQuickOpenCommandItems();
   if (!commandPaletteSearchQuery(rawQuery, mode)) return commandPaletteCommandItems();
   // S2: a file that is already an open tab shows ONCE — as the deduped Tabs row
   // which carries both edit + preview chips.
@@ -4985,6 +4997,52 @@ function commandPaletteRecencyBonus(item, options = {}) {
   return searchRankWeights.recencyCap * Math.pow(0.5, age / searchRankWeights.recencyHalfLifeSeconds);
 }
 
+function commandPaletteMatchQuality(item, query) {
+  const text = String(query || '').trim();
+  const tokens = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return 0;
+  const label = String(item?.category === 'file' ? (item.searchFields?.[0] || item.label) : item?.label || '');
+  const canonicalQuery = fuzzyCanonicalPrefixText(text);
+  if (canonicalQuery && fuzzyCanonicalPrefixText(label) === canonicalQuery) return 5;
+  const searchFields = Array.isArray(item?.searchFields) ? item.searchFields : [label, item?.detail, item?.group];
+  const prefixFields = item?.category === 'file' ? [label] : [label, ...searchFields];
+  const wordsByField = prefixFields.map(value => String(value || '').toLowerCase().match(/[a-z0-9]+/g) || []);
+  const inOrder = wordsByField.some(words => {
+    let nextWord = 0;
+    return tokens.every(token => {
+      const index = words.findIndex((word, candidate) => candidate >= nextWord && word.startsWith(token));
+      if (index < 0) return false;
+      nextWord = index + 1;
+      return true;
+    });
+  });
+  if (inOrder) return 4;
+  const anyOrder = wordsByField.some(words => {
+    const unusedWords = new Set(words.map((_word, index) => index));
+    return tokens.every(token => {
+      const index = [...unusedWords].find(candidate => words[candidate].startsWith(token));
+      if (index === undefined) return false;
+      unusedWords.delete(index);
+      return true;
+    });
+  });
+  if (anyOrder) return 3;
+  if ([label, ...searchFields].some(value => String(value || '').toLowerCase().includes(text.toLowerCase()))) return 2;
+  return 1;
+}
+
+function commandPaletteCompletedWordQueryMatch(item, query) {
+  const text = String(query || '');
+  if (item?.category !== 'command' || !/\s$/.test(text)) return false;
+  const tokens = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length !== 1) return false;
+  const words = String(item.label || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  return words.includes(tokens[0]);
+}
+
+// A clearer label match must outrank existing file, recency, and domain bonuses; ties keep their prior score.
+const commandPaletteMatchQualityStride = 1e12;
+
 function commandPaletteFocusedRepoRoots(options = {}) {
   if (Array.isArray(options.focusedRepoRoots)) {
     return options.focusedRepoRoots.map(normalizeDirectoryPath).filter(Boolean);
@@ -5012,7 +5070,7 @@ function commandPaletteItemScore(item, query, options = {}) {
   if (item.staleSearchItem === true) return Number.NEGATIVE_INFINITY;
   // C15 follow-up: the path-mode "Open this folder in Finder" row always sorts to the top (and survives
   // any filter text) so it is the default Enter action while a directory path is typed.
-  if (item.pinTop) return 1e9;
+  if (item.pinTop) return 1e15;
   const path = normalizeDirectoryPath(commandPaletteFilePath(item));
   const openTabBonus = item?.category === 'file' && quickOpenOpenTabPaths().has(path) ? 1000000 : 0;
   const historyBonus = item?.category === 'file' && quickOpenFileHistory.includes(path) ? 500000 : 0;
@@ -5033,7 +5091,10 @@ function commandPaletteItemScore(item, query, options = {}) {
   if (!Number.isFinite(base) && commandPaletteFilePathQueryFallback(item, query)) {
     return searchRankWeights.fileNameSubsequence + bonus;
   }
-  return Number.isFinite(base) ? base + bonus : base;
+  if (Number.isFinite(base) && commandPaletteCompletedWordQueryMatch(item, query)) {
+    return commandPaletteMatchQualityStride * 5 + bonus;
+  }
+  return Number.isFinite(base) ? commandPaletteMatchQuality(item, query) * commandPaletteMatchQualityStride + base + bonus : base;
 }
 
 function commandPaletteFilePathQueryFallback(item, query) {
@@ -5268,6 +5329,7 @@ function renderCommandPaletteResults(options = {}) {
   const status = node.querySelector('.command-palette-status');
   const results = node.querySelector('.command-palette-results');
   const query = commandPaletteSearchQuery();
+  const rankingQuery = /\s$/.test(String(commandPaletteState.query || '')) ? `${query} ` : query;
   const preserveScroll = options.preserveScroll === true;
   const scrollTop = results?.scrollTop || 0;
   dialog?.setAttribute('aria-label', commandPaletteLabel());
@@ -5286,7 +5348,7 @@ function renderCommandPaletteResults(options = {}) {
     status.classList.toggle('stale', Boolean(commandPaletteFreshnessText()));
     status.innerHTML = html;
   }
-  commandPaletteState.items = commandPaletteRankItems(commandPaletteItems(), query).slice(0, fileQuickOpenResultLimit);
+  commandPaletteState.items = commandPaletteRankItems(commandPaletteItems(), rankingQuery).slice(0, fileQuickOpenResultLimit);
   commandPaletteState.index = Math.min(commandPaletteState.index, Math.max(0, commandPaletteState.items.length - 1));
   if (!commandPaletteState.items.length) {
     results.innerHTML = `<div class="command-palette-empty">${esc(commandPaletteEmptyText())}</div>`;
@@ -5757,7 +5819,7 @@ async function refreshFileQuickOpenCandidates(query = '') {
 }
 
 // One bounded delta page reads at most this many committed matches per root, matching the server's
-// per-response cap (yomux_lib/filesystem/search.py). It also bounds the blended candidate array so a
+// per-response cap (tools/filesystem/search.py). It also bounds the blended candidate array so a
 // long crawl cannot grow it without limit.
 const fileQuickOpenResultLimit = 500;
 // A single search_progress signal can fan out to at most this many delta pages per root, so a large

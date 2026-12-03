@@ -370,6 +370,12 @@ def full_rule(width: int) -> str:
     return "─" * width
 
 
+def codex_worked_for_rule(seconds: float, width: int) -> str:
+    """Codex's end-of-turn separator; YOmux reads `Worked for <duration>` as the completed-turn marker."""
+    label = f"─ Worked for {format_working_elapsed(max(1, seconds))} "
+    return label + "─" * max(0, width - len(label))
+
+
 def prompt_rule(width: int) -> None:
     print(full_rule(width))
 
@@ -2135,7 +2141,7 @@ def agent_working_status(stop_event: threading.Event, started_at: float, verb: s
         stop_event.wait(0.12)
 
 
-def run_with_agent_working_status(command: str, use_real: bool) -> tuple[str, int]:
+def run_with_agent_working_status(command: str, use_real: bool, state: dict[str, str] | None = None) -> tuple[str, int]:
     started_at = time.time()
     verb = random.choice(CLAUDE_WORKING_VERBS)
     tip = random.choice(CLAUDE_TIPS)
@@ -2144,6 +2150,9 @@ def run_with_agent_working_status(command: str, use_real: bool) -> tuple[str, in
         result = real_exec(command) if use_real else result_for_command(command)
         elapsed = max(1, round(time.time() - started_at))
         return result, elapsed
+
+    if PERMISSION_STYLE == "claude" and state is not None:
+        return run_with_claude_live_working_status(command, use_real, state, started_at, verb)
 
     stop_event = threading.Event()
     worker = threading.Thread(target=agent_working_status, args=(stop_event, started_at, verb, tip), daemon=True)
@@ -2159,6 +2168,43 @@ def run_with_agent_working_status(command: str, use_real: bool) -> tuple[str, in
     else:
         finish_working_status_block(agent_working_status_lines(0, started_at, verb, tip))
     return result, elapsed
+
+
+def run_with_claude_live_working_status(
+    command: str, use_real: bool, state: dict[str, str], started_at: float, verb: str,
+) -> tuple[str, int]:
+    """Run an approved Claude command under the same live working block as `mock working_*`.
+
+    Real Claude keeps its counter on the row directly above the composer rule and
+    advances it in place. Printing a two-row block with a newline at the bottom of
+    the scroll region scrolled every frame into the transcript and left the pane
+    reading as an idle composer.
+    """
+    state["claude_working_started_at"] = f"{started_at:.6f}"
+    state["claude_working_base_seconds"] = "1"
+    state["claude_working_base_tokens"] = "1"
+    state["claude_working_marker"] = FRAMES[0]
+    state["claude_working_verb"] = verb
+    state["claude_working_footer_status"] = claude_status_lines(state)[0]
+    state["claude_working_status_lines"] = ""
+    state["claude_working_text"] = ""
+    state["claude_working_cursor"] = "0"
+    stop_event = threading.Event()
+
+    def animate() -> None:
+        while not stop_event.is_set():
+            write_claude_working_block(max(1.0, time.time() - started_at), state)
+            stop_event.wait(CLAUDE_WORKING_FRAME_SECONDS)
+
+    worker = threading.Thread(target=animate, daemon=True)
+    worker.start()
+    try:
+        result = real_exec(command) if use_real else result_for_command(command)
+    finally:
+        stop_event.set()
+        worker.join(timeout=0.5)
+        clear_claude_working_block(state)
+    return result, max(1, round(time.time() - started_at))
 
 
 def print_assistant(text: str) -> None:
@@ -2324,29 +2370,37 @@ def codex_permission_prompt_lines(command: str, selected: int, compact: bool = F
     return lines
 
 
-def render_codex_permission_prompt(command: str, selected: int = 0) -> tuple[int, int]:
+def render_codex_permission_prompt(command: str, selected: int = 0, scroll_transcript: bool = False) -> tuple[int, int]:
+    """Draw Codex's approval modal in the bottom rows, where real Codex replaces its composer.
+
+    Real codex-cli 0.141 captures end with `Press enter to confirm or esc to cancel`; the
+    composer and model footer are not drawn while the modal is open. On first display the
+    transcript is scrolled up by the rows the modal needs beyond the composer it replaces,
+    so the submitted prompt and earlier output stay visible above the modal instead of
+    being overwritten. Selection redraws repaint only the modal rows.
+    """
     height = terminal_height()
     lines = codex_permission_prompt_lines(command, selected)
-    footer_lines = codex_composer_footer_lines()
-    body_bottom = max(1, height - len(footer_lines))
-    if len(lines) > body_bottom:
+    if len(lines) > height:
         lines = codex_permission_prompt_lines(command, selected, compact=True)
-    visible_lines = lines[-body_bottom:]
-    start_row = max(1, body_bottom - len(visible_lines) + 1)
+    visible_lines = lines[-height:]
+    start_row = max(1, height - len(visible_lines) + 1)
+    if scroll_transcript:
+        composer_rows = len(codex_composer_footer_lines())
+        footer_start = max(1, height - composer_rows + 1)
+        sys.stdout.write("\x1b[r")
+        for row in range(footer_start, height + 1):
+            sys.stdout.write(f"\x1b[{row};1H\x1b[2K")
+        scroll_rows = max(0, len(visible_lines) - composer_rows)
+        if scroll_rows:
+            sys.stdout.write(f"\x1b[{height};1H" + "\n" * scroll_rows)
     for row in range(start_row, height + 1):
         sys.stdout.write(f"\x1b[{row};1H\x1b[2K")
     for offset, line in enumerate(visible_lines):
-        row = start_row + offset
-        if row <= body_bottom:
-            sys.stdout.write(f"\x1b[{row};1H{line}")
-    footer_start = max(1, height - len(footer_lines) + 1)
-    for offset, line in enumerate(footer_lines):
-        row = footer_start + offset
-        if row <= height:
-            sys.stdout.write(f"\x1b[{row};1H\x1b[2K{line}")
+        sys.stdout.write(f"\x1b[{start_row + offset};1H{line}")
     selected_row = next(
         (start_row + index for index, line in enumerate(visible_lines) if line.startswith(SELECTOR_GLYPH)),
-        body_bottom,
+        height,
     )
     sys.stdout.write(f"\x1b[{min(height, selected_row)};1H")
     sys.stdout.flush()
@@ -2365,7 +2419,7 @@ def print_bash_prompt(command: str, description: str = "Run shell command") -> i
     # instead of mistaking the screen for "agent working" and skipping it.
     cmd_lines = textwrap.wrap(command, width=76) or [""]
     if PERMISSION_STYLE == "codex" and sys.stdout.isatty():
-        LAST_PERMISSION_RENDER_REGION = render_codex_permission_prompt(command, 0)
+        LAST_PERMISSION_RENDER_REGION = render_codex_permission_prompt(command, 0, scroll_transcript=True)
         top, bottom = LAST_PERMISSION_RENDER_REGION
         return bottom - top + 1
     n = 0
@@ -2615,15 +2669,58 @@ def erase_prompt_block(state: dict[str, str]) -> None:
     sys.stdout.flush()
 
 
+def codex_permission_resume_row(state: dict[str, str]) -> int:
+    """Row where Codex's approval modal started, so output resumes there instead of leaving a gap."""
+    if PERMISSION_STYLE != "codex" or not sys.stdout.isatty():
+        return 0
+    try:
+        return max(0, int(state.get("prompt_top_row", "0") or 0))
+    except ValueError:
+        return 0
+
+
+def resume_output_at_row(row: int, state: dict[str, str]) -> None:
+    if row <= 0:
+        return
+    try:
+        bottom = int(state.get("live_composer_output_bottom", "0") or 0)
+    except ValueError:
+        return
+    if bottom > 0:
+        sys.stdout.write(f"\x1b[{min(row, bottom)};1H")
+        sys.stdout.flush()
+
+
 def approve_pending_permission(state: dict[str, str]) -> None:
     command = state.get("command", "echo ok")
     use_real = state.get("real_exec") == "1"
+    resume_row = codex_permission_resume_row(state)
     erase_prompt_block(state)
     clear_pending(state)
     prepare_output_above_claude_footer(state)
+    resume_output_at_row(resume_row, state)
+    if PERMISSION_STYLE == "codex":
+        # Real codex-cli 0.141 replaces the modal with this decision line, then the Ran block.
+        print(f"✔ You approved codex to run {command} this time")
+        print()
+        result, elapsed = run_with_agent_working_status(command, use_real, state)
+        # The working block owns the bottom rows while the command runs; continue the
+        # transcript right below the decision line rather than after the cleared block.
+        resume_output_at_row(min(resume_row, int(state.get("live_composer_output_bottom", "0") or 0)) + 2 if resume_row else 0, state)
+        result_lines = result.split("\n") if result.strip() else ["(no output)"]
+        print(f"• Ran {command}")
+        for i, line in enumerate(result_lines):
+            print(f"{'  └ ' if i == 0 else '    '}{line}")
+        print()
+        print(codex_worked_for_rule(elapsed, terminal_width()))
+        print()
+        print("• Done.")
+        print()
+        advance_yesno_queue(state, approved=True)
+        return
     print(f"{transcript_bullet()} User approved {AGENT_DISPLAY_NAME}'s request")
     print()
-    result, elapsed = run_with_agent_working_status(command, use_real)
+    result, elapsed = run_with_agent_working_status(command, use_real, state)
     print(f"{transcript_bullet()} Bash({command})")
     result_lines = result.split("\n") if result else [""]
     for i, line in enumerate(result_lines):
@@ -2635,9 +2732,11 @@ def approve_pending_permission(state: dict[str, str]) -> None:
 
 
 def cancel_pending_permission(state: dict[str, str]) -> None:
+    resume_row = codex_permission_resume_row(state)
     erase_prompt_block(state)
     clear_pending(state)
     prepare_output_above_claude_footer(state)
+    resume_output_at_row(resume_row, state)
     print(f"{transcript_bullet()} Cancelled.")
     print()
     advance_yesno_queue(state, approved=False)
@@ -4441,7 +4540,7 @@ def cmd_codex_sleep(raw_seconds: str) -> str:
     print(f"• Ran {command}")
     print("  └ (no output)")
     print()
-    print(full_rule(terminal_width()))
+    print(codex_worked_for_rule(seconds, terminal_width()))
     print()
     print("• Done.")
     print()

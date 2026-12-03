@@ -30,6 +30,40 @@ def wheel_on(browser, element, delta):
     browser.execute_cdp_cmd('Input.dispatchMouseEvent', {'type': 'mouseWheel', **point, 'deltaX': 0, 'deltaY': delta})
 
 
+def set_editor_mode_with_toggles(browser, path, item, mode):
+    """Reach a saved editor mode by clicking only the toggles whose state must change."""
+    target = {'edit': (True, False), 'preview': (False, True), 'split': (True, True)}[mode]
+    wait = WebDriverWait(browser, 10)
+    wait.until(lambda driver: driver.execute_script(
+        "return ['edit', 'preview', 'split'].includes(editorViewModeFor(arguments[0], arguments[1]))",
+        path, item,
+    ))
+    surfaces = ('edit', 'preview')
+    for enabled in (True, False):
+        for index, surface in enumerate(surfaces):
+            if target[index] != enabled:
+                continue
+            current = browser.execute_script(
+                "return editorViewModeFor(arguments[0], arguments[1])",
+                path, item,
+            )
+            current_bits = {'edit': (True, False), 'preview': (False, True), 'split': (True, True)}[current]
+            if current_bits[index] == enabled:
+                continue
+            browser.find_element(
+                By.CSS_SELECTOR,
+                f'[data-action="editor-mode"][data-editor-mode="{surface}"]',
+            ).click()
+            wait.until(lambda driver: driver.execute_script(
+                "return editorViewModeFor(arguments[0], arguments[1]) !== arguments[2]",
+                path, item, current,
+            ))
+    wait.until(lambda driver: driver.execute_script(
+        "return editorViewModeFor(arguments[0], arguments[1]) === arguments[2]",
+        path, item, mode,
+    ))
+
+
 @pytest.mark.browser
 def test_tex_preview_install_consent_failure_recovery_and_unsaved_source(browser, tmp_path, request):
     load_dockview_runtime_boot_fixture(browser, tmp_path, "?layout=left&tabs=left:file%3A%2Fhome%2Ftest%2Fpaper.tex*", sessions=["1"])
@@ -76,6 +110,10 @@ def test_tex_preview_install_consent_failure_recovery_and_unsaved_source(browser
     preview = wait.until(lambda driver: next((node for node in driver.find_elements(By.CSS_SELECTOR, '#tex-preview-test [data-editor-mode="preview"]') if node.is_displayed()), None))
     assert preview.get_attribute('aria-label') == 'Preview'
     preview.click()
+    browser.find_element(By.CSS_SELECTOR, '#tex-preview-test [data-editor-mode="edit"]').click()
+    wait.until(lambda driver: driver.execute_script(
+        "return editorViewModeFor('/home/test/paper.tex', fileEditorItemFor('/home/test/paper.tex')) === 'preview'"
+    ))
     assert not browser.find_element(By.CSS_SELECTOR, '#tex-preview-test .file-editor-preview-font-panel').is_displayed()
     first = browser.execute_async_script("const done=arguments[arguments.length-1];const p=document.getElementById('tex-preview-test'),pane=p.querySelector('.file-editor-preview-pane-panel');Promise.resolve(pane._previewAsync).then(()=>done({mode:editorViewModeFor('/home/test/paper.tex',fileEditorItemFor('/home/test/paper.tex')),text:p.innerText,host:!!pane.querySelector('[data-tex-preview]'),requests:window.__texRequests}));")
     assert 'TeX Compiler Required' in first['text'], first
@@ -189,14 +227,7 @@ def test_text_file_editor_popout_keeps_live_mode_controls(browser, isolated_dev_
         path,
     ))
     for mode in ['edit', 'preview', 'split']:
-        button = wait.until(lambda driver: next((node for node in driver.find_elements(
-            By.CSS_SELECTOR, f'[data-action="editor-mode"][data-editor-mode="{mode}"]'
-        ) if node.is_displayed()), None))
-        button.click()
-        wait.until(lambda driver: driver.execute_script(
-            "return editorViewModeFor(arguments[0],'file:'+arguments[0])===arguments[1]",
-            path, mode,
-        ))
+        set_editor_mode_with_toggles(browser, path, item, mode)
         if mode in ('edit', 'split'):
             wait.until(lambda driver: driver.execute_script(
                 "return !!panelNodes.get('file:'+arguments[0])?._cmView?.contentDOM?.isContentEditable",
@@ -270,8 +301,7 @@ def test_tex_view_mode_survives_immediate_browser_reload(browser, isolated_dev_s
     browser.get(server.base_url + '/' + search)
     wait = WebDriverWait(browser, 15)
     for mode in ['split', 'edit', 'preview']:
-        button = wait.until(lambda driver: next((node for node in driver.find_elements(By.CSS_SELECTOR, f'[data-action="editor-mode"][data-editor-mode="{mode}"]') if node.is_displayed()), None))
-        button.click()
+        set_editor_mode_with_toggles(browser, path, item, mode)
         saved = browser.execute_script("return JSON.parse(new URLSearchParams(location.search).get('state')).editor.modes", path)
         assert next(entry['mode'] for entry in saved if entry['item'] == item) == mode
         browser.refresh()
@@ -427,7 +457,7 @@ def test_pdf_page_survives_browser_reload(browser, isolated_dev_server_factory, 
     browser.switch_to.default_content()
     if extension == 'tex':
         for mode in ['split', 'edit', 'preview']:
-            browser.find_element(By.CSS_SELECTOR, f'[data-editor-mode="{mode}"]').click()
+            set_editor_mode_with_toggles(browser, str(path), 'file:' + str(path), mode)
             if mode != 'edit':
                 enter_viewer()
                 assert browser.find_element(By.ID, 'pageNumber').get_attribute('value') == '3'
@@ -699,7 +729,7 @@ def test_tex_split_scroll_keeps_the_current_pane_in_charge(browser, isolated_dev
       window.retainedTexFrame = frame;
     """)
     for mode in ['preview', 'split']:
-        browser.find_element(By.CSS_SELECTOR, f'[data-editor-mode="{mode}"]').click()
+        set_editor_mode_with_toggles(browser, path, item, mode)
         assert browser.execute_script("""
           const {panel} = window.__texSplit;
           return panel.querySelector('[data-pdf-ready="true"]') === window.retainedTexFrame

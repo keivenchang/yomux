@@ -46,12 +46,12 @@ func TestCodexPatchAndCommandPathsPreferRecordedWorkdirOverAgentDirectory(t *tes
 	changes := make(map[string]*sessionFileAttribution)
 	agent := SessionFileAgent{Kind: "codex", CWD: start}
 	applyCodexTranscriptOperations(changes, agent, 1, codexTranscriptOperations{
-		patches:  []transcriptFileOperation{{path: "patched.txt", marker: "M"}},
-		commands: []codexShellCommand{{command: "git add staged.txt", cwd: workdir}},
+		Patches:  []transcriptFileOperation{{Path: "patched.txt", Marker: "M"}},
+		Commands: []codexShellCommand{{Command: "git add staged.txt", CWD: workdir}},
 	})
 	applyCodexTranscriptOperations(changes, agent, 1, codexTranscriptOperations{
-		patches:  []transcriptFileOperation{{path: "unrecorded.txt", marker: "A"}},
-		commands: []codexShellCommand{{command: "true", cwd: "sub"}},
+		Patches:  []transcriptFileOperation{{Path: "unrecorded.txt", Marker: "A"}},
+		Commands: []codexShellCommand{{Command: "true", CWD: "sub"}},
 	})
 	for _, want := range []string{
 		filepath.Join(workdir, "patched.txt"),
@@ -99,7 +99,7 @@ func TestCodexCodeModeExecAttributesCommandsLikeExecCommand(t *testing.T) {
 
 		// The same command in the older function_call format attributes identically.
 		operations := codexFileOperations.Read(nil, line)
-		legacy, err := json.Marshal(codexExecRecordForTest(operations.commands[0].command, operations.commands[0].cwd))
+		legacy, err := json.Marshal(codexExecRecordForTest(operations.Commands[0].Command, operations.Commands[0].CWD))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,8 +120,8 @@ func TestCodexCodeModeCommandsReadOnlyLiteralArguments(t *testing.T) {
 		"await tools.exec_command(args);\n"
 	got := codexCodeModeCommands(script)
 	want := []codexShellCommand{
-		{command: "git rm old.txt", cwd: "/repo/a"},
-		{command: `git mv "a b.txt" c.txt`, cwd: "/repo/c"},
+		{Command: "git rm old.txt", CWD: "/repo/a"},
+		{Command: `git mv "a b.txt" c.txt`, CWD: "/repo/c"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("commands = %#v, want %#v", got, want)

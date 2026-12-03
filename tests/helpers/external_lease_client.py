@@ -26,7 +26,7 @@ from collections.abc import Callable
 from collections.abc import Iterator
 from typing import Any
 
-from yomux_lib.local_services import runtime
+from tools.local_services import runtime
 
 
 # A process that does nothing but stay alive until its stdin is closed. It needs

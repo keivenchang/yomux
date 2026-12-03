@@ -11,8 +11,8 @@ from tests.gate_harness import gate_http_port  # noqa: F401
 from tests.native_gate_fixtures import gate_live_server  # noqa: F401
 from tests.gate_harness import gate_runtime_paths  # noqa: F401
 from tests.gate_harness import gate_tmux  # noqa: F401
-from yomux_lib.approval import auto_approve_worker
-from yomux_lib.approval import yolo_rules
+from tools.approval import auto_approve_worker
+from tools.approval import yolo_rules
 
 
 class _ApprovalEffectProbe:

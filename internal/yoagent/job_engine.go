@@ -46,7 +46,7 @@ type JobEngine struct {
 
 func NewJobEngine(store *Store, runtime JobRuntime, publish JobEventPublisher) (*JobEngine, error) {
 	if store == nil || runtime == nil || publish == nil {
-		return nil, errors.New("YO!agent job engine requires a store, runtime, and event publisher")
+		return nil, errors.New("YO!Agent job engine requires a store, runtime, and event publisher")
 	}
 	return &JobEngine{store: store, runtime: runtime, publish: publish, now: time.Now, cycleMu: make(chan struct{}, 1)}, nil
 }
@@ -66,12 +66,12 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 	// the kernel releases it on process exit so abandoned firing jobs remain recoverable.
 	lease, err := atomicfile.AcquireLock(ctx, engine.store.database+".worker.lock")
 	if err != nil {
-		return fmt.Errorf("acquire YO!agent job worker ownership: %w", err)
+		return fmt.Errorf("acquire YO!Agent job worker ownership: %w", err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, lease.Close()) }()
 	jobs, _, err := engine.store.LoadJobs(ctx)
 	if err != nil {
-		return fmt.Errorf("load YO!agent jobs: %w", err)
+		return fmt.Errorf("load YO!Agent jobs: %w", err)
 	}
 	var observationPrepErr error
 	if cycleRuntime, ok := engine.runtime.(JobCycleRuntime); ok && len(jobs) > 0 {
@@ -85,7 +85,7 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 		status := text(job["status"])
 		id := text(job["id"])
 		if id == "" {
-			failures = append(failures, errors.New("YO!agent job has no ID"))
+			failures = append(failures, errors.New("YO!Agent job has no ID"))
 			continue
 		}
 		if status == "firing" {
@@ -109,12 +109,12 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 			continue
 		}
 		if observationPrepErr != nil {
-			failures = append(failures, fmt.Errorf("prepare observation for YO!agent job %s: %w", id, observationPrepErr))
+			failures = append(failures, fmt.Errorf("prepare observation for YO!Agent job %s: %w", id, observationPrepErr))
 			continue
 		}
 		observation, observeErr := engine.runtime.Observe(ctx, job)
 		if observeErr != nil {
-			failures = append(failures, fmt.Errorf("observe YO!agent job %s: %w", id, observeErr))
+			failures = append(failures, fmt.Errorf("observe YO!Agent job %s: %w", id, observeErr))
 			continue
 		}
 		if strings.TrimSpace(observation.State) == "missing" {
@@ -128,7 +128,7 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 		}
 		ready, transitionErr := engine.recordObservation(ctx, job, observation)
 		if transitionErr != nil {
-			failures = append(failures, fmt.Errorf("record YO!agent job %s observation: %w", id, transitionErr))
+			failures = append(failures, fmt.Errorf("record YO!Agent job %s observation: %w", id, transitionErr))
 			continue
 		}
 		if !ready {
@@ -138,7 +138,7 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 		job["firing_at"] = engine.now().UTC().Format(time.RFC3339Nano)
 		claimed, err := engine.store.TransitionJob(ctx, id, []string{"queued"}, job)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("claim YO!agent job %s: %w", id, err))
+			failures = append(failures, fmt.Errorf("claim YO!Agent job %s: %w", id, err))
 			continue
 		}
 		if !claimed {
@@ -153,7 +153,7 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 				failures = append(failures, err)
 			}
 			if executeErr != nil {
-				failures = append(failures, fmt.Errorf("execute YO!agent job %s before action attempt: %w", id, executeErr))
+				failures = append(failures, fmt.Errorf("execute YO!Agent job %s before action attempt: %w", id, executeErr))
 			}
 			continue
 		}
@@ -174,7 +174,7 @@ func (engine *JobEngine) RunOnce(ctx context.Context) (resultErr error) {
 				failures = append(failures, err)
 			}
 			if executeErr != nil {
-				failures = append(failures, fmt.Errorf("execute YO!agent job %s: %w", id, executeErr))
+				failures = append(failures, fmt.Errorf("execute YO!Agent job %s: %w", id, executeErr))
 			}
 			continue
 		}
@@ -236,7 +236,7 @@ func (engine *JobEngine) recordObservation(ctx context.Context, job map[string]a
 	case "interval":
 		jobReady = ready && now >= number(job["next_run_ts"])
 	default:
-		return false, fmt.Errorf("unsupported YO!agent job predicate %q", text(predicate["type"]))
+		return false, fmt.Errorf("unsupported YO!Agent job predicate %q", text(predicate["type"]))
 	}
 	if _, err := engine.store.TransitionJob(ctx, text(job["id"]), []string{"queued"}, job); err != nil {
 		return false, err
@@ -247,13 +247,13 @@ func (engine *JobEngine) recordObservation(ctx context.Context, job map[string]a
 func (engine *JobEngine) transitionAndPublish(ctx context.Context, id string, expected []string, job map[string]any, event string) error {
 	changed, err := engine.store.TransitionJob(ctx, id, expected, job)
 	if err != nil {
-		return fmt.Errorf("persist YO!agent job %s: %w", id, err)
+		return fmt.Errorf("persist YO!Agent job %s: %w", id, err)
 	}
 	if !changed {
 		return nil
 	}
 	if err := engine.publish(event, job); err != nil {
-		return fmt.Errorf("publish YO!agent job %s event: %w", id, err)
+		return fmt.Errorf("publish YO!Agent job %s event: %w", id, err)
 	}
 	return nil
 }

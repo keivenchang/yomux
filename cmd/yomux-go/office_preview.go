@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -26,6 +27,14 @@ import (
 const officeInputLimit = 25 << 20
 const officePDFLimit = 50 << 20
 const officePreviewTimeout = 30 * time.Second
+
+type officePreviewFlight struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	pdf     []byte
+	err     error
+}
 
 func officeInstallInstructions() string {
 	if runtime.GOOS == "darwin" {
@@ -129,7 +138,13 @@ func (s *server) officePreview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.memoryCache.count(memoryCacheOffice, false)
 	}
-	pdf, err := convertOfficePreview(ctx, compiler, ext, data)
+	convert := func(ctx context.Context) ([]byte, error) { return convertOfficePreview(ctx, compiler, ext, data) }
+	var pdf []byte
+	if keyErr == nil {
+		pdf, err = s.sharedOfficePreview(ctx, key, convert)
+	} else {
+		pdf, err = convert(ctx)
+	}
 	if err != nil {
 		code, status := "conversion_failed", 422
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -144,10 +159,68 @@ func (s *server) officePreview(w http.ResponseWriter, r *http.Request) {
 		officePreviewError(w, status, code, err.Error())
 		return
 	}
-	if keyErr == nil {
-		s.memoryCache.put(memoryCacheOffice, key, pdf, nil, int64(len(pdf)))
-	}
 	writeOfficePreview(w, pdf, false)
+}
+
+// Admission still covers every input buffer. The builder retains its admission even if its
+// browser leaves while another caller needs the conversion, so coalescing cannot add a third buffer.
+func (s *server) sharedOfficePreview(ctx context.Context, key string, convert func(context.Context) ([]byte, error)) ([]byte, error) {
+	s.officePreviewMu.Lock()
+	flight := s.officePreviewFlights[key]
+	builder := flight == nil
+	var work context.Context
+	if builder {
+		// A conversion may have completed between the caller's lookup and taking this lock.
+		if pdf, _, _, ok := s.memoryCache.get(key); ok {
+			s.officePreviewMu.Unlock()
+			return pdf, nil
+		}
+		if s.officePreviewFlights == nil {
+			s.officePreviewFlights = make(map[string]*officePreviewFlight)
+		}
+		var cancel context.CancelFunc
+		work, cancel = context.WithTimeout(context.WithoutCancel(ctx), officePreviewTimeout)
+		flight = &officePreviewFlight{done: make(chan struct{}), cancel: cancel}
+		s.officePreviewFlights[key] = flight
+	}
+	flight.waiters++
+	s.officePreviewMu.Unlock()
+	var once sync.Once
+	leave := func() {
+		once.Do(func() {
+			s.officePreviewMu.Lock()
+			flight.waiters--
+			if flight.waiters == 0 {
+				if s.officePreviewFlights[key] == flight {
+					delete(s.officePreviewFlights, key)
+				}
+				flight.cancel()
+			}
+			s.officePreviewMu.Unlock()
+		})
+	}
+	stop := context.AfterFunc(ctx, leave)
+	defer func() { stop(); leave() }()
+	if builder {
+		defer flight.cancel()
+		pdf, err := convert(work)
+		s.officePreviewMu.Lock()
+		flight.pdf, flight.err = pdf, err
+		if s.officePreviewFlights[key] == flight {
+			if err == nil {
+				s.memoryCache.put(memoryCacheOffice, key, pdf, nil, int64(len(pdf)))
+			}
+			delete(s.officePreviewFlights, key)
+		}
+		close(flight.done)
+		s.officePreviewMu.Unlock()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-flight.done:
+		return flight.pdf, flight.err
+	}
 }
 
 // writeOfficePreview sends a converted PDF; X-YOmux-Preview-Cache says whether it came from the

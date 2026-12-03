@@ -3,7 +3,8 @@
 
 import sqlite3
 
-from yomux_lib.stats_current import migration, storage
+from tools.stats_current import migration
+from tools.stats_current import storage
 
 
 def test_schema7_migration_reports_each_rebuild_issue(tmp_path):

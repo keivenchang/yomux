@@ -3,6 +3,10 @@
 """Trusted Chromium pointer gestures shared by fixture and authenticated journeys."""
 
 
+import json
+import urllib.request
+
+import websocket
 from selenium.webdriver.support.ui import WebDriverWait
 
 
@@ -15,24 +19,24 @@ def settle_native_frames(browser, count=2):
     """, count)
 
 
-def cdp_drag_hold(browser, start, end, steps=24, settle=None):
+def cdp_drag_hold(browser, start, end, steps=24, settle=None, modifiers=0):
     settle = settle or settle_native_frames
     assert start and end
-    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": start["x"], "y": start["y"], "button": "left", "buttons": 0, "clickCount": 1})
+    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": start["x"], "y": start["y"], "button": "left", "buttons": 0, "clickCount": 1, "modifiers": modifiers})
     browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": start["x"], "y": start["y"], "button": "none"})
-    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mousePressed", "x": start["x"], "y": start["y"], "button": "left", "buttons": 1, "clickCount": 1})
+    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mousePressed", "x": start["x"], "y": start["y"], "button": "left", "buttons": 1, "clickCount": 1, "modifiers": modifiers})
     settle(browser)
     for index in range(1, steps + 1):
         x = round(start["x"] + (end["x"] - start["x"]) * index / steps)
         y = round(start["y"] + (end["y"] - start["y"]) * index / steps)
-        browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1})
+        browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1, "modifiers": modifiers})
         if index % 4 == 0:
             settle(browser, 1)
     settle(browser, 3)
 
 
-def cdp_release(browser, point):
-    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": point["x"], "y": point["y"], "button": "left", "buttons": 0, "clickCount": 1})
+def cdp_release(browser, point, modifiers=0):
+    browser.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": point["x"], "y": point["y"], "button": "left", "buttons": 0, "clickCount": 1, "modifiers": modifiers})
 
 
 def wait_for_visible_selector(browser, selector):
@@ -165,3 +169,58 @@ def terminal_menu_action(driver, point, label):
         driver.execute_cdp_cmd('Input.dispatchMouseEvent', {
             'type':event,'x':item['x'],'y':item['y'],'button':'left','clickCount':1,
         })
+
+
+class CdpDragSpy:
+    """Capture what the browser hands the OS when a real pointer drag starts.
+
+    A second DevTools session on the same page enables Input.setInterceptDrags, so Chromium reports the
+    drag data (Input.dragIntercepted) instead of starting an operating-system drag, which cannot be
+    observed from Linux. The pointer events of the gesture are sent through this same session.
+    """
+
+    def __init__(self, browser):
+        address = browser.capabilities["goog:chromeOptions"]["debuggerAddress"]
+        with urllib.request.urlopen(f"http://{address}/json/list", timeout=5) as response:
+            targets = json.load(response)
+        current = browser.current_url
+        [target] = [entry for entry in targets if entry.get("type") == "page" and entry.get("url") == current]
+        self._socket = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=10, suppress_origin=True)
+        self._next = 0
+        self.intercepted = []
+        self.call("Input.setInterceptDrags", enabled=True)
+
+    def call(self, method, **params):
+        self._next += 1
+        call_id = self._next
+        self._socket.send(json.dumps({"id": call_id, "method": method, "params": params}))
+        while True:
+            message = json.loads(self._socket.recv())
+            if message.get("method") == "Input.dragIntercepted":
+                self.intercepted.append(message["params"]["data"])
+            if message.get("id") == call_id:
+                if "error" in message:
+                    raise AssertionError(f"{method} failed: {message['error']}")
+                return message.get("result", {})
+
+    def mouse(self, kind, point, buttons=0, modifiers=0):
+        self.call("Input.dispatchMouseEvent", type=kind, x=point["x"], y=point["y"],
+                  button="left" if buttons or kind == "mouseReleased" else "none", buttons=buttons, clickCount=1, modifiers=modifiers)
+
+    def drag(self, start, end, steps=12):
+        """Press on *start* and move towards *end* until the browser reports a drag; return its data or None."""
+        self.mouse("mouseMoved", start)
+        self.mouse("mousePressed", start, buttons=1)
+        for index in range(1, steps + 1):
+            point = {"x": round(start["x"] + (end["x"] - start["x"]) * index / steps),
+                     "y": round(start["y"] + (end["y"] - start["y"]) * index / steps)}
+            self.mouse("mouseMoved", point, buttons=1)
+            if self.intercepted:
+                return self.intercepted[0]
+        return None
+
+    def close(self):
+        try:
+            self.call("Input.setInterceptDrags", enabled=False)
+        finally:
+            self._socket.close()

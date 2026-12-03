@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib import common
-from yomux_lib import web
-from yomux_lib.locales import locale_registry_payload
-from yomux_lib.locales import normalize_locale
-from yomux_lib.locales import resolve_locale_preference
-from yomux_lib.workdir import available_agent_commands
-from yomux_lib import auth
-from yomux_lib.infra.shared_config_lock import SharedConfigRevisionConflict
-from yomux_lib.infra.shared_config_lock import read_shared_document
+from tools.infra import common
+from tools import web
+from tools.workspace.locales import locale_registry_payload
+from tools.workspace.locales import normalize_locale
+from tools.workspace.locales import resolve_locale_preference
+from tools.workspace.workdir import available_agent_commands
+from tools import auth
+from tools.infra.shared_config_lock import SharedConfigRevisionConflict
+from tools.infra.shared_config_lock import read_shared_document
 
 SOURCE_STATIC_DIR = Path(__file__).resolve().parents[1] / "static_src"
 
@@ -621,7 +621,7 @@ def test_bootstrap_json_escapes_breakout_chars_without_html_entities():
     match = re.search(r'<script id="yomux-bootstrap" type="application/json">(.*?)</script>', page, re.DOTALL)
     assert match, "bootstrap script tag is present"
     raw = match.group(1)
-    # The YO!agent answer-format default is embedded as JSON, not HTML; it must not contain a raw
+    # The YO!Agent answer-format default is embedded as JSON, not HTML; it must not contain a raw
     # </script> breakout or HTML-entity escaped text that would survive JSON.parse.
     assert "&lt;" not in raw
     assert "</script>" not in raw

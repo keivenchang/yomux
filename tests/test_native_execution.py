@@ -3,6 +3,7 @@
 """Exercise preparation and process ownership with real detached processes."""
 
 from tests.helpers.fixture_tools import fixture_script, fixture_executable
+from tests.helpers.bazel_filegroups import literal_filegroup_sources
 from tests import latency_calibration
 import ast
 import os
@@ -39,7 +40,7 @@ from tools import check as check_runner
 from tools import migrate_yomux_data
 from tools import system_status_latency_probe
 from tools import yostats_active_browser_window
-from yomux_lib.local_services import registry as local_services_registry
+from tools.local_services import registry as local_services_registry
 from tools.bazel_generate import copy_runtime_tree
 from tests.browser_helpers.webdriver_lease import DriverGeneration, process_start_key
 from tools import native_process_scope
@@ -361,31 +362,31 @@ def test_darwin_admission_requires_platform_identity_and_hardware_tools(monkeypa
 
 def test_declared_admission_identity_imports_without_checkout(tmp_path):
     source = Path(__file__).resolve().parents[1]
-    build = ast.parse((source / "BUILD.bazel").read_text())
-    for node in build.body:
-        if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
-            continue
-        call = node.value
-        if not isinstance(call.func, ast.Name) or call.func.id != "filegroup":
-            continue
-        fields = {item.arg: ast.literal_eval(item.value) for item in call.keywords
-                  if item.arg in {"name", "srcs"} and isinstance(item.value, (ast.Constant, ast.List))}
-        if fields.get("name") != "native_execution_support":
-            continue
-        for name in fields["srcs"]:
-            target = tmp_path / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source / name, target)
-        break
-    else:
-        pytest.fail("native execution support declaration is missing")
+    sources = literal_filegroup_sources(source, "native_execution_support")
+    assert "tools/infra/host_identity.py" in sources
+    assert "tools/infra/filesystem_preflight.py" in sources
+    for name in sources:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / name, target)
     command = ("import sys;sys.path.insert(0," + repr(str(tmp_path)) + ");"
-               "from yomux_lib.infra.host_identity import HostIdentity;"
-               "from yomux_lib.infra.filesystem_preflight import classify_filesystem;"
+               "from tools.infra.host_identity import HostIdentity;"
+               "from tools.infra.filesystem_preflight import classify_filesystem;"
                "assert callable(HostIdentity.from_system) and callable(classify_filesystem)")
     result = subprocess.run([sys.executable, "-I", "-B", "-c", command], cwd=tmp_path,
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("declarations,reason", [
+    ('filegroup(name="subject", srcs=[":missing"])', "missing literal filegroup: missing"),
+    ('filegroup(name="subject", srcs=[":child"])\nfilegroup(name="child", srcs=[":subject"])', "cyclic literal filegroup:"),
+    ('filegroup(name="subject", srcs=glob(["*.py"]))', "nonliteral filegroup sources: subject"),
+])
+def test_minimized_filegroup_fixture_rejects_invalid_closures(tmp_path, declarations, reason):
+    (tmp_path / "BUILD.bazel").write_text(declarations, encoding="utf-8")
+    with pytest.raises(ValueError, match=reason):
+        literal_filegroup_sources(tmp_path, "subject")
 
 
 def test_linux_fixture_roots_are_private_unique_and_preserve_artifact_destination(monkeypatch, tmp_path):
@@ -1140,7 +1141,7 @@ def test_entrypoint_private_writer_does_not_require_git_metadata(tmp_path):
     command = (
         "import os,sys; from pathlib import Path; "
         + "sys.path.insert(0," + repr(str(declared)) + "); "
-        + "from yomux_lib.infra.worktree_writer import acquire_worktree_writer; "
+        + "from tools.infra.worktree_writer import acquire_worktree_writer; "
         + "lease=acquire_worktree_writer(Path.cwd(),purpose='declared-action'); "
         + "assert lease.slot_dir.is_relative_to(Path(os.environ['HOME']).parent); "
         + "lease.release(); print('PRIVATE_DECLARED_WRITER')"

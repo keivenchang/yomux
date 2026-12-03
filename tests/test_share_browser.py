@@ -22,7 +22,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import browser_auth_yaml, new_chrome_driver, remove_browser_test_new_document_scripts
 from tests.browser_helpers.browser_console import assert_only_expected_browser_http_error, assert_only_expected_browser_network_error, read_browser_console_log
-from tests.browser_helpers.share_workspace import login_owner, _button, _share_json
+from tests.browser_helpers.browser_console import assert_only_expected_browser_network_errors
+from tests.browser_helpers.share_workspace import login_owner, _button, _share_json, _workspace_mode
 from tests.browser_helpers.native_keyboard import native_logical_key, native_editor_modifier
 from tests.browser_helpers.native_pointer import cdp_drag_hold, cdp_release
 from tests.browser_helpers.webdriver_lease import WebDriverLease, retire_all
@@ -447,10 +448,7 @@ def _select_guest_tab(driver, label=None, resource_id=None):
 
 
 def _share_mode(driver, mode):
-    WebDriverWait(driver, 10).until(lambda d: d.execute_script("""
-      return [...document.querySelectorAll('.file-editor-panel [data-editor-mode]')].find(node=>
-        node.dataset.editorMode===arguments[0] && node.getClientRects().length) || false;
-    """, mode)).click()
+    _workspace_mode(driver, mode)
 
 
 def _expand_share(driver, label):
@@ -1117,20 +1115,13 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         assert summary.find_element(By.CSS_SELECTOR, '[data-share-connected-label]').text == 'Connected'
         assert browser.execute_script(r"""
           const marker = document.querySelector('.share-manager-disclosure:not([open]) .share-connected-indicator:not([hidden])');
-          const play = marker?.querySelector('.agent-window-status-dot--play');
-          const animation = play?.getAnimations()[0];
-          if (!animation || marker.hidden) return false;
-          const [r, g, b] = getComputedStyle(play).backgroundColor.match(/\d+/g).map(Number);
-          const shape = getComputedStyle(play).clipPath;
-          const {delay, duration} = animation.effect.getTiming();
-          const cycleStart = delay + Math.ceil(Math.max(0, -delay) / duration) * duration;
-          animation.pause();
-          animation.currentTime = cycleStart;
-          const low = Number(getComputedStyle(play).opacity);
-          animation.currentTime = cycleStart + duration / 2;
-          const high = Number(getComputedStyle(play).opacity);
-          animation.play();
-          return play.getBoundingClientRect().width > 0 && shape.startsWith('polygon(') && g > r && g > b && high > low;
+          const spinner = marker?.querySelector('.agent-window-status-dot--spinner');
+          if (!spinner || marker.hidden) return false;
+          const ring = getComputedStyle(spinner, '::before');
+          const animation = spinner.getAnimations({subtree: true}).find(item => item.animationName === 'agent-status-spinner-rotate');
+          const [r, g, b] = ring.borderInlineStartColor.match(/\d+/g).map(Number);
+          return spinner.getBoundingClientRect().width > 0 && Boolean(animation) && animation.playState === 'running'
+            && ring.borderTopStyle === 'solid' && b > r && b > g;
         """)
         _expand_share(browser, default_name)
         peer_rows = browser.find_elements(By.CSS_SELECTOR, '[data-share-peers] tbody tr')
@@ -1526,6 +1517,11 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         grant_id = _share_json(browser, '/api/share')['body']['shares'][0]['id']
         stopped = _share_json(browser, '/api/share?id=' + grant_id, method='DELETE')
         assert stopped['status'] == 200, stopped
+        # A settled manager removes the ended conversation before its next chat poll. Drive the
+        # rejected request explicitly instead of requiring that an incidental poll race DELETE.
+        chat_url = server.base_url + '/api/share/chat?id=' + grant_id
+        ended_chat = _share_json(browser, chat_url)
+        assert ended_chat['status'] == 410, ended_chat
         WebDriverWait(browser, 10).until(lambda d: d.execute_script("""
           const active = document.querySelector('.share-manager-active');
           return active?.hidden && document.querySelector('.share-create-disclosure[open] .share-admin')?.getClientRects().length > 0;
@@ -1551,17 +1547,9 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         assert not api_failures, api_failures
         WebDriverWait(browser, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.share-sidebar-conversations, .share-sidebar-chat'))
         retired_documents = browser.execute_script("return window.__retiredShareDocuments")
-        expected = [(server.base_url + '/api/share/chat?id=' + grant_id, 410)]
-        expected.extend((url, 409) for url in retired_documents)
-        unexpected = [
-            entry for entry in read_browser_console_log(browser)
-            if entry.get('level') in {'WARNING', 'SEVERE'}
-            and not (entry.get('source') == 'network' and any(
-                entry['message'].startswith(url + ' - Failed to load resource:')
-                and f'status of {status}' in entry['message'] for url, status in expected
-            ))
-        ]
-        assert not unexpected, unexpected
+        expected = {url: 409 for url in retired_documents}
+        expected[chat_url] = 410
+        assert_only_expected_browser_network_errors(browser, expected=expected, required={chat_url: 1})
         fresh = _share_json(browser, '/api/share', {'guest':'RestartGuest','minutes':5,'limit':1,'resources':[{'kind':'file','path':str(path),'writable':False}]})
         assert fresh['status'] == 201, fresh
         fresh_url = fresh['body']['url']

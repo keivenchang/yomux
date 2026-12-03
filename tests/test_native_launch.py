@@ -25,8 +25,8 @@ from tests.tmux_runtime import start_isolated_default_tmux_runtime
 from tests.tmux_runtime import stop_isolated_tmux_runtime
 from tools.instance_isolation import synthetic_test_environment
 from tools.tmux_paths import short_temp_base
-from yomux_lib.infra.worktree_writer import acquire_worktree_writer
-from yomux_lib.host_identity import process_start_identity
+from tools.infra.worktree_writer import acquire_worktree_writer
+from tools.infra.host_identity import process_start_identity
 
 
 pytestmark = pytest.mark.shared_tooling
@@ -124,6 +124,13 @@ def test_installed_native_launch_duplicate_and_verified_replacement(native_launc
                             env=environment, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     assert not [path for path in installed.rglob("*") if path.suffix in {".py", ".pyc", ".pyo"}]
+    builtin = Path("internal/yoagent/builtin")
+    source_files = {path.relative_to(REPO / builtin): path.read_bytes()
+                    for path in (REPO / builtin).rglob("*") if path.suffix in {".yaml", ".md"} and path.is_file()}
+    installed_files = {path.relative_to(installed / "lib/yomux" / builtin): path.read_bytes()
+                       for path in (installed / "lib/yomux" / builtin).rglob("*") if path.suffix in {".yaml", ".md"} and path.is_file()}
+    assert len(source_files) == 16 and installed_files == source_files
+    assert not (installed / "lib/yomux/yomux_lib").exists()
     declaration = (REPO / "BUILD.bazel").read_text().split('name = "runtime_assets"', 1)[1].split("\n)", 1)[0]
     expected = {Path(name).name for name in re.findall(r'"(assets/runtime/[^"]+\.json)"', declaration)}
     assert len(expected) == 8
@@ -278,7 +285,7 @@ def test_install_reads_prepared_source_under_writer_and_refuses_locked_repair(na
         destination = source / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / name, destination)
-    for name in ("assets/runtime", "yomux_lib/yoagent/builtin_skills", "yomux_lib/yoagent/builtin_context"):
+    for name in ("assets/runtime", "internal/yoagent/builtin/skills", "internal/yoagent/builtin/context"):
         shutil.copytree(REPO / name, source / name)
     contents = {
         "static/yomux.js": b"prepared application",

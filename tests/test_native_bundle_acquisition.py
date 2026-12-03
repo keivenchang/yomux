@@ -18,8 +18,8 @@ import pytest
 from tools import native_bundle_acquire
 from tools import bazel_execution_contract
 from tools.native_bundle_acquire import extract_locked_archive, macho_output, macho_runtime_seed, relocate_macho
-from yomux_lib.infra import host_identity
-from yomux_lib.infra import filesystem_preflight
+from tools.infra import host_identity
+from tools.infra import filesystem_preflight
 
 
 def compile_universal(*arguments):

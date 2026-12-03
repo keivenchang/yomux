@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Keiven Chang. All rights reserved.
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#
+# A v* tag builds one release bundle per platform (tools/release_bundle.sh),
+# attaches them to the GitHub Release for that tag, and attaches latest.json,
+# the manifest that install.sh and the installed update checker both read.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    name: Bundle ${{ matrix.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Ubuntu 22.04 keeps the glibc floor at 2.35 so bundles run on older distributions.
+          - target: linux-x86_64
+            runner: ubuntu-22.04
+          - target: linux-aarch64
+            runner: ubuntu-22.04-arm
+          # macOS needs cgo (internal/stats/process_snapshot_darwin.go), so each CPU builds natively.
+          - target: macos-aarch64
+            runner: macos-15
+          - target: macos-x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: bazel-contrib/setup-bazel@0.15.0
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - name: Check that the tag matches version.yaml
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' version.yaml)"
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "tag $GITHUB_REF_NAME does not match version.yaml $version" >&2; exit 1; }
+      - name: Build pinned editor bundles
+        run: |
+          npm ci --prefix tools/codemirror-bundle
+          npm run --prefix tools/codemirror-bundle build
+          npm ci --prefix tools/prosemirror-bundle
+          npm run --prefix tools/prosemirror-bundle build
+      - name: Build the server and browser assets
+        run: make build
+      - name: Pack the release bundle
+        run: tools/release_bundle.sh bundle --target "${{ matrix.target }}" --output-dir dist
+      - name: Smoke-test the unpacked bundle
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          scratch="$(mktemp -d)"
+          tar -xzf "dist/yomux-$version-${{ matrix.target }}.tar.gz" -C "$scratch"
+          root="$scratch/yomux-$version-${{ matrix.target }}"
+          [[ "$("$root/yomux-go" --version)" == "yomux-go $version" ]]
+          "$root/yomux-go" --operator verify-assets --root "$root"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          path: dist/yomux-*.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release and manifest
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
+      - name: Write latest.json
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tools/release_bundle.sh manifest --version "$version" \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" \
+            --output dist/latest.json dist/yomux-"$version"-*.tar.gz
+          cat dist/latest.json
+          (cd dist && sha256sum -c yomux-*.tar.gz.sha256)
+      - name: Attach bundles and manifest to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "YOmux ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md for this release."
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/yomux-*.tar.gz dist/yomux-*.tar.gz.sha256 dist/latest.json --clobber

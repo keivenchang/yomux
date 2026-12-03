@@ -19,10 +19,8 @@ const {
 const MD = '/repo/app/notes/status.md';
 const ENTRY = {name: 'status.md', realpath: MD, file_id: 'dev:1:ino:77', size: 21549};
 
-// The real producer is `FilesystemError.file_too_large` in yomux_lib/filesystem/errors.py, which
-// sends `params: {label, size, max}` - not an empty object. A fixture that sends `{}` renders the
-// locale template's own placeholder names and still satisfies a state-only assertion, so the
-// oversize case below supplies the exact params the server does.
+// Native Finder size refusals carry label/size/max from SizeLimitError in
+// internal/finder/service.go. Missing parameters would leak locale placeholders.
 const MAX_READ_BYTES = 20971520;
 
 function refusal(messageKey, fallback, params = {}) {
@@ -65,8 +63,7 @@ async function runOpenFile413ReasonSuite() {
     // A 413 with no message key is SOME limit, not a statement about this file's size. Treating it
     // as oversize produced the reported screen: "File is too large to preview" with an empty size
     // before "; limit is 20 MB", because a limit that is not about size has no file size to report.
-    // A genuine content oversize always carries `fs.error.tooLarge` from `FilesystemError
-    // .file_too_large`, so nothing legitimate depends on this fallback.
+    // A genuine native size refusal carries fs.error.tooLarge, so this fallback must stay generic.
     const api = loadYomux();
     api.setFetchForTest((url) => {
       if (String(url).startsWith('/api/fs/read')) {
@@ -83,14 +80,15 @@ async function runOpenFile413ReasonSuite() {
   });
 
   await testAsync('a labelled oversize renders the real label and numbers, not placeholders', async () => {
-    // Fixture parity with the server: `FilesystemError.file_too_large(21549, MAX_READ_BYTES)` emits
-    // exactly this descriptor, verified against yomux_lib/filesystem/errors.py.
+    // A file can grow after its Finder listing. The native refusal's observed size must reach
+    // the detail even when the entry still carries its older, smaller size.
+    const observedSize = MAX_READ_BYTES + 1;
     const api = loadYomux();
     const state = await openWithRefusal(
       api,
       'fs.error.tooLarge',
-      `file too large (${ENTRY.size} bytes; max ${MAX_READ_BYTES})`,
-      {label: 'file', size: ENTRY.size, max: MAX_READ_BYTES},
+      `file is too large (${observedSize} bytes; max ${MAX_READ_BYTES})`,
+      {path: MD, label: 'file', size: observedSize, max: MAX_READ_BYTES},
     );
     assert.equal(state.kind, 'too-large');
     assert.equal(Number(state.size) > 0, true, 'the state must carry the real file size');
@@ -106,7 +104,7 @@ async function runOpenFile413ReasonSuite() {
       assert.equal(rendered.includes(placeholder), false, `unresolved ${placeholder} reached the user`);
     }
     assert.equal(rendered.includes('file'), true, 'the rendered detail names the label');
-    assert.equal(rendered.includes(String(ENTRY.size)), true, 'the rendered detail names the file size');
+    assert.equal(rendered.includes(String(observedSize)), true, 'the rendered detail names the native observed size');
     assert.equal(rendered.includes(String(MAX_READ_BYTES)), true, 'the rendered detail names the maximum');
   });
 

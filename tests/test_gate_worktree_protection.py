@@ -19,8 +19,8 @@ import pytest
 
 from tools import check
 from tools import static_build
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra import worktree_writer
+from tools.infra.host_identity import HostIdentity
+from tools.infra import worktree_writer
 
 
 FIXTURE_PID = 4242
@@ -434,7 +434,7 @@ def test_package_import_routes_bytecode_before_product_modules_load(tmp_path: Pa
             sys.executable,
             "-c",
             "import json, os, sys; sys.dont_write_bytecode = True; "
-            "import yomux_lib.locales; "
+            "import tools.workspace.locales; "
             "print(json.dumps({'prefix': sys.pycache_prefix, 'git_locks': os.environ.get('GIT_OPTIONAL_LOCKS')}))",
         ],
         cwd=copied_root,

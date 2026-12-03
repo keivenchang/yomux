@@ -19,9 +19,9 @@ import pytest
 from tools import system_status_latency_probe as probe
 from tools.instance_isolation import resolve_instance_environment
 from tools.product_environment import product_env_name
-from yomux_lib.agent_comms import codex_app_server
-from yomux_lib.infra import common
-from yomux_lib.infra import worktree_writer
+from tools.agent_comms import codex_app_server
+from tools.infra import common
+from tools.infra import worktree_writer
 
 
 ROOT = Path(__file__).resolve().parents[1]

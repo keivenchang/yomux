@@ -2673,7 +2673,7 @@ test('one shared spike-compression descriptor preserves token behavior and makes
 
 // The transport-failure classification used to be re-derived here, in JavaScript, from
 // `pid`/`healthy`/`transport_reason` -- a second copy of the rule
-// `yomux_lib/app.py:system_status_service` owns. That classifier is retired. The behaviour it
+// the backend's system-status row owns. That classifier is retired. The behaviour it
 // pinned now has two owners' worth of coverage on the surviving path:
 //   * the backend rule and its published row -- tests/test_gate_contract.py
 //     `test_m3_live_daemon_transport_failure_is_not_reported_as_process_down`;
@@ -5928,7 +5928,8 @@ test('YO!cost keeps exact formulas inside Cost by Model and removes the duplicat
   const formula = sourceFunction('debugGraphCostModelFormulaCellHtml', 'debugGraphCostTmuxLabel');
   assert.doesNotMatch(report, /debugGraphCostComponentDetailsHtml|data-js-debug-cost-table="calculation"/);
   assert.match(usageTable, /debugGraphCostModelFormulaCellHtml\(evidence, row, item\)/);
-  assert.match(formula, /cache_write_5m.*cache_write_1h/);
+  assert.match(formula, /debugGraphCostModelFormulaRows\(evidence, model, item\)/);
+  assert.match(sourceFunction('debugGraphCostModelFormulaRows', 'debugGraphCostRowSortValues'), /cache_write_5m.*cache_write_1h/);
   assert.match(formula, /x \$\{esc\(debugGraphCostComponentRateText\(row\)\)\} =/);
   assert.match(formula, /js-debug-cost-model-formula/);
 });

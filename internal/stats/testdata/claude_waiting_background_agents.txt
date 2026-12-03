@@ -1,0 +1,17 @@
+Four helpers are running now:
+- Mac-Finder drop: chasing one test failure.
+- % resize: done, on its side branch.
+
+Nothing new is in yo7111 yet.
+
+* Waiting for 2 background agents to finish
+                                   ✔ Update installed · Restart to update
+────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────
+  ▸▸ bypass permissions on · 5 background tasks · ← 3 agents · ↓ to manage
+
+  ● main
+  ○ general-purpose   waiting on 1 shell · Finish desktop-file drop into Finder · since 8:21 AM
+  ○ general-purpose   Rerunning pytest-browser lane checks          3h 34m 25s · ↓ 269.6k tokens
+  ○ general-purpose   Running browser layout tests                  1h 7m 56s · ↓ 217.6k tokens

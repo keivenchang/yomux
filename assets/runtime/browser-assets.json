@@ -293,14 +293,14 @@
     {
       "directory": "codemirror",
       "output": "static/codemirror.js",
-      "sha256": "9cad36b2abaf2da90e10185252ec8d0df2d726ecfbd8a6ea42df26547798ef5c",
-      "input_sha256": "810fab6328b4db2f11fd24f3ba9e89b7f4b19cb463c40b9a106587d89bd18c5a"
+      "sha256": "27edbddb84adbf2b38be4a631194aa45c17a165b7275dc84c5ab0a25ffc3dca9",
+      "input_sha256": "b12e599ec5b99e5a1fdcb7695ebd017cc484a01b659bd73a4db6b11a4da693cc"
     },
     {
       "directory": "prosemirror",
       "output": "static/prosemirror.js",
-      "sha256": "a43e2bbf7cf139d607e7b82323e0ba48650c4e5d85bc83dc7aee5131577288f1",
-      "input_sha256": "52d99011f04a45e950d14526d5ff5d7b0fbe22fd7c817eefd1b0c04a306c50e5"
+      "sha256": "991dbefabe9bd04d497bad694639cfc681fe0859fc447fef2007c88935e12a80",
+      "input_sha256": "82f93c99f7a2f51c2d41477e5ded4d4e6630c3b3672265554cc2f7009c49866c"
     }
   ],
   "emoji_sha256": "1ec68ca7bdbfc16ea6a44a3f47c22a3fb86216bc8e87355b8dfa5386fc70ec63"

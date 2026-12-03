@@ -914,6 +914,68 @@ func TestAgentStatusCollectorPublishesOnlyObservedCompletionWindow(t *testing.T)
 	}
 }
 
+// Codex 0.172.0 in Tabber: a window that went from working to a pending prompt
+// published no stop time, so its recency sort fell to zero.
+func TestAgentStatusCollectorStampsWorkingStopWhenPromptPends(t *testing.T) {
+	base := time.Unix(300, 0)
+	clock := &agentStatusTestClock{now: base}
+	status := AgentStatusRun
+	collector := NewAgentStatusCollector(
+		func(context.Context) ([]AgentRecord, []error) {
+			return []AgentRecord{{Kind: "codex", TmuxSession: "1", TmuxWindow: "3", TmuxPaneID: "%7"}}, nil
+		},
+		func(_ context.Context, request AgentStatusRequest) AgentStatusResult {
+			if status == AgentStatusIdle && !request.WorkingStoppedAt.IsZero() && request.Now.Sub(request.WorkingStoppedAt) < DefaultAgentTransitionWindow {
+				return AgentStatusResult{Status: AgentStatusTransition, WorkingStoppedAt: request.WorkingStoppedAt, ObservedAt: request.Now}
+			}
+			result := AgentStatusResult{Status: status, ObservedAt: request.Now}
+			if status == AgentStatusAsk {
+				result.AttentionKind, result.AttentionSignature = "question", "ask:question-1"
+			}
+			return result
+		}, nil, clock, AgentStatusCollectorConfig{EpochID: "ask", EpochStartedAt: float64(base.Unix()), SourceID: "test"},
+	)
+	collect := func(at time.Time) map[string]any {
+		clock.mu.Lock()
+		clock.now = at
+		clock.mu.Unlock()
+		batch := collector.collect(context.Background(), HostFactContext{EpochID: "ask", EpochStartedAt: float64(base.Unix()), ObservedAt: float64(at.UnixNano()) / 1e9, CadenceSeconds: 10, SourceID: "test"})
+		if len(batch.Observations) != 1 {
+			t.Fatalf("observation count at %s = %d", at, len(batch.Observations))
+		}
+		if err := validateCurrentFamilyObservation(batch.Observations[0]); err != nil {
+			t.Fatalf("observation at %s violates the agent_status contract: %v", at, err)
+		}
+		rows, ok := batch.Observations[0].Payload["agents"].([]map[string]any)
+		if !ok || len(rows) != 1 {
+			t.Fatalf("agent roster at %s = %#v", at, batch.Observations[0].Payload["agents"])
+		}
+		return rows[0]
+	}
+	if row := collect(base); row["state"] != "run" || row["working_stopped_ts"] != nil {
+		t.Fatalf("working sample = %#v, want run without a stop timestamp", row)
+	}
+	status = AgentStatusAsk
+	askedAt := base.Add(10 * time.Second)
+	row := collect(askedAt)
+	if row["state"] != "ask" || row["working_stopped_ts"] != float64(askedAt.UnixNano())/1e9 {
+		t.Fatalf("working->ask = %#v, want working_stopped_ts %.3f", row, float64(askedAt.UnixNano())/1e9)
+	}
+	if _, present := row["transition_id"]; present {
+		t.Fatalf("working->ask published a completion identity: %#v", row)
+	}
+	if _, present := row["cooldown_attention_key"]; present {
+		t.Fatalf("working->ask published a cooldown identity: %#v", row)
+	}
+	if row = collect(askedAt.Add(20 * time.Second)); row["state"] != "ask" || row["working_stopped_ts"] != float64(askedAt.UnixNano())/1e9 {
+		t.Fatalf("pending prompt = %#v, want the original stop time retained", row)
+	}
+	status = AgentStatusIdle
+	if row = collect(askedAt.Add(30 * time.Second)); row["state"] != "idle" || row["working_stopped_ts"] != nil {
+		t.Fatalf("ask->idle = %#v, want idle without a fabricated completion", row)
+	}
+}
+
 func TestAgentStatusCollectorIdentifiesDirectCompletionScreen(t *testing.T) {
 	base := time.Unix(400, 0)
 	clock := &agentStatusTestClock{now: base}

@@ -6,6 +6,44 @@ REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_ROOT/tools/product_environment.sh"
 yomux_normalize_environment
 
+run_with_cpu_capture() {
+  local cpu_stat_path="$1"
+  shift
+  local before after command_status usage_usec cpu_seconds
+  read_usage_usec() {
+    awk '$1 == "usage_usec" { print $2; found = 1 } END { if (!found) exit 1 }' "$cpu_stat_path"
+  }
+  before="$(read_usage_usec 2>/dev/null)" || before=""
+  if "$@"; then
+    command_status=0
+  else
+    command_status=$?
+  fi
+  after="$(read_usage_usec 2>/dev/null)" || after=""
+  if [[ "$before" =~ ^[0-9]+$ && "$after" =~ ^[0-9]+$ && "$after" -gt "$before" ]]; then
+    usage_usec="$((after - before))"
+    cpu_seconds="$(awk -v usage_usec="$usage_usec" 'BEGIN { printf "%.6f", usage_usec / 1000000 }')"
+    printf 'YOMUX_CPU_SECONDS {"available":true,"source":"cgroup-v2","usage_usec":%s,"cpu_seconds":%s}\n' "$usage_usec" "$cpu_seconds" >&2
+  else
+    printf 'YOMUX_CPU_SECONDS {"available":false,"source":"cgroup-v2","reason":"cpu.stat unavailable or unchanged"}\n' >&2
+  fi
+  return "$command_status"
+}
+
+# This internal entry point lets the regression exercise the exact capture function with a private
+# cpu.stat fixture, without requiring Docker or host cgroup access.
+if [[ "${1:-}" == "--cpu-capture-command" ]]; then
+  shift
+  [[ $# -ge 3 && "$2" == "--" ]] || exit 2
+  cpu_stat_path="$1"
+  shift 2
+  if run_with_cpu_capture "$cpu_stat_path" "$@"; then
+    exit 0
+  else
+    exit "$?"
+  fi
+fi
+
 # Rootless Docker maps container root to the invoking host user, but the image's non-root runner
 # account can still read the read-only worktree. Keep the image-selected USER at runtime so a
 # rootless invocation cannot mutate image-owned caches or gain unnecessary container privileges.
@@ -387,6 +425,56 @@ fi
 agent_mounts=()
 test_env=("${runner_env[@]}")
 go_binary_mount=()
+go_test_cache_mount=()
+if [ -n "${DYN_SCRATCH_ROOT:-}" ]; then
+  case "$DYN_SCRATCH_ROOT" in /*) ;; *) echo "DYN_SCRATCH_ROOT must be an absolute path" >&2; exit 2 ;; esac
+  python3 - "$DYN_SCRATCH_ROOT" <<'PY_GO_TEST_CACHE_ROOT'
+from pathlib import Path
+import os
+import stat
+import sys
+
+root = Path(sys.argv[1]).absolute()
+metadata = root.lstat()
+if (root.resolve() != root or not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid()
+        or metadata.st_mode & 0o022 or metadata.st_dev == Path('/').stat().st_dev):
+    raise SystemExit("DYN_SCRATCH_ROOT must be an owned, non-writable-by-others directory on a secondary filesystem")
+PY_GO_TEST_CACHE_ROOT
+  go_test_cache_parent="$DYN_SCRATCH_ROOT/yomux-go-test-cache-$(id -u)"
+  if [ -L "$go_test_cache_parent" ]; then echo "Go test cache parent must not be a symlink" >&2; exit 2; fi
+  mkdir -p -m 700 -- "$go_test_cache_parent"
+  if [ ! -O "$go_test_cache_parent" ] || [ "$(path_mode "$go_test_cache_parent")" != 700 ]; then
+    echo "Go test cache parent must be user-owned and mode 700: $go_test_cache_parent" >&2
+    exit 2
+  fi
+  go_test_cache_partition="$(uname -m)-${rootless_docker}-$(product_env_print IMAGE_RUNNER_UID)-$(product_env_print IMAGE_RUNNER_GID)-${image_id#sha256:}"
+  go_test_cache_provision_user=0:0
+  if [ "$rootless_docker" = 0 ]; then
+    go_test_cache_provision_user="$(product_env_print IMAGE_RUNNER_UID):$(product_env_print IMAGE_RUNNER_GID)"
+  fi
+  flock -x "$go_test_cache_parent/.partition-provision.lock" docker run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --user="$go_test_cache_provision_user" -v "$go_test_cache_parent:/cache" "$IMAGE" python3 -c 'import os,stat,sys,uuid
+parent="/cache"; path=os.path.join(parent,sys.argv[1]); uid=int(sys.argv[2]); gid=int(sys.argv[3])
+def validate():
+ try: info=os.lstat(path)
+ except FileNotFoundError: return False
+ if not stat.S_ISDIR(info.st_mode) or info.st_uid!=uid or info.st_gid!=gid or stat.S_IMODE(info.st_mode)!=0o700:
+  raise SystemExit("Go test cache partition ownership/mode mismatch: "+path)
+ return True
+if not validate():
+ staging=os.path.join(parent,".partition-init-"+uuid.uuid4().hex)
+ os.mkdir(staging,0o700)
+ try:
+  os.chown(staging,uid,gid)
+  os.rename(staging,path)
+ finally:
+  try: os.rmdir(staging)
+  except FileNotFoundError: pass
+ validate()
+' "$go_test_cache_partition" "$(product_env_print IMAGE_RUNNER_UID)" "$(product_env_print IMAGE_RUNNER_GID)"
+  go_test_cache_mount=(-v "$go_test_cache_parent/$go_test_cache_partition:/var/cache/yomux-test-go")
+  test_env+=(-e YOMUX_TEST_GO_CACHE=/var/cache/yomux-test-go)
+fi
 if [ -n "$(product_env_print GO_BINARY "")" ]; then
   go_binary_host="$(product_env_print GO_BINARY)"
   case "$go_binary_host" in
@@ -527,6 +615,16 @@ test_env+=(-e "$(product_env_name E2E_EVIDENCE_DIR)=$evidence_dir")
 # shared-memory segment can grow to the daemon's physical RAM without reserving it. Network access is disabled for
 # test execution; the explicit dead proxies prevent libraries from bypassing that boundary.
 set +e
+capture_cpu_seconds="$(product_env_print CHECK_CAPTURE_CPU_SECONDS "0")"
+case "$capture_cpu_seconds" in
+  0) container_command=("$@") ;;
+  1)
+    cpu_capture_script="$(declare -f run_with_cpu_capture)
+run_with_cpu_capture /sys/fs/cgroup/cpu.stat \"\$@\""
+    container_command=(/bin/bash -c "$cpu_capture_script" yomux-cpu-capture "$@")
+    ;;
+  *) echo "$(product_env_name CHECK_CAPTURE_CPU_SECONDS) must be 0 or 1" >&2; exit 2 ;;
+esac
 docker run --rm --init \
   --network none \
   "${cpu_args[@]+"${cpu_args[@]}"}" \
@@ -538,6 +636,7 @@ docker run --rm --init \
   "${git_mount[@]+"${git_mount[@]}"}" \
   "${worktree_mount[@]+"${worktree_mount[@]}"}" \
   "${agent_mounts[@]+"${agent_mounts[@]}"}" \
+  "${go_test_cache_mount[@]+"${go_test_cache_mount[@]}"}" \
   "${go_binary_mount[@]+"${go_binary_mount[@]}"}" \
   "${cache_mount[@]+"${cache_mount[@]}"}" \
   -w "$workdir" \
@@ -557,7 +656,7 @@ docker run --rm --init \
   -e "$(product_env_name CHECK_IN_CONTAINER)"="$(product_env_print CHECK_IN_CONTAINER "1")" \
   "${test_env[@]+"${test_env[@]}"}" \
   "$IMAGE" \
-  "$@"
+  "${container_command[@]}"
 status=$?
 set -e
 if [ "$remove_empty_evidence_dir" = 1 ]; then

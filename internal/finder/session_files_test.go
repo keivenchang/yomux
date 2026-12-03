@@ -744,9 +744,13 @@ func TestSessionFilesStreamRecomputesAttributionOncePerRepository(t *testing.T) 
 	}
 
 	combinedDiffCalls := 0
+	gitCommandCalls := 0
 	commandMu := sync.Mutex{}
 	originalExec := execCommandContext
 	execCommandContext = func(ctx context.Context, args []string, extraFiles []*os.File) *exec.Cmd {
+		commandMu.Lock()
+		gitCommandCalls++
+		commandMu.Unlock()
 		isDiff, hasRaw, hasNumstat := false, false, false
 		for _, arg := range args {
 			isDiff = isDiff || arg == "diff"
@@ -773,7 +777,11 @@ func TestSessionFilesStreamRecomputesAttributionOncePerRepository(t *testing.T) 
 	if finderErr != nil {
 		t.Fatalf("session-files stream: %#v", finderErr)
 	}
-	if combinedDiffCalls != 2 || len(chunks) != 8 || chunks[0]["replace_repo"] != false || chunks[1]["replace_repo"] != false {
+	phases := payload["phases"].(map[string]any)
+	if phases["repository_builds"] != 2 || phases["stream_emissions"] != 6 || phases["git_commands"] != gitCommandCalls {
+		t.Fatalf("work counters=%#v", payload["phases"])
+	}
+	if combinedDiffCalls != 2 || len(chunks) != 6 || chunks[0]["replace_repo"] != false || chunks[1]["replace_repo"] != false {
 		t.Fatalf("repository diff commands/chunks = %d/%#v, want both pane and transcript-only repositories in the initial scan; files=%#v", combinedDiffCalls, chunks, payload["files"])
 	}
 	for index, chunk := range chunks {
@@ -788,6 +796,32 @@ func TestSessionFilesStreamRecomputesAttributionOncePerRepository(t *testing.T) 
 	deleted := rows["nested/old.txt"]
 	if len(rows) != 3 || deleted["status"] != "D" || deleted["agent"] != "claude" || rows["nested/second.txt"]["agent"] != "claude" || rows["external.txt"]["agent"] != "claude" {
 		t.Fatalf("attributed repository rows = %#v", payload["files"])
+	}
+	encodeRows := func(files []map[string]any) map[string]string {
+		t.Helper()
+		encoded := make(map[string]string, len(files))
+		for _, file := range files {
+			row, err := json.Marshal(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := file["repo"].(string) + "\x00" + file["path"].(string)
+			encoded[key] = string(row)
+		}
+		return encoded
+	}
+	settled := make([]map[string]any, 0, len(rows))
+	for _, chunk := range chunks[4:] {
+		settled = append(settled, chunk["files"].([]map[string]any)...)
+	}
+	settledRows, payloadRows := encodeRows(settled), encodeRows(payload["files"].([]map[string]any))
+	if len(settledRows) != len(payloadRows) {
+		t.Fatalf("settled streamed rows=%v aggregate rows=%v", settledRows, payloadRows)
+	}
+	for path, row := range payloadRows {
+		if settledRows[path] != row {
+			t.Fatalf("settled streamed row %q=%s, aggregate row=%s", path, settledRows[path], row)
+		}
 	}
 }
 
@@ -830,8 +864,8 @@ func TestSessionFilesStreamReplacesEachAttributedRepositoryOnce(t *testing.T) {
 	if finderErr != nil {
 		t.Fatal(finderErr)
 	}
-	if len(chunks) != 4 {
-		t.Fatalf("stream chunks = %d, want initial plus metadata, Git-ref, and attribution replacements: %#v", len(chunks), chunks)
+	if len(chunks) != 3 {
+		t.Fatalf("stream chunks = %d, want initial plus metadata and attributed Git-ref replacements: %#v", len(chunks), chunks)
 	}
 	for index, chunk := range chunks {
 		if got, want := chunk["attribution_complete"], index == len(chunks)-1; got != want {
@@ -1373,7 +1407,10 @@ func TestSessionFilesKeepsPreparationPartialWhenIndexFinishesDuringRequest(t *te
 	// The agent's transcript is not indexed yet when the request reads attributions.
 	index := indexSessionFileAgents(t, service)
 	agent := SessionFileAgent{Kind: "claude", CWD: root, Transcript: transcript}
-	payload, finderErr := service.SessionFilesWithAgentsStreamHints(context.Background(), "s1", []string{root}, nil, []SessionFileAgent{agent}, 24, "", "", nil, func(map[string]any) error {
+	payload, finderErr := service.SessionFilesWithAgentsStreamHints(context.Background(), "s1", []string{root}, nil, []SessionFileAgent{agent}, 24, "", "", nil, func(chunk map[string]any) error {
+		if preparation, ok := chunk["preparation"].(AttributionProgress); !ok || !preparation.Partial || preparation.State == "ready" {
+			t.Errorf("stream chunk lost request-local partial readiness: %#v", chunk["preparation"])
+		}
 		// The index worker finishes and reports ready before the response is assembled.
 		index.mu.Lock()
 		index.progress = AttributionProgress{State: "ready"}
@@ -1403,7 +1440,12 @@ func TestSessionFilesCompleteLiveWindowIgnoresHistoricalGap(t *testing.T) {
 	index.mu.Lock()
 	index.progress = AttributionProgress{State: "indexing", Partial: true}
 	index.mu.Unlock()
-	payload, finderErr := service.SessionFilesWithAgentsStreamHints(context.Background(), "s1", []string{root}, nil, []SessionFileAgent{agent}, 24, "", "", nil, nil)
+	payload, finderErr := service.SessionFilesWithAgentsStreamHints(context.Background(), "s1", []string{root}, nil, []SessionFileAgent{agent}, 24, "", "", nil, func(chunk map[string]any) error {
+		if preparation, ok := chunk["preparation"].(AttributionProgress); !ok || preparation.Partial || preparation.State != "ready" {
+			t.Errorf("complete live chunk inherited global readiness: %#v", chunk["preparation"])
+		}
+		return nil
+	})
 	if finderErr != nil {
 		t.Fatal(finderErr)
 	}

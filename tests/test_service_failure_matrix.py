@@ -5,10 +5,10 @@ import time
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
 
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.local_services.registry import LOCAL_SERVICE_BACKOFF_SECONDS
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
+from tools.infra.host_identity import current_host_identity
+from tools.local_services.registry import LOCAL_SERVICE_BACKOFF_SECONDS
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
 
 
 SERVICE_FAILURE_MATRIX = [
@@ -128,7 +128,7 @@ def test_registry_refuses_incompatible_socket_owner_without_sidecar_record(tmp_p
     shutdowns = []
     spawned = []
 
-    monkeypatch.setattr("yomux_lib.local_services.registry.pid_is_alive", lambda pid: stale_alive.get(pid, False))
+    monkeypatch.setattr("tools.local_services.registry.pid_is_alive", lambda pid: stale_alive.get(pid, False))
 
     class RunningProcess:
         def poll(self):

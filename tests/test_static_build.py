@@ -68,7 +68,7 @@ def test_static_build_does_not_import_project_modules_from_script_checkout(tmp_p
         check=False,
     )
     assert result.returncode != 0
-    assert "No module named 'yomux_lib'" in result.stderr
+    assert "No module named 'tools'" in result.stderr
 from tools.static_build import lint_light_mode_pairs
 
 
@@ -500,24 +500,34 @@ def test_locale_semantic_errors_requires_chinese_yo_brand_marker():
 def test_chinese_product_tab_labels_preserve_yo_feature_names():
     catalogs = {
         "en": {
-            "brand.tab.agent": "YO!agent",
+            "brand.tab.agent": "YO!Agent",
             "brand.tab.chat": "YO!chat",
             "brand.tab.info": "YO!info",
+            "chat.intro.chat": "I'm YO!Agent. You can chat with everyone here.",
+            "pref.general.enable_experimental_features.help": "Show YO!Chat, YO!Agent, and YO!Info in File, Tabs, Tabber, and Quick Open.",
         },
         "zh-Hans": {
-            "brand.tab.agent": "YO!agent",
+            "brand.tab.agent": "YO!Agent",
             "brand.tab.chat": "YO!chat",
             "brand.tab.info": "YO!info",
+            "chat.intro.chat": "我是 YO!Agent。你可以在这里和所有人聊天。",
+            "pref.general.enable_experimental_features.help": "在文件、标签页、Tabber 和 Quick Open 中显示优!chat、YO!Agent 和优!info。",
         },
         "zh-Hant": {
-            "brand.tab.agent": "YO!agent",
+            "brand.tab.agent": "YO!Agent",
             "brand.tab.chat": "YO!chat",
             "brand.tab.info": "YO!info",
+            "chat.intro.chat": "我是 YO!Agent。你可以在這裡和所有人聊天。",
+            "pref.general.enable_experimental_features.help": "在檔案、分頁、Tabber 和 Quick Open 中顯示優!chat、YO!Agent 和優!info。",
         },
     }
     errors = locale_semantic_errors(catalogs)
     assert not [error for error in errors if "must localize YO" in error]
     assert not [error for error in errors if "unintended English fallback" in error]
+
+    catalogs["zh-Hans"]["pref.general.enable_experimental_features.help"] = "在文件中显示 YO!Chat、YO!Agent 和优!info。"
+    errors = locale_semantic_errors(catalogs)
+    assert "zh-Hans.json must localize YO as 优 at pref.general.enable_experimental_features.help" in errors
 
 
 def test_locale_semantic_errors_rejects_prose_under_former_broad_exemptions():

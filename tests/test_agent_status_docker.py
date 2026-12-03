@@ -32,7 +32,7 @@ from tests.helpers.agent_client_fixtures import TEST_MODELS, write_client_config
 from tests.helpers.fixture_tools import run_fixture_cleanup_phases
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env
-from yomux_lib.approval import prompt_detector
+from tools.approval import prompt_detector
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

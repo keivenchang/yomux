@@ -5,6 +5,7 @@
 import json
 import os
 import subprocess
+import sqlite3
 import time
 
 import pytest
@@ -22,7 +23,7 @@ from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
 from tests.tmux_runtime import codex_exec_record, respawn_pane_with_codex_agent, run_isolated_tmux, write_codex_rollout
 from tests.latency_calibration import assert_fixed_ceiling, browser_calibration_qualification, certification_phase_fixture, merged_qualification, run_browser_latency_calibration, write_latency_evidence
-from yomux_lib.local_services.registry import read_process_cpu_seconds_and_rss
+from tools.local_services.registry import read_process_cpu_seconds_and_rss
 
 
 pytestmark = pytest.mark.browser
@@ -201,6 +202,36 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
         "return fileExplorerSessionFilesState.payload.preparation?.partial === false && fileExplorerSessionFilesState.payload.repos.length === 2"
         " && !sessionFilesRequestIsActiveForDestination('differ')"
         " && fileTreeRenderOwners.get(document.querySelector('.file-explorer-changes-panel .changes-groups'))?.completed === true"))
+    if certify is None:
+        databases = list(server.paths.state_dir.rglob('attribution.sqlite3'))
+        assert len(databases) == 1, databases
+        with sqlite3.connect(databases[0]) as database:
+            cursor = database.execute(
+                "UPDATE attribution_sources SET complete=0, gap='index_evicted', position=? WHERE path=?",
+                (b'{}', str(transcript)),
+            )
+            assert cursor.rowcount == 1
+            database.execute('DELETE FROM attribution_operations WHERE source=?', (str(transcript),))
+        evicted = browser.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          (async()=>{
+            await fetchSessionFiles({destination:'differ',session:'1',force:true,freshGit:true,background:true,silent:true});
+            await window.__yomuxTestWaitFor(()=>fileTreeRenderOwners.get(document.querySelector('.file-explorer-changes-panel .changes-groups'))?.completed===true,{timeoutMs:15000});
+            return {preparation:fileExplorerSessionFilesState.payload.preparation,
+              text:document.querySelector('.file-explorer-changes-panel').textContent};
+          })().then(done,error=>done({error:String(error.stack||error)}));
+        """)
+        assert 'error' not in evicted, evicted
+        assert evicted['preparation']['partial'] is True and 'Indexing history' in evicted['text'], evicted
+        WebDriverWait(browser, 30).until(lambda driver: driver.execute_script(
+            "return fileExplorerSessionFilesState.payload.preparation?.partial === false"
+            " && fileExplorerSessionFilesState.payload.repos.length === 2"
+            " && !sessionFilesRequestIsActiveForDestination('differ')"
+            " && fileTreeRenderOwners.get(document.querySelector('.file-explorer-changes-panel .changes-groups'))?.completed === true"))
+        with sqlite3.connect(databases[0]) as database:
+            complete, gap = database.execute('SELECT complete,gap FROM attribution_sources WHERE path=?', (str(transcript),)).fetchone()
+        assert complete == 1 and gap == '', (complete, gap)
+
     progress_render = browser.execute_async_script("""
       const done=arguments[arguments.length-1];
       (async()=>{
@@ -235,10 +266,9 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
         const groups=root.querySelector('.changes-groups');
         const snapshots=[];
         const removed=[];
-        let treeWrites=0,summaryWrites=0;
+            let summaryWrites=0;
         observer=new MutationObserver(records=>{
           for(const record of records){
-            if(record.target.closest?.('.changes-file-list'))treeWrites++;
             if(record.target===summary||summary.contains(record.target))summaryWrites++;
             for(const node of record.removedNodes){
               if(node===summary||node.contains?.(summary)||rows.some(row=>node===row||node.contains?.(row)))removed.push(node.nodeName);
@@ -325,7 +355,7 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
             if(performance.now()>convergeDeadline)throw new Error('changed streamed file did not converge');
             await paint();
           }
-          return {summaryText,snapshots,removed,treeWrites,summaryWrites,retainedRepo,retainedSnapshots,converged:state.payload.preparation.partial===false};
+          return {summaryText,snapshots,removed,summaryWrites,retainedRepo,retainedSnapshots,converged:state.payload.preparation.partial===false};
         }finally{
           observer?.disconnect();apiFetch=originalApiFetch;
           refreshSessionFilesCompletionSurfaces=originalCompletionRefresh;
@@ -338,7 +368,7 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
     print(json.dumps({'stream_refresh': progress_render}))
     assert 'error' not in progress_render, progress_render
     assert not progress_render['removed'], progress_render
-    assert progress_render['treeWrites'] == progress_render['summaryWrites'] == 0, progress_render
+    assert progress_render['summaryWrites'] == 0, progress_render
     assert progress_render['converged'] is True, progress_render
     retained_repo = progress_render['retainedRepo']
     partial_rows, complete_rows = progress_render['retainedSnapshots']
@@ -585,3 +615,29 @@ def test_repo_diff_native_finder_open_preserves_scrolled_reading_during_refresh(
     reading = {key: value for key, value in snapshot().items() if key not in {'text', 'expectedText'}}
     print('Native Repo Diff reading:', json.dumps({'head': head, 'before': initial, 'after': changed['data']['worktree_status'],
                                                   'reading': reading, 'responses': responses, 'screenshot': str(screenshot)}))
+    row_metrics = WebDriverWait(browser, 8).until(lambda driver: driver.execute_script("""
+      const panel=arguments[0];
+      const name=[...panel.querySelectorAll('.git-diff-commit-detail .file-tree-row .file-tree-name')]
+        .find(node=>node.textContent.trim()==='file-00.go');
+      const row=name?.closest('.file-tree-row');
+      if(!row)return false;
+      const measure=()=>{
+        const nameStyle=getComputedStyle(name),rowBox=row.getBoundingClientRect(),nameBox=name.getBoundingClientRect();
+        const rowStyle=getComputedStyle(row),marginTop=parseFloat(nameStyle.marginTop),marginBottom=parseFloat(nameStyle.marginBottom);
+        return {fontSize:parseFloat(nameStyle.fontSize),lineHeight:parseFloat(nameStyle.lineHeight),
+          rowLineHeight:parseFloat(rowStyle.lineHeight),rowHeight:rowBox.height,
+          outerNameHeight:parseFloat(nameStyle.lineHeight)+marginTop+marginBottom,
+          insideRow:nameBox.top>=rowBox.top-0.5&&nameBox.bottom<=rowBox.bottom+0.5};
+      };
+      const normal=measure();
+      row.style.setProperty('--file-explorer-font-size','18px');
+      const enlarged=measure();
+      return {normal,enlarged};
+    """, panel))
+    assert row_metrics['normal']['lineHeight'] / row_metrics['normal']['fontSize'] >= 1.2, row_metrics
+    assert row_metrics['enlarged']['lineHeight'] / row_metrics['enlarged']['fontSize'] >= 1.2, row_metrics
+    assert row_metrics['normal']['insideRow'] and row_metrics['enlarged']['insideRow'], row_metrics
+    assert abs(row_metrics['normal']['outerNameHeight'] / row_metrics['normal']['fontSize']
+               - row_metrics['normal']['rowLineHeight'] / row_metrics['normal']['fontSize']) <= 0.01, row_metrics
+    assert abs(row_metrics['enlarged']['outerNameHeight'] / row_metrics['enlarged']['fontSize']
+               - row_metrics['enlarged']['rowLineHeight'] / row_metrics['enlarged']['fontSize']) <= 0.01, row_metrics

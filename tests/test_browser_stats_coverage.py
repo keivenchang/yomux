@@ -10,7 +10,7 @@ from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 
 from tests.browser_helpers.browser_layout import *  # noqa: F401,F403
 from tests.helpers.browser_stats_coverage import _current_stats_fixture_html
-from yomux_lib.stats_current import resolution as stats_resolution
+from tools.stats_current import resolution as stats_resolution
 
 
 def test_current_stats_fixture_uses_canonical_resolution_policy():
@@ -316,6 +316,8 @@ def test_stats_only_activity_adopts_working_codex_marker_for_visible_terminal(br
             return {
               state: dot.className,
               animationName: getComputedStyle(dot).animationName,
+              ringAnimationName: getComputedStyle(dot, '::before').animationName,
+              reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
               color: getComputedStyle(dot).color,
             };
             """
@@ -323,7 +325,10 @@ def test_stats_only_activity_adopts_working_codex_marker_for_visible_terminal(br
     )
     assert "status-indicator--working" in result["state"], result
     assert "heartbeat-pulse" in result["state"], result
-    assert result["animationName"] == "agent-status-opacity-pulse", result
+    # Working is the blue spinner: the dot stays still and its ::before ring rotates.
+    assert "agent-window-status-dot--spinner" in result["state"], result
+    assert result["animationName"] == "none", result
+    assert result["ringAnimationName"] == ("none" if result["reducedMotion"] else "agent-status-spinner-rotate"), result
 
 
 def test_current_stats_chromium_merges_historical_view_alias_tokens_under_source_tmux_names(browser, tmp_path):

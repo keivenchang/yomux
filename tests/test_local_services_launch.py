@@ -21,20 +21,20 @@ import pytest
 from tests.helpers.child_processes import fork_blocking_child as _fork_blocking_child
 from tests.helpers.child_processes import await_zombie
 from tools.instance_isolation import apply_yomux_environment_assignments
-from yomux_lib.infra.host_identity import LocalProcessReason
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.local_services import registry as registry_mod
-from yomux_lib.local_services.client import LocalServiceClient
-from yomux_lib.local_services.client import TransportFailure
-from yomux_lib.local_services import client as local_service_client_mod
-from yomux_lib.local_services import runtime
-from yomux_lib.local_services.registry import LOCAL_SERVICE_RETIRE_FORCE_SECONDS
-from yomux_lib.local_services.registry import LOCAL_SERVICE_RETIRE_GRACE_SECONDS
-from yomux_lib.local_services.registry import LocalServiceRegistry
-from yomux_lib.local_services.registry import LocalServiceSpec
-from yomux_lib.local_services.registry import parse_ps_cpu_seconds
-from yomux_lib.local_services.registry import pid_is_serving
-from yomux_lib.stats_current import storage as stats_current_storage
+from tools.infra.host_identity import LocalProcessReason
+from tools.infra.host_identity import current_host_identity
+from tools.local_services import registry as registry_mod
+from tools.local_services.client import LocalServiceClient
+from tools.local_services.client import TransportFailure
+from tools.local_services import client as local_service_client_mod
+from tools.local_services import runtime
+from tools.local_services.registry import LOCAL_SERVICE_RETIRE_FORCE_SECONDS
+from tools.local_services.registry import LOCAL_SERVICE_RETIRE_GRACE_SECONDS
+from tools.local_services.registry import LocalServiceRegistry
+from tools.local_services.registry import LocalServiceSpec
+from tools.local_services.registry import parse_ps_cpu_seconds
+from tools.local_services.registry import pid_is_serving
+from tools.stats_current import storage as stats_current_storage
 from tests.gate_harness import FixtureLocalServiceProcess
 from tests.gate_harness import fixture_local_service_startup_diagnostic
 from tests.gate_harness import gate_runtime_paths  # noqa: F401
@@ -57,7 +57,7 @@ def test_local_rpc_service_exits_when_its_launching_process_dies(tmp_path):
 import multiprocessing
 import sys
 from pathlib import Path
-from yomux_lib.local_services.runtime import run_local_rpc_service
+from tools.local_services.runtime import run_local_rpc_service
 
 stop = multiprocessing.get_context("spawn").Event()
 raise SystemExit(run_local_rpc_service(
@@ -547,8 +547,8 @@ def test_pyproject_package_discovery_retains_developer_support_without_runtime_e
     for module_name in (
         "tools.auto_approve_tmux",
         "tools.tmux_wall",
-        "yomux_lib.local_services",
-        "yomux_lib.local_services.rpc",
+        "tools.local_services",
+        "tools.local_services.rpc",
     ):
         assert importlib.util.find_spec(module_name) is not None
 
@@ -1290,7 +1290,7 @@ def test_registry_health_request_identifies_expected_service_protocol(tmp_path, 
         captured.update(envelope.payload)
         return {"ok": True, "version": 5, "pid": 1}, b""
 
-    monkeypatch.setattr("yomux_lib.local_services.registry.request", fake_request)
+    monkeypatch.setattr("tools.local_services.registry.request", fake_request)
 
     assert registry.healthy() is True
     assert captured == {"action": "ping", "protocol_version": 5}
@@ -1315,7 +1315,7 @@ def test_registry_recent_health_cache_removes_per_action_ping_status_fanout(tmp_
             return {"ok": True, "version": 5, "pid": service_pid}, b""
         return {"ok": True, "version": 5, "pid": service_pid, "started_at": 1}, b""
 
-    monkeypatch.setattr("yomux_lib.local_services.registry.request", fake_request)
+    monkeypatch.setattr("tools.local_services.registry.request", fake_request)
 
     assert registry.ensure_started() is True
     first_requests = list(requests)
@@ -1511,7 +1511,7 @@ def test_registry_publication_validator_accepts_a_proven_status(tmp_path, status
 
 def test_registry_writes_the_service_record_through_exactly_one_validator(tmp_path):
     """Observed-ready validation and captured pending identity share one durable CAS writer."""
-    source = (REPO_ROOT / "yomux_lib" / "local_services" / "registry.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "tools" / "local_services" / "registry.py").read_text(encoding="utf-8")
     call_lines = [
         line.strip()
         for line in source.splitlines()
@@ -3219,7 +3219,7 @@ def test_a_child_that_survives_sigkill_is_reported_unconfirmed_not_declared_dead
 # CONTRACT REQUIRED OF THE LIFETIME OWNER: liveness decisions in the retirement
 # loop must go through the zombie-excluding serving predicate that production
 # already owns in `bounded_process_table(require_complete=True)`. Concretely,
-# `yomux_lib.local_services.registry` must export `pid_is_serving` and
+# `tools.local_services.registry` must export `pid_is_serving` and
 # `process_group_has_serving_member`, `retained_process_state()` must use them,
 # and no second copy may exist anywhere. The test-side copy that used to live in
 # `tests/serving_process.py` is deleted, not shimmed; every test imports the
@@ -3429,10 +3429,10 @@ def test_serving_predicate_has_exactly_one_owner_and_it_is_the_product(tmp_path)
     now, and the test-side copy is DELETED rather than kept as a delegating shim:
     a shim is still a second name that can later be given a second body, and a
     second body is exactly the drift this test exists to prevent. Every test that
-    needs the predicate imports it from ``yomux_lib.local_services.registry``.
+    needs the predicate imports it from ``tools.local_services.registry``.
     """
     assert hasattr(registry_mod, "pid_is_serving"), (
-        "yomux_lib.local_services.registry must own the zombie-excluding liveness predicate"
+        "tools.local_services.registry must own the zombie-excluding liveness predicate"
     )
     assert hasattr(registry_mod, "process_group_has_serving_member")
 

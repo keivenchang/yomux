@@ -13,11 +13,11 @@ import re
 import subprocess
 from typing import Mapping, Sequence
 
-from yomux_lib import session_files
-from yomux_lib.pricing_catalog import PricingCatalog
-from yomux_lib.stats_current import materializer, pricing
-from yomux_lib.stats_current.storage import DATABASE_FILENAME, Store, UsageAtom
-from yomux_lib.stats_current.usage import usage_atom_from_source
+from tools.workspace import session_files
+from tools.observability.pricing_catalog import PricingCatalog
+from tools.stats_current import materializer, pricing
+from tools.stats_current.storage import DATABASE_FILENAME, Store, UsageAtom
+from tools.stats_current.usage import usage_atom_from_source
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

@@ -25,15 +25,15 @@ import pytest
 from tests.helpers.route_contract import ALL_ROUTES
 from tests.helpers.route_contract import RESPONSE_SSE
 from tests.helpers.route_contract import RESPONSE_WEBSOCKET
-from yomux_lib.server_logs import ServerLogRing
-from yomux_lib.infra.inotify_capacity import UNMEASURED_LIMIT
+from tools.server_logs import ServerLogRing
+from tools.infra.inotify_capacity import UNMEASURED_LIMIT
 from tests import gate_harness as gate_harness_module
 from tests.browser_helpers import browser_console
-from yomux_lib import browser_diagnostic_receipts
+from tools import browser_diagnostic_receipts
 from tests.browser_helpers import browser_layout
 from tests.browser_helpers.browser_layout import _live_runtime_boot_fixture_html
-from yomux_lib.local_services import registry as local_service_registry
-from yomux_lib.workspace import workdir as workdir_module
+from tools.local_services import registry as local_service_registry
+from tools.workspace import workdir as workdir_module
 from tools.instance_isolation import GENERATED_PYTHON_CACHE_PREFIX_ENV
 from tests.gate_harness import assert_no_surviving_local_service_daemons
 from tests.gate_harness import assert_writable_paths_beneath
@@ -222,8 +222,8 @@ def test_gate_runtime_paths_and_imported_constants_are_fixture_owned(gate_runtim
     assert os.environ["YOLOMUX_CACHE_DIR"] == str(gate_runtime_paths.cache_dir)
 
     patched_labels = {label for label, _path in gate_runtime_paths.patched_module_paths}
-    assert "yomux_lib.infra.common.CONFIG_DIR" in patched_labels
-    assert "yomux_lib.auth.CONFIG_DIR" in patched_labels
+    assert "tools.infra.common.CONFIG_DIR" in patched_labels
+    assert "tools.auth.CONFIG_DIR" in patched_labels
 
 
 def test_gate_browser_boundary_waits_for_preexisting_async_api_work():
@@ -507,6 +507,18 @@ def test_exact_browser_warning_consumer_accepts_one_anchored_warning():
         message="fixture warning",
         correlation="Error: exact correlation",
     ) == expected
+
+
+@pytest.mark.parametrize("status", [None, 409, 410])
+def test_browser_network_errors_require_the_declared_status(status):
+    url = "http://127.0.0.1:7000/api/fixture/chat?id=fixture"
+    entries = [] if status is None else [browser_log_entry("SEVERE", "network", f"{url} - Failed to load resource: the server responded with a status of {status}")]
+    driver = BrowserLogDriver(entries)
+    if status == 410:
+        assert len(browser_console.assert_only_expected_browser_network_errors(driver, expected={url: 410}, required={url: 1})) == 1
+    else:
+        with pytest.raises(AssertionError, match="expected browser network errors"):
+            browser_console.assert_only_expected_browser_network_errors(driver, expected={url: 410}, required={url: 1})
 
 
 def test_exact_browser_warning_consumer_rejects_an_additional_severe_failure():
@@ -1125,6 +1137,9 @@ def test_atomic_browser_retirement_snapshots_and_blanks_in_one_task(
     assert script.index("jsDebugCurrentObservationReceiptBarrier()") < script.index(
         "window.location.replace('about:blank')"
     )
+    assert script.index("captureBrowserRetirementDiagnostics()") < script.index(
+        "removeDirtyFileNavigationGuardForRetirement()"
+    ) < script.index("window.location.replace('about:blank')")
 
 
 def test_clean_browser_baseline_snapshot_and_retirement_use_one_browser_task():
@@ -4353,8 +4368,8 @@ def test_browser_boot_route_registry_has_one_handler_and_matches_gate_contract()
         browser_layout.BROWSER_BOOT_PRESETS["default"]
     )
 
-    assert len(browser_layout.BROWSER_BOOT_ROUTES) == 36
-    assert len({route.path for route in browser_layout.BROWSER_BOOT_ROUTES}) == 36
+    assert len(browser_layout.BROWSER_BOOT_ROUTES) == 37
+    assert len({route.path for route in browser_layout.BROWSER_BOOT_ROUTES}) == 37
     for route in browser_layout.BROWSER_BOOT_ROUTES:
         assert fixture.count(f"url.pathname === '{route.path}'") == 1
         assert json.dumps(route.path) in fixture
@@ -4362,6 +4377,9 @@ def test_browser_boot_route_registry_has_one_handler_and_matches_gate_contract()
             assert browser_layout.route_for_request(method, route.path) is not None
     events = next(route for route in browser_layout.BROWSER_BOOT_ROUTES if route.path == "/api/events")
     assert events.methods == ("GET", "POST")
+    share = next(route for route in browser_layout.BROWSER_BOOT_ROUTES if route.path == "/api/share")
+    assert share.methods == ("GET",)
+    assert "payload.invite_urls = {}" in fixture
     assert "fixture method not allowed" in fixture
 
 
@@ -4381,61 +4399,66 @@ def test_browser_boot_route_validation_rejects_missing_and_duplicate_handlers():
         )
 
 
-def test_browser_bootstrap_contract_inventory_never_evaluates_operator_providers(monkeypatch):
-    bootstrap = browser_layout.build_browser_bootstrap(browser_layout.BROWSER_BOOT_PRESETS["default"])
-
-    def unexpected_probe(*_args, **_kwargs):
-        raise AssertionError("bootstrap key inventory must not evaluate operator providers")
-
-    for name in (
-        "html_page", "settings_payload", "bootstrap_locale", "yomux_version_metadata",
-        "available_agent_commands", "available_terminal_commands", "agent_command",
-        "bootstrap_agent_auth_status", "filesystem_batch_limits_payload", "cpu_topology",
-        "yomux_client_revision", "yomux_dev_bundle_revision", "yomux_commit_sha",
-        "yomux_commit_time_pt", "yomux_commit_count", "bootstrap_settings_payload",
-        "normalized_activity_summary_bootstrap", "activity_summary_bootstrap",
-        "locale_registry_payload", "bootstrap_locale_catalogs", "rules_status", "static_asset_url",
-    ):
-        monkeypatch.setattr(browser_layout.web, name, unexpected_probe)
-    assert browser_layout.browser_boot_production_contract_errors(bootstrap) == ()
-    without_sessions = dict(bootstrap)
-    del without_sessions["sessions"]
-    assert browser_layout.browser_boot_production_contract_errors(without_sessions) == ("missing:sessions",)
-
-
-@pytest.mark.parametrize("source", [
-    "def another_page():\n    bootstrap = {}\n",
-    "def html_page():\n    bootstrap = {}\ndef html_page():\n    bootstrap = {}\n",
-    "def html_page():\n    bootstrap = provider()\n",
-    "def html_page():\n    bootstrap = {'same':1, 'same':2}\n",
-    "def html_page():\n    bootstrap = {**provider()}\n",
-    "def html_page():\n    bootstrap = {provider():1}\n",
-    "def html_page():\n    if condition:\n        bootstrap = {}\n",
-    "def html_page():\n    bootstrap = {}\n    bootstrap = {}\n",
-    "def html_page():\n    bootstrap = {}\n    bootstrap['later'] = 1\n",
-    "def html_page():\n    bootstrap = {}\n    bootstrap.update(provider())\n",
-    "def html_page():\n    bootstrap = {}\n    alias = bootstrap\n",
-])
-def test_browser_bootstrap_contract_inventory_refuses_ambiguous_source(monkeypatch, tmp_path, source):
-    owner = tmp_path / "bootstrap_owner.py"
-    owner.write_text(source, encoding="utf-8")
-    monkeypatch.setattr(browser_layout.web, "__file__", str(owner))
-    with pytest.raises(AssertionError, match="production bootstrap inventory"):
-        browser_layout.browser_boot_production_contract_errors({})
-
-
-def test_browser_bootstrap_represents_or_names_every_production_key():
+def test_browser_bootstrap_contract_compares_fixture_keys_with_native_go_keys():
     bootstrap = browser_layout.build_browser_bootstrap(
         browser_layout.BROWSER_BOOT_PRESETS["default"]
     )
+    native = json.loads(json.dumps(bootstrap))
+    native["goOwnedPageValue"] = None
 
-    assert browser_layout.browser_boot_production_contract_errors(bootstrap) == ()
+    assert browser_layout.browser_boot_production_contract_errors(bootstrap, native) == (
+        "changed:goOwnedPageValue", "missing:goOwnedPageValue",
+    )
     assert set(browser_layout.BROWSER_BOOT_PRESETS) == {"default", "readonly"}
     assert bootstrap["settingsPayload"]["settings"]["general"]["startup_tips"] is False
+    without_sessions = dict(bootstrap)
+    del without_sessions["sessions"]
+    assert browser_layout.browser_boot_production_contract_errors(without_sessions, native) == (
+        "changed:goOwnedPageValue", "missing:goOwnedPageValue", "missing:sessions",
+    )
     explicit = browser_layout.build_browser_bootstrap(browser_layout.BrowserBootScenario(
         settings={"general": {"startup_tips": True, "default_tabber_mode": "normal"}},
     ))
     assert explicit["settingsPayload"]["settings"]["general"] == {"startup_tips": True, "default_tabber_mode": "normal"}
+
+
+def test_browser_bootstrap_scenario_merge_preserves_go_fields_and_allows_only_documented_paths():
+    scenario = browser_layout.BrowserBootScenario(
+        settings={"appearance": {"theme": "light"}}, sessions=("fixture",),
+        access_role="readonly", session_mutations_allowed=False,
+        cpu_topology={"logical_cpus": 8, "physical_cores": 4}, terminal_commands=("bash",),
+    )
+    native = browser_layout.build_browser_bootstrap(browser_layout.BROWSER_BOOT_PRESETS["default"])
+    native["capabilities"] = {"serverOwned": ["kept"]}
+    native["version"] = "go-version"
+    native["numericContract"] = 1
+    native["cpuTopology"] = {"logical_cpus": 32, "physical_cores": 24}
+    native["terminalCommands"] = ["native-shell"]
+    native["settingsPayload"]["settings"]["nativeOnly"] = True
+    merged = browser_layout.browser_bootstrap_with_scenario_overrides(native, scenario)
+
+    assert merged["sessions"] == ["fixture"]
+    assert merged["accessRole"] == "readonly"
+    assert merged["settingsPayload"]["settings"]["appearance"]["theme"] == "light"
+    assert merged["settingsPayload"]["settings"]["nativeOnly"] is True
+    assert merged["capabilities"] == {"serverOwned": ["kept"]}
+    assert merged["version"] == "go-version"
+    assert merged["cpuTopology"] == {"logical_cpus": 8, "physical_cores": 4}
+    assert merged["terminalCommands"] == ["bash"]
+    assert browser_layout.browser_boot_production_contract_errors(
+        merged, native, browser_layout.browser_boot_allowed_override_paths(scenario),
+    ) == ()
+
+    corrupted = dict(merged)
+    corrupted["version"] = "scenario-version"
+    assert "changed:version" in browser_layout.browser_boot_production_contract_errors(corrupted, native)
+
+    corrupted_type = dict(merged)
+    corrupted_type["numericContract"] = True
+    assert "changed:numericContract" in browser_layout.browser_boot_production_contract_errors(corrupted_type, native)
+    assert browser_layout.browser_boot_production_contract_errors(merged, native, ((),)) == (
+        "invalid:empty-override-path",
+    )
 
 
 def test_browser_boot_scenario_is_deeply_immutable_at_its_mapping_boundaries():

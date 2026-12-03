@@ -32,7 +32,7 @@ import pytest
 
 from tools.instance_isolation import normalize_yomux_environment
 from tools.native_process_scope import action_writable_directories
-from yomux_lib.infra.numeric import is_finite_number
+from tools.infra.numeric import is_finite_number
 
 
 CALIBRATION_SAMPLE_COUNT = 7

@@ -105,7 +105,13 @@ func notFound(path string) *Error {
 }
 
 func tooLarge(path string, size, limit int64) *Error {
-	return &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", MessageKey: "fs.error.tooLarge", Path: path, Message: fmt.Sprintf("file is too large (%d bytes; max %d)", size, limit)}
+	return SizeLimitError(path, "file", size, limit)
+}
+
+func SizeLimitError(path, label string, size, limit int64) *Error {
+	return &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", MessageKey: "fs.error.tooLarge", Path: path,
+		MessageParams: map[string]any{"path": path, "label": label, "size": size, "max": limit},
+		Message:       fmt.Sprintf("%s is too large (%d bytes; max %d)", label, size, limit)}
 }
 
 func changed(path string) *Error {

@@ -461,7 +461,7 @@ func (s *Service) YOAgentSource(ctx context.Context, username, browser string, i
 
 func (s *Service) RecordYOAgentReply(ctx context.Context, source Message, answer string) (SendPayload, error) {
 	if !utf8.ValidString(answer) {
-		return SendPayload{}, &Error{Code: "server_error", Status: 500, Message: "YO!agent returned invalid UTF-8"}
+		return SendPayload{}, &Error{Code: "server_error", Status: 500, Message: "YO!Agent returned invalid UTF-8"}
 	}
 	if len(answer) > BodyMaxBytes {
 		answer = answer[:BodyMaxBytes]
@@ -470,7 +470,7 @@ func (s *Service) RecordYOAgentReply(ctx context.Context, source Message, answer
 		}
 	}
 	if answer == "" {
-		return SendPayload{}, &Error{Code: "server_error", Status: 500, Message: "YO!agent returned an empty answer"}
+		return SendPayload{}, &Error{Code: "server_error", Status: 500, Message: "YO!Agent returned an empty answer"}
 	}
 	message, created, err := s.store.Insert(ctx, NewMessage{Message: Message{MessagePayload: MessagePayload{Username: AgentUsername, SenderInstance: AgentInstance, ClientUUID: fmt.Sprintf("yo-reply-%d", source.ID), Body: answer}}})
 	if err != nil {

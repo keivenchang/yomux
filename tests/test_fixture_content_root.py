@@ -141,7 +141,7 @@ def test_integrated_fixture_http_origin_preserves_pages_static_special_endpoints
         assert b"fixture login" in response.read()
         assert response.headers["Cache-Control"] == "no-store, must-revalidate"
     with urllib.request.urlopen(f"{origin}/api/fs/raw?path=fixture.svg") as response:
-        assert response.read() == b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+        assert response.read() == browser_layout._fixture_raw_media("fixture.svg")[0]
         assert response.headers["Content-Type"] == "image/svg+xml"
         assert response.headers["Cache-Control"] == "no-store, must-revalidate"
     with urllib.request.urlopen(f"{origin}/api/fs/fast/list?path=%2F") as response:

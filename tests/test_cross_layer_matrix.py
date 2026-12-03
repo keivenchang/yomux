@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tools.python_sources import developer_python_files
+
 from tests.cross_layer_matrix import build_observed_cost_report
 from tests.cross_layer_matrix import classify_stats_snapshot_use
 from tests.cross_layer_matrix import discover_javascript_endpoint_uses
@@ -30,7 +32,7 @@ def _shipped_javascript_sources() -> dict[Path, str]:
 def _retained_python_sources() -> dict[Path, str]:
     return {
         path.relative_to(REPO_ROOT): path.read_text(encoding="utf-8")
-        for path in sorted((REPO_ROOT / "yomux_lib").rglob("*.py"))
+        for path in developer_python_files(REPO_ROOT)
     }
 
 

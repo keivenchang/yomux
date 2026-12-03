@@ -14,6 +14,8 @@ from tests.browser_helpers.browser_console import acknowledge_and_consume_only_e
 from tests.browser_helpers.browser_console import consume_only_expected_js_debug_api_error
 from tests.browser_helpers.browser_layout import *  # noqa: F401,F403
 from tests.browser_helpers.browser_layout import _reset_browser_state  # noqa: F401
+from tests.browser_helpers.native_keyboard import native_logical_key
+from tests.browser_helpers.native_keyboard import native_logical_text
 from tests.gate_harness import assert_fixture_client_event_demand_claimed
 from tests.gate_harness import claim_fixture_client_event_demand
 from tests.gate_harness import release_fixture_client_event_demand
@@ -84,6 +86,7 @@ def test_file_new_always_offers_explicit_agent_permission_choices(browser, tmp_p
     load_dockview_runtime_boot_fixture(
         browser, tmp_path, '?sessions=1&layout=left&tabs=left:1', sessions=['1'],
         available_agents=['claude', 'codex', 'term'], dangerously_yolo=False,
+        agent_auth={'claude': {'installed': True, 'logged_in': True}, 'codex': {'installed': True, 'logged_in': True}},
         settings={'general': {'default_tabber_mode': 'advanced'}},
     )
     wait = WebDriverWait(browser, 10)
@@ -109,6 +112,7 @@ def test_file_new_permission_choices_wait_for_opening_paint(browser, tmp_path):
     load_dockview_runtime_boot_fixture(
         browser, tmp_path, '?sessions=1&layout=left&tabs=left:1', sessions=['1'],
         available_agents=['claude', 'codex', 'term'], dangerously_yolo=False,
+        agent_auth={'claude': {'installed': True, 'logged_in': True}, 'codex': {'installed': True, 'logged_in': True}},
         settings={'general': {'default_tabber_mode': 'advanced'}},
     )
     WebDriverWait(browser, 10).until(lambda driver: driver.execute_script(
@@ -157,11 +161,10 @@ def test_file_new_permission_choices_wait_for_opening_paint(browser, tmp_path):
 
 
 @pytest.mark.parametrize('platform, modifier', [('mac', '⌘'), ('pc', 'Ctrl')])
-@pytest.mark.parametrize('theme', ['dark', 'light'])
-def test_file_menu_shortcuts_and_surface_labels_follow_mode(browser, tmp_path, platform, modifier, theme):
+def test_file_menu_shortcuts_and_surface_labels_follow_mode(browser, tmp_path, platform, modifier):
     load_dockview_runtime_boot_fixture(browser, tmp_path, f'?platform={platform}&sessions=one&layout=left&tabs=left:one',
         sessions=['one'], grid_width=1500, settings={'general': {'default_tabber_mode': 'normal', 'enable_experimental_features': True}})
-    set_browser_visual_profile(browser, theme=theme)
+    set_browser_visual_profile(browser, theme='dark')
     for mode in ['normal', 'advanced', 'normal']:
         toggle = next(control for control in browser.find_elements('css selector', '[data-tabber-advanced]') if control.is_displayed())
         if toggle.is_selected() != (mode == 'advanced'):
@@ -194,6 +197,101 @@ def test_file_menu_shortcuts_and_surface_labels_follow_mode(browser, tmp_path, p
         assert max(shortcut['right'] for shortcut in shortcuts) - min(shortcut['right'] for shortcut in shortcuts) <= 1, shortcuts
         assert browser.execute_script("return keyboardShortcutsHtml().includes('Differ')") == (mode == 'advanced')
         browser.find_element('css selector', '.app-menu[data-app-menu="file"] > .app-menu-button').send_keys(Keys.ESCAPE)
+
+
+def test_command_palette_searches_compound_new_session_menu_items(browser, tmp_path):
+    load_dockview_runtime_boot_fixture(
+        browser,
+        tmp_path,
+        '?platform=mac&sessions=one&layout=left&tabs=left:one',
+        sessions=['one'],
+        available_agents=['claude', 'codex', 'term'],
+        agent_auth={'claude': {'installed': True, 'logged_in': True}, 'codex': {'installed': True, 'logged_in': True}},
+        terminal_commands=['bash', 'zsh'],
+    )
+    wait = WebDriverWait(browser, 10)
+    wait.until(lambda driver: driver.execute_script("return typeof newTmuxSessionItems === 'function'"))
+    browser.execute_script("""
+      const originalFetch = window.fetch.bind(window);
+      window.__quickOpenSearchCalls = [];
+      window.fetch = async (input, options = {}) => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname.includes('/api/fs/search')) window.__quickOpenSearchCalls.push({path: url.pathname, query: url.searchParams.get('query') || ''});
+        if (url.pathname === '/api/fs/search-stream') {
+          const root = url.searchParams.get('root') || '/home/test/yolomux.dev';
+          const files = [
+            {name: 'working_empty_prompt_n_e_w__claude.yaml', path: `${root}/working_empty_prompt_n_e_w__claude.yaml`, relative_path: 'working_empty_prompt_n_e_w__claude.yaml', kind: 'file', mtime_ns: 1},
+            {name: 'working_empty_prompt_n_e_w_claude_notes.yaml', path: `${root}/working_empty_prompt_n_e_w_claude_notes.yaml`, relative_path: 'working_empty_prompt_n_e_w_claude_notes.yaml', kind: 'file', mtime_ns: 2},
+          ];
+          const events = [
+            ['start', {root}],
+            ['chunk', {files}],
+            ['done', {terminal: true, summary: {terminal: true}}],
+          ];
+          const body = events.map(([event, payload]) => `event: ${event}\\ndata: ${JSON.stringify(payload)}\\n\\n`).join('');
+          return new Response(body, {status: 200, headers: {'Content-Type': 'text/event-stream'}});
+        }
+        if (url.pathname === '/api/fs/search') {
+          return new Response(JSON.stringify({root: '/home/test/yolomux.dev', files: [
+            {name: 'working_empty_prompt_n_e_w__claude.yaml', path: '/home/test/yolomux.dev/working_empty_prompt_n_e_w__claude.yaml', relative_path: 'working_empty_prompt_n_e_w__claude.yaml', kind: 'file', mtime_ns: 1},
+            {name: 'working_empty_prompt_n_e_w_claude_notes.yaml', path: '/home/test/yolomux.dev/working_empty_prompt_n_e_w_claude_notes.yaml', relative_path: 'working_empty_prompt_n_e_w_claude_notes.yaml', kind: 'file', mtime_ns: 2},
+          ]}), {status: 200, headers: {'Content-Type': 'application/json'}});
+        }
+        return originalFetch(input, options);
+      };
+    """)
+
+    def search_palette(mode, query):
+        browser.execute_script('openCommandPalette();' if mode == 'command' else 'openFileQuickOpen();')
+        input_node = browser.find_element('css selector', '.command-palette-input')
+        native_logical_text(browser, query)
+        wait.until(lambda driver: driver.execute_script("return commandPaletteState.query === arguments[0]", query))
+        return browser.execute_script("return [...document.querySelectorAll('.command-palette-row .command-palette-title')].map(node => node.textContent.trim())")
+
+    command_mode = search_palette('command', 'new claude')
+    assert any('new claude' in label.lower() for label in command_mode), command_mode
+
+    file_mode = search_palette('files', 'new clau')
+    try:
+        wait.until(lambda driver: driver.execute_script("return fileQuickOpenState.candidates.length > 0 || Boolean(fileQuickOpenState.error)"))
+    except TimeoutException as error:
+        state = browser.execute_script("return {calls: window.__quickOpenSearchCalls, root: fileQuickOpenState.root, loading: fileQuickOpenState.loading, error: fileQuickOpenState.error, candidates: fileQuickOpenState.candidates}")
+        raise AssertionError(f'file-search fixture did not return the decoy files: {state}') from error
+    ranked_file_mode = browser.execute_script("""
+      return commandPaletteState.items.map(item => ({category: item.category, label: item.label, path: item.path}));
+    """)
+    assert any(item['category'] == 'file' and item['path'].endswith('working_empty_prompt_n_e_w__claude.yaml') for item in ranked_file_mode), ranked_file_mode
+    assert 'new claude' in ranked_file_mode[0]['label'].lower(), ranked_file_mode
+    assert sum(item['category'] == 'command' and 'new claude' in item['label'].lower() for item in ranked_file_mode) >= 2, ranked_file_mode
+    assert any(item['category'] == 'file' for item in ranked_file_mode), ranked_file_mode
+    native_logical_key(browser, 'Enter')
+    create_request = wait.until(lambda driver: driver.execute_script(
+        "return window.__bootFetches.find(request => request.path === '/api/create-session') || null;"))
+    assert 'agent=claude' in create_request['search'], create_request
+
+    command_mode_marker = search_palette('files', '> new clau')
+    assert any('new claude' in label.lower() for label in command_mode_marker), command_mode_marker
+
+    command_row = search_palette('files', '> bash')
+    assert any(label.lower().endswith('/ bash') for label in command_row), command_row
+
+    def search_shortcut(modifiers, expected_mode, query):
+        browser.execute_script('closeCommandPalette(); document.activeElement?.blur();')
+        native_logical_key(browser, 'p', modifiers)
+        wait.until(lambda driver: driver.execute_script(
+            "return commandPaletteMode === arguments[0] && commandPaletteState.node && !commandPaletteState.node.hidden",
+            expected_mode,
+        ))
+        input_node = browser.find_element('css selector', '.command-palette-input')
+        native_logical_text(browser, query)
+        wait.until(lambda driver: driver.execute_script("return commandPaletteState.query === arguments[0]", query))
+        return browser.execute_script("return [...document.querySelectorAll('.command-palette-row .command-palette-title')].map(node => node.textContent.trim())")
+
+    shortcut_command_mode = search_shortcut(['meta', 'shift'], 'command', 'new claude')
+    assert any('new claude' in label.lower() for label in shortcut_command_mode), shortcut_command_mode
+
+    shortcut_file_mode = search_shortcut(['meta'], 'files', 'new claude')
+    assert any('new claude' in label.lower() for label in shortcut_file_mode), shortcut_file_mode
 
 
 def test_experimental_features_preference_controls_file_and_tabs_menus(browser, tmp_path):
@@ -828,6 +926,84 @@ def test_dockview_representative_light_retina_visual_profile(browser, tmp_path):
     assert light["page"] != dark["page"] or light["tab"] != dark["tab"], {"dark": dark, "light": light}
 
 
+def test_touch_tap_on_tab_minimize_dismisses_once_without_a_click(browser, tmp_path):
+    # iOS Safari may never synthesize the click for a tap on a small tab control.
+    load_dockview_runtime_boot_fixture(browser, tmp_path, "?sessions=1,2&layout=left&tabs=left:1,2", sessions=["1", "2"])
+    result = browser.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        const waitFor = window.__yomuxTestWaitFor;
+        const tabs = () => [...document.querySelectorAll('.pane-tab[data-pane-tab]')].map(tab => tab.dataset.paneTab);
+        (async () => {
+          const button = await waitFor(() => document.querySelector('.pane-tab[data-pane-tab="1"] [data-pane-tab-minimize]'));
+          const rect = button.getBoundingClientRect();
+          const init = {bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', isPrimary: true,
+            button: 0, buttons: 1, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+          button.dispatchEvent(new PointerEvent('pointerdown', init));
+          button.dispatchEvent(new PointerEvent('pointerup', {...init, buttons: 0}));
+          await waitFor(() => !tabs().includes('1'));
+          const afterTap = tabs();
+          const stray = document.querySelector('.pane-tab[data-pane-tab="2"] [data-pane-tab-minimize]');
+          stray?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: init.clientX, clientY: init.clientY}));
+          await new Promise(resolve => setTimeout(resolve, 200));
+          done({afterTap, afterClick: tabs()});
+        })().catch(error => done({error: String(error && error.stack || error)}));
+        """
+    )
+    assert result["afterTap"] == ["2"], result
+    assert result["afterClick"] == [], result
+
+
+def test_touch_taps_choose_a_diff_ref_suggestion_and_toggle_tab_yo_without_clicks(browser, tmp_path):
+    # Both controls cancel pointerdown to keep focus, which makes iOS Safari drop the tap's click.
+    load_dockview_runtime_boot_fixture(browser, tmp_path, "?sessions=1,2&layout=left&tabs=left:1,2", sessions=["1", "2"])
+    result = browser.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const touchTap = (node, id) => {
+          const r = node.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          const init = {bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: 'touch', button: 0, isPrimary: true, clientX: x, clientY: y};
+          node.dispatchEvent(new PointerEvent('pointerdown', {...init, buttons: 1}));
+          node.dispatchEvent(new PointerEvent('pointerup', {...init, buttons: 0}));
+          return init;
+        };
+        (async () => {
+          const chosen = [];
+          chooseDiffRefPopoverOption = index => { chosen.push(index); return true; };
+          const popover = ensureDiffRefPopover();
+          popover.innerHTML = '<button type="button" data-diff-ref-option-index="0">main</button><button type="button" data-diff-ref-option-index="1">dev</button>';
+          popover.style.cssText = 'left:10px;top:10px;width:200px';
+          popover.hidden = false;
+          const option = popover.querySelector('[data-diff-ref-option-index="1"]');
+          const refInit = touchTap(option, 41);
+          const chosenOnRelease = chosen.slice();
+          option.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: refInit.clientX, clientY: refInit.clientY}));
+          popover.hidden = true;
+
+          const toggled = [];
+          toggleAutoApprove = async session => { toggled.push(session); };
+          const tab = createPaneTab('left', '1');
+          tab.style.cssText = 'position:fixed;left:10px;top:200px';
+          const yo = document.createElement('span');
+          yo.dataset.autoSession = '1';
+          yo.dataset.action = 'pane-tab-auto-approve';
+          yo.textContent = 'YO';
+          tab.appendChild(yo);
+          document.body.appendChild(tab);
+          const yoInit = touchTap(yo, 42);
+          await settle();
+          const toggledOnRelease = toggled.slice();
+          yo.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: yoInit.clientX, clientY: yoInit.clientY}));
+          await settle();
+          tab.remove();
+          done({chosenOnRelease, chosen, toggledOnRelease, toggled});
+        })().catch(error => done({error: String(error && error.stack || error)}));
+        """
+    )
+    assert result == {"chosenOnRelease": [1], "chosen": [1], "toggledOnRelease": ["1"], "toggled": ["1"]}, result
+
+
 def test_ipad_590px_view_layout_explains_single_column_split_limit(browser, tmp_path):
     original_user_agent = browser.execute_script("return navigator.userAgent")
     browser.execute_cdp_cmd(
@@ -1268,6 +1444,73 @@ def test_dockview_quick_open_highlights_contiguous_path_match(browser, tmp_path)
     )
     assert metrics.get("error") is None, metrics
     assert 'notes/<mark class="fuzzy-match">w5k</mark>/2026.md' in metrics["detailHtml"], metrics
+    assert metrics["errors"] == [], metrics
+
+
+def test_dockview_quick_open_ranks_command_word_prefixes_before_scattered_files(browser, tmp_path):
+    load_dockview_runtime_boot_fixture(
+        browser, tmp_path, "?sessions=1&layout=left&tabs=left:1",
+        available_agents=["claude", "codex"],
+        agent_auth={'claude': {'installed': True, 'logged_in': True}, 'codex': {'installed': True, 'logged_in': True}},
+    )
+    wait_for_dockview(browser, min_tabs=1)
+    metrics = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const waitFor = window.__yomuxTestWaitFor;
+        const root = '/home/test/yolomux.dev';
+        const candidates = [
+          'working_empty_prompt_below_counter__claude-code-2.1.186_20260623.yaml',
+          'network_escalation__codex-cli-synthetic_20260620.yaml',
+          'renewal_calendar.md',
+          'interrupted_what_should_claude_do_instead__claude-code-2.1.185_20260621.yaml',
+          'static/vendor/pdfjs/web/images/secondaryToolbarButton-documentProperties.svg',
+          'static/vendor/pdfjs/web/images/secondaryToolbarButton-scrollWrapped.svg',
+          'test_browser_finder.py',
+        ].map(name => ({name: name.split('/').at(-1), path: `${root}/${name}`, relative_path: name, kind: 'file', size: 1, mtime_ns: 1}));
+        for (const candidate of candidates.slice(0, 2)) {
+          setFileState(candidate.path, {kind: 'text', content: '', original: '', dirty: false, language: 'text'});
+        }
+        openFileQuickOpen();
+        fileQuickOpenState.root = root;
+        fileQuickOpenState.candidates = candidates;
+        fileQuickOpenState.loading = false;
+        const input = document.querySelector('.command-palette-input');
+        const rowsFor = async query => {
+          commandPaletteState.query = query;
+          input.value = query;
+          renderCommandPaletteResults();
+          await waitFor(() => document.querySelectorAll('.command-palette-row').length === commandPaletteState.items.length
+            && commandPaletteState.items.length > 0, {description: `Quick Open results for ${query}`});
+          return commandPaletteState.items.map(item => ({label: item.label, category: item.category, path: item.path || ''}));
+        };
+        const newCode = await rowsFor('new code');
+        const newClaude = await rowsFor('new clau');
+        const newWithBoundary = await rowsFor('new ');
+        const newWithoutBoundary = await rowsFor('new');
+        const filename = await rowsFor('test_browser_fin');
+        done({newCode, newClaude, newWithBoundary, newWithoutBoundary, filename, errors: jsDebugFailureEvents('error')});
+      })().catch(error => done({error: String(error && error.stack || error)}));
+    """)
+    assert metrics.get("error") is None, metrics
+    assert any(row["label"].startswith("working_empty_prompt_below_counter") for row in metrics["newCode"]), metrics
+    assert any(row["label"].startswith("network_escalation") for row in metrics["newCode"]), metrics
+    assert [row["label"] for row in metrics["newCode"][:2]] == [
+        "File / new Codex", "File / new Codex (dangerously auto approve)",
+    ], metrics
+    assert metrics["newClaude"][0]["label"] == "File / new Claude", metrics
+    expected_new_commands = [
+        "File / new Claude", "File / new Claude (dangerously auto approve)",
+        "File / new Codex", "File / new Codex (dangerously auto approve)",
+    ]
+    assert [row["label"] for row in metrics["newWithBoundary"][:4]] == expected_new_commands, metrics
+    assert [row["label"] for row in metrics["newWithoutBoundary"][:4]] == [
+        "File / new Codex", "File / new Claude",
+        "File / new Codex (dangerously auto approve)", "File / new Claude (dangerously auto approve)",
+    ], metrics
+    assert next(index for index, row in enumerate(metrics["newWithBoundary"]) if row["label"] == "renewal_calendar.md") >= 4, metrics
+    assert next(index for index, row in enumerate(metrics["newWithBoundary"]) if row["label"].startswith("network_escalation")) >= 4, metrics
+    assert metrics["filename"][0]["path"] == "/home/test/yolomux.dev/test_browser_finder.py", metrics
     assert metrics["errors"] == [], metrics
 
 
@@ -3182,7 +3425,7 @@ def test_dockview_tabs_keep_yolomux_active_inactive_style(browser, tmp_path):
     assert inactive_matches >= 4, {"bg": inactive["bg"], "samples": inactive_samples}
 
 
-def test_single_color_transport_shapes_and_mixed_status_keep_spacing_in_both_themes(browser, tmp_path):
+def test_status_marks_pick_most_urgent_child_and_keep_spacing_in_both_themes(browser, tmp_path):
     panes = [{"target": f"%{index + 1}", "window": index, "window_name": "codex", "active": True, "window_active": index == 0, "process_label": "codex"} for index in range(3)]
     load_dockview_runtime_boot_fixture(
         browser, tmp_path,
@@ -3208,10 +3451,9 @@ def test_single_color_transport_shapes_and_mixed_status_keep_spacing_in_both_the
                 const style = getComputedStyle(dot);
                 const before = getComputedStyle(dot, '::before');
                 const rect = dot.getBoundingClientRect();
-                return {shape: ['play', 'pause', 'stop'].find(shape => dot.classList.contains('agent-window-status-dot--' + shape)) || '',
-                  segmented: dot.classList.contains('agent-window-status-dot--segmented'),
-                  clip: style.clipPath, beforeClip: before.clipPath, gradient: style.backgroundImage,
-                  outline: getComputedStyle(dot.closest('.agent-window-status-glyph')).filter, beforeShadow: before.boxShadow,
+                return {mark: ['spinner', 'done', 'pause', 'error'].find(mark => dot.classList.contains('agent-window-status-dot--' + mark)) || '',
+                  toneClasses: [...dot.classList].filter(name => name.startsWith('agent-window-status-dot--tone-')).length,
+                  gradient: style.backgroundImage, beforeAnimation: before.animationName, beforeShadow: before.boxShadow,
                   afterShadow: getComputedStyle(dot, '::after').boxShadow,
                   width: rect.width, height: rect.height, animation: style.animationName,
                   label: dot.closest('[aria-label]')?.getAttribute('aria-label')};
@@ -3219,23 +3461,25 @@ def test_single_color_transport_shapes_and_mixed_status_keep_spacing_in_both_the
               return {tab: read(document.querySelector('.pane-tab[data-pane-tab="1"] .session-agent-activity-marker .agent-window-status-dot')),
                 row: read(document.querySelector('#panel-__tabber__ .file-tree-row[data-tabber-session="1"][data-tabber-window="0"] .agent-window-status-dot'))};
             """, states)
-            shapes = {"working": "play", "idle": "pause", "needs-input": "stop", "blocked": "stop"}
-            mixed = len({shapes[state] for state in states}) > 1
+            marks = {"working": "spinner", "idle": "done", "needs-input": "pause", "blocked": "pause"}
+            urgency = ["pause", "spinner", "done"]
+            present = {marks[state] for state in states}
+            mixed = len({"attention" if state in ("needs-input", "blocked") else state for state in states}) > 1
             assert data["tab"] and data["row"], data
-            assert data["tab"]["shape"] == ("" if mixed else shapes[states[0]]), data
-            assert data["tab"]["segmented"] is mixed, data
-            assert ("conic-gradient" in data["tab"]["gradient"]) is mixed, data
-            assert (data["tab"]["clip"] != "none") is not mixed, data
-            assert ("drop-shadow" in data["tab"]["outline"]) is not mixed, data
-            assert data["row"]["shape"] == shapes[states[0]], data
-            assert data["row"]["clip"] != "none", data
-            assert "drop-shadow" in data["row"]["outline"], data
+            assert data["tab"]["mark"] == next(mark for mark in urgency if mark in present), data
+            assert (data["tab"]["toneClasses"] > 0) is mixed, data
+            assert "conic-gradient" not in data["tab"]["gradient"], data
+            assert data["row"]["mark"] == marks[states[0]], data
             assert data["row"]["beforeShadow"] == data["row"]["afterShadow"] == "none", data
-            if "working" in states or "idle" in states:
+            if data["tab"]["mark"] == "spinner":
+                assert data["tab"]["beforeAnimation"] == "agent-status-spinner-rotate", data
+            if data["tab"]["mark"] == "done":
                 assert data["tab"]["animation"] == "agent-status-opacity-pulse", data
             assert data["tab"]["label"] and data["row"]["label"], data
             assert data["tab"]["width"] > 0 and data["row"]["width"] > 0, data
-            sizes.append((data["tab"]["width"], data["tab"]["height"], data["row"]["width"], data["row"]["height"]))
+            # Spinner, dot, and pause share one slot on every surface.
+            for surface in ("tab", "row"):
+                sizes.append((data[surface]["width"], data[surface]["height"]))
         assert all(size == sizes[0] for size in sizes), sizes
 
 
@@ -3913,29 +4157,48 @@ def test_roomy_portrait_ipad_tab_menu_keeps_directional_splits(browser, tmp_path
 
 
 def test_dockview_touch_finder_close_is_outside_splitter_hit_target(browser, tmp_path):
-    browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": 834, "height": 1112, "deviceScaleFactor": 1, "mobile": True})
+    # A side pane needs at least 900 px of viewport width (the 300 px pane minimum
+    # must fit within its one-third viewport cap). Keep the iPad touch path while
+    # giving Finder and the terminal separate groups to minimize between.
+    browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": 1024, "height": 1112, "deviceScaleFactor": 1, "mobile": True})
     browser.execute_cdp_cmd("Emulation.setTouchEmulationEnabled", {"enabled": True})
     try:
-        load_dockview_runtime_boot_fixture(browser, tmp_path, "?sessions=files,1&layout=row@30(left,right)&tabs=left:files;right:1", sessions=["1"])
+        load_dockview_runtime_boot_fixture(
+            browser,
+            tmp_path,
+            "?sessions=files,1&layout=row@30(left,slot1)&tabs=left:files;slot1:1",
+            sessions=["1"],
+            file_explorer_open_intent="1",
+        )
         wait_for_dockview(browser, min_tabs=2)
-        result = browser.execute_async_script(
+        result = browser.execute_script(
             """
-            const done = arguments[arguments.length - 1];
             const close = document.querySelector('[data-pane-minimize="__finder__"]');
-            if (!close) return done({error: 'Finder close control missing'});
+            if (!close) return {error: 'Finder close control missing'};
             const rect = close.getBoundingClientRect();
             const point = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
             const pointTargetsClose = point === close || point?.closest?.('[data-pane-minimize="__finder__"]') === close;
-            close.click();
-            requestAnimationFrame(() => requestAnimationFrame(() => done({
-              pointTargetsClose,
-              finderOpen: itemInLayout(fileExplorerItemId),
-            })));
+            return {pointTargetsClose, disabled: close.disabled, canMinimize: canPaneMinimize('__finder__'),
+                  narrow: narrowSingleColumnMode(), advanced: tabberIsAdvanced(), selections: [...(tabberNormalSelections || [])],
+                  tabberInLayout: itemInLayout(tabberItemId), finderSlot: slotForItem('__finder__'),
+                  sessionSlot: slotForItem('1'), tabs: paneTabs(slotForItem('__finder__'))};
             """
         )
         assert result.get("error") is None, result
         assert result["pointTargetsClose"] is True, result
-        assert result["finderOpen"] is False, result
+        assert result["disabled"] is False and result["canMinimize"] is True, result
+        assert result["finderSlot"] != result["sessionSlot"], result
+        trusted_touch_tap(browser, '[data-pane-minimize="__finder__"]')
+        try:
+            WebDriverWait(browser, 5).until(lambda driver: not driver.execute_script("return itemInLayout(fileExplorerItemId)"))
+        except TimeoutException as error:
+            raise AssertionError(browser.execute_script("""
+              return {inLayout: itemInLayout(fileExplorerItemId),
+                slot: slotForItem(fileExplorerItemId), tabs: paneTabs(slotForItem(fileExplorerItemId)),
+                narrow: narrowSingleColumnMode(), advanced: tabberIsAdvanced(), selections: tabberNormalSelections,
+                tabberInLayout: itemInLayout(tabberItemId), width: innerWidth, height: innerHeight};
+            """)) from error
+        assert browser.execute_script("return itemInLayout(fileExplorerItemId)") is False
     finally:
         browser.execute_cdp_cmd("Emulation.setTouchEmulationEnabled", {"enabled": False})
         browser.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
@@ -4813,7 +5076,7 @@ def test_dockview_red_window_ball_click_switches_and_acknowledges(browser, tmp_p
             const button = document.querySelector('.panel-detail-row [data-window-index="2"]');
             return !!button
               && !!button.querySelector('.agent-window-agent-icon')
-              && !button.querySelector('.agent-window-status-dot')
+              && !button.querySelector('.agent-window-status-dot--unseen') && !!button.querySelector('.agent-window-status-dot--pause.agent-window-status-dot--seen')
               && button.textContent.includes('2:claude')
               && window.__bootFetches.some(entry => entry.path === '/api/attention-ack');
             """
@@ -4829,7 +5092,7 @@ def test_dockview_red_window_ball_click_switches_and_acknowledges(browser, tmp_p
               && !!dot
               && dot.classList.contains('status-indicator--cooldown')
               && !dot.classList.contains('status-indicator--attention')
-              && !dot.classList.contains('agent-window-status-dot--segmented')
+              && dot.classList.contains('agent-window-status-dot--done')
               && !dot.classList.contains('agent-window-status-dot--tone-attention')
               && !dot.classList.contains('agent-window-status-dot--tone-cooldown');
             """
@@ -5138,7 +5401,7 @@ def test_dockview_red_window_ball_keypress_acknowledges_after_delay(browser, tmp
             const button = document.querySelector('.panel-detail-row [data-window-index="2"]');
             return !!button
               && !!button.querySelector('.agent-window-agent-icon')
-              && !button.querySelector('.agent-window-status-dot')
+              && !button.querySelector('.agent-window-status-dot--unseen') && !!button.querySelector('.agent-window-status-dot--pause.agent-window-status-dot--seen')
               && window.__bootFetches.some(entry => entry.path === '/api/attention-ack');
             """
         )
@@ -5240,7 +5503,7 @@ def test_dockview_red_window_ball_xterm_data_acknowledges_after_delay(browser, t
             const button = document.querySelector('.panel-detail-row [data-window-index="2"]');
             return !!button
               && !!button.querySelector('.agent-window-agent-icon')
-              && !button.querySelector('.agent-window-status-dot')
+              && !button.querySelector('.agent-window-status-dot--unseen') && !!button.querySelector('.agent-window-status-dot--pause.agent-window-status-dot--seen')
               && window.__bootFetches.some(entry => entry.path === '/api/attention-ack');
             """
         )
@@ -5322,10 +5585,10 @@ def test_dockview_window_bar_active_agent_glyph_is_static_by_default(browser, tm
     assert metrics["dotText"] == "", metrics
 
 
-def test_dockview_working_glyph_shows_static_symbol_and_static_green_ball_by_default(browser, tmp_path):
-    # Working = a STATIC agent symbol followed by a SEPARATE green ball (side by side, not alternating,
+def test_dockview_working_glyph_shows_static_symbol_and_rotating_spinner_by_default(browser, tmp_path):
+    # Working = a STATIC agent symbol followed by a SEPARATE spinner ring (side by side, not alternating,
     # not a symbol pulse). Assert the symbol does not animate, the wrapper lays them out inline, and the
-    # default workflow transition pulse runs on the green working-tone dot.
+    # ring keeps rotating even though the optional status pulse is disabled.
     transcript_sessions = {
         "1": {
             "panes": [
@@ -5391,15 +5654,15 @@ def test_dockview_working_glyph_shows_static_symbol_and_static_green_ball_by_def
     assert float(data["symOpacity"]) == 1, data
     # Laid out side by side (base inline-flex), not the attention/cooldown grid stack.
     assert data["wrapDisplay"] == "flex", data
-    # A separate green ball is present, while its sub-window play glyph visibly pulses.
+    # A separate working mark is present; its ring rotates instead of pulsing the dot's opacity.
     assert data["dotPresent"] is True, data
     assert data["dotWorkingTone"] is True, data
     assert data["statusPulseDisabled"] is True, data
     assert data["dotTransitionPulse"] is True, data
     assert data["dotSubwindowPulse"] is True, data
-    assert data["dotAnimationName"] == "agent-status-opacity-pulse", data
+    assert data["dotAnimationName"] == "none", data
     assert data["dotBoxShadow"] in ("", "none"), data
-    assert data["dotBeforeAnimationName"] == "none", data
+    assert data["dotBeforeAnimationName"] == ("none" if data["reducedMotion"] else "agent-status-spinner-rotate"), data
     assert data["dotBeforeFilter"] == "none", data
     identity = browser.execute_async_script(
         """

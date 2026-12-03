@@ -1,179 +1,368 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" role="img" aria-labelledby="title desc">
-  <title id="title">The same table in Markdown and HTML ViewEdit</title>
-  <desc id="desc">First plans.md: right-clicking a table cell in ViewEdit opens the table menu, Insert row below adds a row, and typing fills it in the page and the Markdown source. Then plans.html with the same table: typing a new Team price on the rendered page changes the matching td element in the HTML source.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="350" viewBox="0 0 720 350" role="img" aria-labelledby="title desc">
+  <title id="title">Edit tables on the page in Markdown and HTML</title>
+  <desc id="desc">First drinks.md, a Markdown table that starts with Coffee コーヒー: the pointer clicks each empty row in ViewEdit and types Tea, then romaji ocha, which opens the Mac Japanese candidate list and picks お茶, and 24 cups; then Matcha, romaji matcha picks 抹茶, and 18 cups. The Markdown source in TextEdit follows every key. Then sweets.html, an HTML price list of French sweets with Crème Brûlée, Soufflé au Chocolat, and Schwarzwälder Kirschtorte: right-clicking the Kirschtorte row opens the table menu, Insert row below adds a row, and typing Éclair, holding E to pick É from the accent picker, and a $3 price; the HTML source follows every key.</desc>
   <style>
-    svg { --cycle: 12s; font-family: ui-sans-serif, system-ui, sans-serif; }
-    .md-mono, .html-mono { font-family: ui-monospace, monospace; }
-    .part-md { opacity: 1; }
-    .part-html { opacity: 0; }
+    svg { --cycle: 20.625s; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .mono { font-family: ui-monospace, monospace; }
+    .part1 { opacity: 0; }
+    .pre1, .e1a, .e1b, .a0, .a1, .a2, .a3, .a4, .a5, .a6, .a7, .a8, .a9, .a10, .a11, .a12, .a13, .teadone, .b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8, .b9, .b10, .b11, .b12, .b13, .b14, .b15, .b16, .b17, .b18, .pre2, .end0, .end1, .newrow, .e2, .s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11, .menu2, .hov2 { visibility: hidden; }
+    .rip { opacity: 0; transform-box: fill-box; transform-origin: center; }
+    .p1, .p2 { opacity: 0; }
     @media (prefers-reduced-motion: no-preference) {
-      .part-md { animation: part-md 24s step-end infinite; }
-      .part-html { animation: part-html 24s step-end infinite; }
-    }
-    /* Opacity, not visibility, hides a part: a child that sets its own visibility would show through. plans.md plays for 12s, then plans.html for 12s. Each part loops every 12s, so it starts fresh when shown. */
-    @keyframes part-md { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
-    @keyframes part-html { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
-
-    .md-mono { font-family: ui-monospace, monospace; }
-    .md-menu, .md-new-row, .md-filled, .md-pointer { opacity: 0; }
-    @media (prefers-reduced-motion: no-preference) {
-      .md-menu { animation: md-menu var(--cycle) step-end infinite; }
-      .md-hover { animation: md-hover var(--cycle) step-end infinite; }
-      .md-new-row { animation: md-new-row var(--cycle) step-end infinite; }
-      .md-filled { animation: md-filled var(--cycle) step-end infinite; }
-      .md-pointer { animation: md-pointer var(--cycle) ease-in-out infinite; }
+      .part1 { animation: part1 var(--cycle) step-end infinite; }
+      .part2 { animation: part2 var(--cycle) step-end infinite; }
+      .blink { animation: blink 1.2s step-end infinite; }
+      .pre1 { animation: pre1 var(--cycle) step-end infinite; }
+      .e1a { animation: e1a var(--cycle) step-end infinite; }
+      .e1b { animation: e1b var(--cycle) step-end infinite; }
+      .a0 { animation: a0 var(--cycle) step-end infinite; }
+      .a1 { animation: a1 var(--cycle) step-end infinite; }
+      .a2 { animation: a2 var(--cycle) step-end infinite; }
+      .a3 { animation: a3 var(--cycle) step-end infinite; }
+      .a4 { animation: a4 var(--cycle) step-end infinite; }
+      .a5 { animation: a5 var(--cycle) step-end infinite; }
+      .a6 { animation: a6 var(--cycle) step-end infinite; }
+      .a7 { animation: a7 var(--cycle) step-end infinite; }
+      .a8 { animation: a8 var(--cycle) step-end infinite; }
+      .a9 { animation: a9 var(--cycle) step-end infinite; }
+      .a10 { animation: a10 var(--cycle) step-end infinite; }
+      .a11 { animation: a11 var(--cycle) step-end infinite; }
+      .a12 { animation: a12 var(--cycle) step-end infinite; }
+      .a13 { animation: a13 var(--cycle) step-end infinite; }
+      .teadone { animation: teadone var(--cycle) step-end infinite; }
+      .b0 { animation: b0 var(--cycle) step-end infinite; }
+      .b1 { animation: b1 var(--cycle) step-end infinite; }
+      .b2 { animation: b2 var(--cycle) step-end infinite; }
+      .b3 { animation: b3 var(--cycle) step-end infinite; }
+      .b4 { animation: b4 var(--cycle) step-end infinite; }
+      .b5 { animation: b5 var(--cycle) step-end infinite; }
+      .b6 { animation: b6 var(--cycle) step-end infinite; }
+      .b7 { animation: b7 var(--cycle) step-end infinite; }
+      .b8 { animation: b8 var(--cycle) step-end infinite; }
+      .b9 { animation: b9 var(--cycle) step-end infinite; }
+      .b10 { animation: b10 var(--cycle) step-end infinite; }
+      .b11 { animation: b11 var(--cycle) step-end infinite; }
+      .b12 { animation: b12 var(--cycle) step-end infinite; }
+      .b13 { animation: b13 var(--cycle) step-end infinite; }
+      .b14 { animation: b14 var(--cycle) step-end infinite; }
+      .b15 { animation: b15 var(--cycle) step-end infinite; }
+      .b16 { animation: b16 var(--cycle) step-end infinite; }
+      .b17 { animation: b17 var(--cycle) step-end infinite; }
+      .b18 { animation: b18 var(--cycle) step-end infinite; }
+      .r1a { animation: r1a var(--cycle) ease-out infinite; }
+      .r1b { animation: r1b var(--cycle) ease-out infinite; }
+      .r1c { animation: r1c var(--cycle) ease-out infinite; }
+      .r1d { animation: r1d var(--cycle) ease-out infinite; }
+      .r1e { animation: r1e var(--cycle) ease-out infinite; }
+      .p1 { animation: p1 var(--cycle) ease-in-out infinite; }
+      .pre2 { animation: pre2 var(--cycle) step-end infinite; }
+      .end0 { animation: end0 var(--cycle) step-end infinite; }
+      .end1 { animation: end1 var(--cycle) step-end infinite; }
+      .newrow { animation: newrow var(--cycle) step-end infinite; }
+      .e2 { animation: e2 var(--cycle) step-end infinite; }
+      .s0 { animation: s0 var(--cycle) step-end infinite; }
+      .s1 { animation: s1 var(--cycle) step-end infinite; }
+      .s2 { animation: s2 var(--cycle) step-end infinite; }
+      .s3 { animation: s3 var(--cycle) step-end infinite; }
+      .s4 { animation: s4 var(--cycle) step-end infinite; }
+      .s5 { animation: s5 var(--cycle) step-end infinite; }
+      .s6 { animation: s6 var(--cycle) step-end infinite; }
+      .s7 { animation: s7 var(--cycle) step-end infinite; }
+      .s8 { animation: s8 var(--cycle) step-end infinite; }
+      .s9 { animation: s9 var(--cycle) step-end infinite; }
+      .s10 { animation: s10 var(--cycle) step-end infinite; }
+      .s11 { animation: s11 var(--cycle) step-end infinite; }
+      .menu2 { animation: menu2 var(--cycle) step-end infinite; }
+      .hov2 { animation: hov2 var(--cycle) step-end infinite; }
+      .r2a { animation: r2a var(--cycle) ease-out infinite; }
+      .r2b { animation: r2b var(--cycle) ease-out infinite; }
+      .r2c { animation: r2c var(--cycle) ease-out infinite; }
+      .r2d { animation: r2d var(--cycle) ease-out infinite; }
+      .r2e { animation: r2e var(--cycle) ease-out infinite; }
+      .p2 { animation: p2 var(--cycle) ease-in-out infinite; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .md-menu { opacity: 1; }
-      .md-new-row, .md-filled { opacity: 1; }
+      .part1 { opacity: 0; } .part2 { opacity: 1; } .newrow, .end1, .s11 { visibility: visible; }
     }
-    /* Right-click at 2s, Insert row below at 5s, the row appears at 5.5s, typing fills it at 7.5s. */
-    @keyframes md-menu { 0% { opacity: 0; } 17% { opacity: 1; } 45%, 100% { opacity: 0; } }
-    @keyframes md-hover { 0% { opacity: 0; } 34% { opacity: 1; } 45%, 100% { opacity: 0; } }
-    @keyframes md-new-row { 0% { opacity: 0; } 46%, 100% { opacity: 1; } }
-    @keyframes md-filled { 0% { opacity: 0; } 62%, 100% { opacity: 1; } }
-    @keyframes md-pointer {
-      0%, 6% { opacity: 0; transform: translate(640px, 300px); }
-      10% { opacity: 1; transform: translate(640px, 300px); }
-      16%, 18% { opacity: 1; transform: translate(502px, 142px); }
-      30%, 42% { opacity: 1; transform: translate(532px, 152px); }
-      50%, 100% { opacity: 0; transform: translate(532px, 152px); }
+    /* drinks.md 0-8s: type Tea お茶 24 and Matcha 抹茶 18 into the empty rows. sweets.html 8-14.5s: right-click Kirschtorte,
+       Insert row below, type Éclair and $3. Each part holds about 0.75s at the end. */
+    /* Parts switch with opacity: a child set to visibility: visible would still show inside a hidden parent. */
+    @keyframes part1 { 0% { opacity: 0; } 9.697% { opacity: 1; } 64.242%, 100% { opacity: 0; } }
+    @keyframes part2 { 0% { opacity: 1; } 9.697% { opacity: 0; } 64.242%, 100% { opacity: 1; } }
+    @keyframes blink { 50% { opacity: 0; } }
+    @keyframes pre1 { 0% { visibility: hidden; } 6.061% { visibility: visible; } 9.091%, 100% { visibility: hidden; } }
+    @keyframes e1a { 0% { visibility: hidden; } 6.061% { visibility: visible; } 13.333%, 100% { visibility: hidden; } }
+    @keyframes e1b { 0% { visibility: hidden; } 6.061% { visibility: visible; } 32.121%, 100% { visibility: hidden; } }
+    @keyframes a0 { 0% { visibility: hidden; } 13.333% { visibility: visible; } 14.545%, 100% { visibility: hidden; } }
+    @keyframes a1 { 0% { visibility: hidden; } 14.545% { visibility: visible; } 15.152%, 100% { visibility: hidden; } }
+    @keyframes a2 { 0% { visibility: hidden; } 15.152% { visibility: visible; } 15.758%, 100% { visibility: hidden; } }
+    @keyframes a3 { 0% { visibility: hidden; } 15.758% { visibility: visible; } 16.364%, 100% { visibility: hidden; } }
+    @keyframes a4 { 0% { visibility: hidden; } 16.364% { visibility: visible; } 16.97%, 100% { visibility: hidden; } }
+    @keyframes a5 { 0% { visibility: hidden; } 16.97% { visibility: visible; } 17.455%, 100% { visibility: hidden; } }
+    @keyframes a6 { 0% { visibility: hidden; } 17.455% { visibility: visible; } 17.939%, 100% { visibility: hidden; } }
+    @keyframes a7 { 0% { visibility: hidden; } 17.939% { visibility: visible; } 18.424%, 100% { visibility: hidden; } }
+    @keyframes a8 { 0% { visibility: hidden; } 18.424% { visibility: visible; } 21.636%, 100% { visibility: hidden; } }
+    @keyframes a9 { 0% { visibility: hidden; } 21.636% { visibility: visible; } 24.364%, 100% { visibility: hidden; } }
+    @keyframes a10 { 0% { visibility: hidden; } 24.364% { visibility: visible; } 27.273%, 100% { visibility: hidden; } }
+    @keyframes a11 { 0% { visibility: hidden; } 27.273% { visibility: visible; } 28.485%, 100% { visibility: hidden; } }
+    @keyframes a12 { 0% { visibility: hidden; } 28.485% { visibility: visible; } 29.394%, 100% { visibility: hidden; } }
+    @keyframes a13 { 0% { visibility: hidden; } 29.394% { visibility: visible; } 32.121%, 100% { visibility: hidden; } }
+    @keyframes teadone { 0% { visibility: hidden; } 32.121% { visibility: visible; } 64.242%, 100% { visibility: hidden; } }
+    @keyframes b0 { 0% { visibility: hidden; } 32.121% { visibility: visible; } 33.333%, 100% { visibility: hidden; } }
+    @keyframes b1 { 0% { visibility: hidden; } 33.333% { visibility: visible; } 33.939%, 100% { visibility: hidden; } }
+    @keyframes b2 { 0% { visibility: hidden; } 33.939% { visibility: visible; } 34.545%, 100% { visibility: hidden; } }
+    @keyframes b3 { 0% { visibility: hidden; } 34.545% { visibility: visible; } 35.152%, 100% { visibility: hidden; } }
+    @keyframes b4 { 0% { visibility: hidden; } 35.152% { visibility: visible; } 35.758%, 100% { visibility: hidden; } }
+    @keyframes b5 { 0% { visibility: hidden; } 35.758% { visibility: visible; } 36.364%, 100% { visibility: hidden; } }
+    @keyframes b6 { 0% { visibility: hidden; } 36.364% { visibility: visible; } 36.97%, 100% { visibility: hidden; } }
+    @keyframes b7 { 0% { visibility: hidden; } 36.97% { visibility: visible; } 37.576%, 100% { visibility: hidden; } }
+    @keyframes b8 { 0% { visibility: hidden; } 37.576% { visibility: visible; } 38.061%, 100% { visibility: hidden; } }
+    @keyframes b9 { 0% { visibility: hidden; } 38.061% { visibility: visible; } 38.545%, 100% { visibility: hidden; } }
+    @keyframes b10 { 0% { visibility: hidden; } 38.545% { visibility: visible; } 39.03%, 100% { visibility: hidden; } }
+    @keyframes b11 { 0% { visibility: hidden; } 39.03% { visibility: visible; } 39.515%, 100% { visibility: hidden; } }
+    @keyframes b12 { 0% { visibility: hidden; } 39.515% { visibility: visible; } 40%, 100% { visibility: hidden; } }
+    @keyframes b13 { 0% { visibility: hidden; } 40% { visibility: visible; } 43.212%, 100% { visibility: hidden; } }
+    @keyframes b14 { 0% { visibility: hidden; } 43.212% { visibility: visible; } 45.939%, 100% { visibility: hidden; } }
+    @keyframes b15 { 0% { visibility: hidden; } 45.939% { visibility: visible; } 47.879%, 100% { visibility: hidden; } }
+    @keyframes b16 { 0% { visibility: hidden; } 47.879% { visibility: visible; } 49.091%, 100% { visibility: hidden; } }
+    @keyframes b17 { 0% { visibility: hidden; } 49.091% { visibility: visible; } 50%, 100% { visibility: hidden; } }
+    @keyframes b18 { 0% { visibility: hidden; } 50% { visibility: visible; } 64.242%, 100% { visibility: hidden; } }
+    @keyframes r1a { 0%, 8.788% { opacity: 0; transform: scale(0.3); } 9.697% { opacity: 0.9; transform: scale(0.6); } 12.727%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r1b { 0%, 13.03% { opacity: 0; transform: scale(0.3); } 13.939% { opacity: 0.9; transform: scale(0.6); } 16.97%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r1c { 0%, 26.97% { opacity: 0; transform: scale(0.3); } 27.879% { opacity: 0.9; transform: scale(0.6); } 30.909%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r1d { 0%, 31.818% { opacity: 0; transform: scale(0.3); } 32.727% { opacity: 0.9; transform: scale(0.6); } 35.758%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r1e { 0%, 47.576% { opacity: 0; transform: scale(0.3); } 48.485% { opacity: 0.9; transform: scale(0.6); } 51.515%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes p1 {
+      0% { opacity: 1; transform: translate(220px, 140px); }
+      8.182%, 9.091% { opacity: 1; transform: translate(62px, 20px); }
+      12.121%, 13.333% { opacity: 1; transform: translate(426px, 182px); }
+      15.152%, 25.455% { opacity: 1; transform: translate(640px, 300px); }
+      26.364%, 27.273% { opacity: 1; transform: translate(606px, 182px); }
+      30.909%, 32.121% { opacity: 1; transform: translate(426px, 208px); }
+      33.939%, 46.061% { opacity: 1; transform: translate(640px, 300px); }
+      46.97%, 47.879% { opacity: 1; transform: translate(606px, 208px); }
+      50.909%, 100% { opacity: 0; transform: translate(640px, 300px); }
+    }
+    @keyframes pre2 { 0% { visibility: hidden; } 60.606% { visibility: visible; } 63.636%, 100% { visibility: hidden; } }
+    @keyframes end0 { 0% { visibility: hidden; } 60.606% { visibility: visible; } 77.576%, 100% { visibility: hidden; } }
+    @keyframes end1 { 0% { visibility: visible; } 9.697% { visibility: hidden; } 77.576%, 100% { visibility: visible; } }
+    @keyframes newrow { 0% { visibility: visible; } 9.697% { visibility: hidden; } 77.576%, 100% { visibility: visible; } }
+    @keyframes e2 { 0% { visibility: hidden; } 77.576% { visibility: visible; } 80%, 100% { visibility: hidden; } }
+    @keyframes s0 { 0% { visibility: hidden; } 80% { visibility: visible; } 81.212%, 100% { visibility: hidden; } }
+    @keyframes s1 { 0% { visibility: hidden; } 81.212% { visibility: visible; } 84.848%, 100% { visibility: hidden; } }
+    @keyframes s2 { 0% { visibility: hidden; } 84.848% { visibility: visible; } 86.364%, 100% { visibility: hidden; } }
+    @keyframes s3 { 0% { visibility: hidden; } 86.364% { visibility: visible; } 86.97%, 100% { visibility: hidden; } }
+    @keyframes s4 { 0% { visibility: hidden; } 86.97% { visibility: visible; } 87.576%, 100% { visibility: hidden; } }
+    @keyframes s5 { 0% { visibility: hidden; } 87.576% { visibility: visible; } 88.182%, 100% { visibility: hidden; } }
+    @keyframes s6 { 0% { visibility: hidden; } 88.182% { visibility: visible; } 88.788%, 100% { visibility: hidden; } }
+    @keyframes s7 { 0% { visibility: hidden; } 88.788% { visibility: visible; } 89.394%, 100% { visibility: hidden; } }
+    @keyframes s8 { 0% { visibility: hidden; } 89.394% { visibility: visible; } 92.121%, 100% { visibility: hidden; } }
+    @keyframes s9 { 0% { visibility: hidden; } 92.121% { visibility: visible; } 93.333%, 100% { visibility: hidden; } }
+    @keyframes s10 { 0% { visibility: hidden; } 93.333% { visibility: visible; } 94.242%, 100% { visibility: hidden; } }
+    @keyframes s11 { 0% { visibility: visible; } 9.697% { visibility: hidden; } 94.242%, 100% { visibility: visible; } }
+    @keyframes menu2 { 0% { visibility: hidden; } 69.091% { visibility: visible; } 77.576%, 100% { visibility: hidden; } }
+    @keyframes hov2 { 0% { visibility: hidden; } 73.939% { visibility: visible; } 77.576%, 100% { visibility: hidden; } }
+    @keyframes r2a { 0%, 63.333% { opacity: 0; transform: scale(0.3); } 64.242% { opacity: 0.9; transform: scale(0.6); } 67.273%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r2b { 0%, 68.182% { opacity: 0; transform: scale(0.3); } 69.091% { opacity: 0.9; transform: scale(0.6); } 72.121%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r2c { 0%, 76.667% { opacity: 0; transform: scale(0.3); } 77.576% { opacity: 0.9; transform: scale(0.6); } 80.606%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r2d { 0%, 79.697% { opacity: 0; transform: scale(0.3); } 80.606% { opacity: 0.9; transform: scale(0.6); } 83.636%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r2e { 0%, 91.818% { opacity: 0; transform: scale(0.3); } 92.727% { opacity: 0.9; transform: scale(0.6); } 95.758%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes p2 {
+      0%, 54.533% { opacity: 0; transform: translate(220px, 140px); }
+      54.539% { opacity: 1; transform: translate(220px, 140px); }
+      62.727%, 63.636% { opacity: 1; transform: translate(177px, 20px); }
+      67.273%, 68.485% { opacity: 1; transform: translate(426px, 208px); }
+      73.333%, 77.273% { opacity: 1; transform: translate(520px, 260px); }
+      78.788%, 80% { opacity: 1; transform: translate(426px, 234px); }
+      82.424%, 89.697% { opacity: 1; transform: translate(650px, 310px); }
+      91.212%, 92.121% { opacity: 1; transform: translate(650px, 234px); }
+      95.758%, 100% { opacity: 0; transform: translate(650px, 310px); }
     }
 
-
-    .html-mono { font-family: ui-monospace, monospace; }
-    .html-old { visibility: visible; }
-    .html-new { visibility: hidden; }
-    .html-pointer { opacity: 0; }
-    @media (prefers-reduced-motion: no-preference) {
-      .html-old { animation: html-old var(--cycle) step-end infinite; }
-      .html-new { animation: html-new var(--cycle) step-end infinite; }
-      .html-pointer { animation: html-pointer var(--cycle) ease-in-out infinite; }
-      .html-blink { animation: html-blink 1.2s step-end infinite; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .html-old { visibility: hidden; }
-      .html-new { visibility: visible; }
-    }
-    /* The pointer clicks the Team price at 2s, the new price is typed at 4s, hold to 10s. */
-    @keyframes html-old { 0% { visibility: visible; } 40%, 100% { visibility: hidden; } }
-    @keyframes html-new { 0% { visibility: hidden; } 40%, 100% { visibility: visible; } }
-    @keyframes html-blink { 50% { opacity: 0; } }
-    @keyframes html-pointer {
-      0%, 5% { opacity: 0; transform: translate(640px, 280px); }
-      10% { opacity: 1; transform: translate(640px, 280px); }
-      20%, 28% { opacity: 1; transform: translate(590px, 152px); }
-      34%, 100% { opacity: 0; transform: translate(590px, 152px); }
-    }
-
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
   </style>
-  <rect width="720" height="320" rx="12" fill="#11161d"/>
-  <g class="part-md">
-
-  <!-- Source -->
-  <rect x="12" y="12" width="348" height="296" rx="8" fill="#1b222d"/>
-  <rect x="352" y="12" width="8" height="296" fill="#1b222d"/>
-  <text x="28" y="38" font-size="12" font-weight="700" fill="#aab7ca">plans.md · source</text>
-  <g class="md-mono" font-size="12" fill="#cad6e6" style="white-space: pre">
-    <text x="28" y="70" fill="#9db7f9">## Plans</text>
-    <text x="28" y="98">| Plan    | Price |</text>
-    <text x="28" y="118" fill="#8998ad">| ------- | ----- |</text>
-    <text x="28" y="138">| Starter | $9    |</text>
-    <text x="28" y="158">| Team    | $29   |</text>
-    <g class="md-new-row">
-      <rect x="22" y="164" width="328" height="20" rx="3" fill="#304530"/>
-      <text x="28" y="178">|         |       |</text>
-    </g>
-    <g class="md-filled">
-      <rect x="22" y="164" width="328" height="20" rx="3" fill="#304530"/>
-      <text x="28" y="178">| Pro     | $49   |</text>
-    </g>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="350" rx="12" fill="url(#yc-bg)"/>
+  <g class="part1">
+    <path class="yc-tab-active" d="M14 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="24" y="28">drinks.md</text><path class="yc-ctl" stroke="#40551d" d="M97 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab" d="M133 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="143" y="28">sweets.html</text><path class="yc-ctl" stroke="#9fb48a" d="M230 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+    <g class="pre1"><path class="yc-tab" d="M14 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="24" y="28">drinks.md</text><path class="yc-ctl" stroke="#9fb48a" d="M97 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab-active" d="M133 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="143" y="28">sweets.html</text><path class="yc-ctl" stroke="#40551d" d="M230 24h7m9 -3.5 7 7m0 -7 -7 7"/></g>
+    <rect x="14" y="36" width="692" height="302" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="26" y="54" font-size="12" font-weight="700" fill="#cad6e6">drinks.md</text>
+  <g font-size="10.5" font-weight="700">
+    <rect x="556" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <path d="M559 41H624V61H559a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <path d="M624 41H693a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H624z" fill="#a8e312"/>
+    <rect x="623.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#11161d">TextEdit</text>
+    <g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="645" y="55" fill="#11161d">ViewEdit</text>
+    <rect x="556.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
   </g>
-  <!-- Rendered page -->
-  <rect x="360" y="12" width="348" height="296" rx="8" fill="#f4f6fa"/>
-  <rect x="360" y="12" width="8" height="296" fill="#f4f6fa"/>
-  <line x1="360" y1="12" x2="360" y2="308" stroke="#3a4759"/>
-  <g transform="translate(50 0)">
-    <text x="330" y="38" font-size="12" font-weight="700" fill="#5b6778">plans.md · ViewEdit</text>
-  <text x="330" y="76" font-size="20" font-weight="700" fill="#1b222d">Plans</text>
-  <g font-size="13" fill="#1b222d">
-    <rect x="330" y="90" width="230" height="26" fill="#e6ebf2" stroke="#d5dce6"/>
-    <rect x="330" y="116" width="230" height="26" fill="#ffffff" stroke="#d5dce6"/>
-    <rect x="330" y="142" width="230" height="26" fill="#ffffff" stroke="#d5dce6"/>
-    <line x1="450" y1="90" x2="450" y2="168" stroke="#d5dce6"/>
-    <text x="340" y="108" font-weight="700">Plan</text><text x="460" y="108" font-weight="700">Price</text>
-    <text x="340" y="134">Starter</text><text x="460" y="134">$9</text>
-    <text x="340" y="160">Team</text><text x="460" y="160">$29</text>
-    <g class="md-new-row">
-      <rect x="330" y="168" width="230" height="26" fill="#ffffff" stroke="#d5dce6"/>
-      <line x1="450" y1="168" x2="450" y2="194" stroke="#d5dce6"/>
-    </g>
-    <g class="md-filled"><text x="340" y="186">Pro</text><text x="460" y="186">$49</text></g>
+  <path d="M14 64h692" stroke="#354150"/>
+  <path d="M360 64H706V330a8 8 0 0 1 -8 8H360Z" fill="#f4f6fa"/>
+  <line x1="360" y1="64" x2="360" y2="338" stroke="#3a4759"/>
+  <text x="24" y="80" font-size="10" font-weight="700" fill="#8998ad">TextEdit</text>
+  <text x="370" y="80" font-size="10" font-weight="700" fill="#5b6778">ViewEdit</text>
+    <g class="mono" font-size="12" fill="#cad6e6">
+    <text x="28" y="100" fill="#9db7f9">## Drinks</text>
+    <text x="28" y="128">| Drink | Cups |</text>
+    <text x="28" y="148" fill="#8998ad">| --- | --- |</text>
+    <text x="28" y="168">| Coffee コーヒー | 12 |</text>
   </g>
+    <g class="mono" font-size="12" fill="#cad6e6"><text class="e1a" x="28" y="188">| | |</text><text class="e1b" x="28" y="208">| | |</text></g>
+    <text x="380" y="106" font-size="20" font-weight="700" fill="#1b222d">Drinks</text><g font-size="13" fill="#1b222d"><rect x="380" y="120" width="320" height="26" fill="#e6ebf2" stroke="#d5dce6"/><rect x="380" y="146" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><rect x="380" y="172" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><rect x="380" y="198" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><line x1="610" y1="120" x2="610" y2="224" stroke="#d5dce6"/><text x="390" y="138" font-weight="700">Drink</text><text x="620" y="138" font-weight="700">Cups</text><text x="390" y="163">Coffee コーヒー</text><text x="620" y="163">12</text><text x="390" y="189"></text><text x="620" y="189"></text><text x="390" y="215"></text><text x="620" y="215"></text></g>
+    <g class="a0"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| | |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve"></text><text x="620" y="189"></text><rect class="blink" x="391.0" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a1"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| T |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">T</text><text x="620" y="189"></text><rect class="blink" x="398.2" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a2"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Te |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Te</text><text x="620" y="189"></text><rect class="blink" x="404.7" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a3"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea</text><text x="620" y="189"></text><rect class="blink" x="412.0" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a4"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><rect class="blink" x="415.3" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a5"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><text x="414.3" y="189">o</text><path d="M414.3 192.5h7.9" stroke="#1b222d"/><rect class="blink" x="423.2" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a6"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><text x="414.3" y="189">oc</text><path d="M414.3 192.5h14.1" stroke="#1b222d"/><rect class="blink" x="429.4" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a7"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><text x="414.3" y="189">och</text><path d="M414.3 192.5h22.1" stroke="#1b222d"/><rect class="blink" x="437.4" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a8"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><text x="414.3" y="189">ocha</text><path d="M414.3 192.5h29.4" stroke="#1b222d"/><g font-size="12.5"><rect x="408" y="202" width="108" height="71" rx="9" fill="#ececee" fill-opacity="0.97" stroke="#c6c6cc"/><rect x="412" y="206" width="100" height="21" rx="5" fill="#f3dc8e"/><text x="420" y="221">おちゃ</text><path d="M418 227h92" stroke="#d6d6dc"/><text x="420" y="242">お茶</text><path d="M418 248h92" stroke="#d6d6dc"/><text x="420" y="263">オチャ</text></g><rect class="blink" x="444.7" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a9"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea </text><text x="620" y="189"></text><text x="414.3" y="189">お茶</text><path d="M414.3 192.5h26.0" stroke="#1b222d"/><g font-size="12.5"><rect x="408" y="202" width="108" height="71" rx="9" fill="#ececee" fill-opacity="0.97" stroke="#c6c6cc"/><rect x="412" y="227" width="100" height="21" rx="5" fill="#f3dc8e"/><text x="420" y="221">おちゃ</text><path d="M418 227h92" stroke="#d6d6dc"/><text x="420" y="242">お茶</text><path d="M418 248h92" stroke="#d6d6dc"/><text x="420" y="263">オチャ</text></g><rect class="blink" x="441.3" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a10"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea お茶 |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea お茶</text><text x="620" y="189"></text><rect class="blink" x="441.3" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a11"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea お茶 |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea お茶</text><text x="620" y="189"></text><rect class="blink" x="621.0" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a12"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea お茶 | 2 |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea お茶</text><text x="620" y="189">2</text><rect class="blink" x="628.4" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="a13"><rect x="22" y="174" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6" xml:space="preserve">| Tea お茶 | 24 |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="189" xml:space="preserve">Tea お茶</text><text x="620" y="189">24</text><rect class="blink" x="635.9" y="176" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="teadone"><text class="mono" font-size="12" x="28" y="188" fill="#cad6e6">| Tea お茶 | 24 |</text><g font-size="13" fill="#1b222d"><text x="390" y="189">Tea お茶</text><text x="620" y="189">24</text></g></g>
+    <g class="b0"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| | |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve"></text><text x="620" y="215"></text><rect class="blink" x="391.0" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b1"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| M |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">M</text><text x="620" y="215"></text><rect class="blink" x="402.8" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b2"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Ma |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Ma</text><text x="620" y="215"></text><rect class="blink" x="410.1" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b3"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Mat |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Mat</text><text x="620" y="215"></text><rect class="blink" x="414.8" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b4"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matc |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matc</text><text x="620" y="215"></text><rect class="blink" x="421.0" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b5"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Match |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Match</text><text x="620" y="215"></text><rect class="blink" x="429.1" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b6"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha</text><text x="620" y="215"></text><rect class="blink" x="436.4" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b7"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><rect class="blink" x="439.7" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b8"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">m</text><path d="M438.7 218.5h12.2" stroke="#1b222d"/><rect class="blink" x="451.9" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b9"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">ma</text><path d="M438.7 218.5h19.5" stroke="#1b222d"/><rect class="blink" x="459.2" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b10"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">mat</text><path d="M438.7 218.5h24.2" stroke="#1b222d"/><rect class="blink" x="463.9" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b11"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">matc</text><path d="M438.7 218.5h30.4" stroke="#1b222d"/><rect class="blink" x="470.1" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b12"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">match</text><path d="M438.7 218.5h38.4" stroke="#1b222d"/><rect class="blink" x="478.1" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b13"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">matcha</text><path d="M438.7 218.5h45.7" stroke="#1b222d"/><g font-size="12.5"><rect x="433" y="228" width="108" height="71" rx="9" fill="#ececee" fill-opacity="0.97" stroke="#c6c6cc"/><rect x="437" y="232" width="100" height="21" rx="5" fill="#f3dc8e"/><text x="445" y="247">まっちゃ</text><path d="M443 253h92" stroke="#d6d6dc"/><text x="445" y="268">抹茶</text><path d="M443 274h92" stroke="#d6d6dc"/><text x="445" y="289">マッチャ</text></g><rect class="blink" x="485.4" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b14"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha  |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha </text><text x="620" y="215"></text><text x="438.7" y="215">抹茶</text><path d="M438.7 218.5h26.0" stroke="#1b222d"/><g font-size="12.5"><rect x="433" y="228" width="108" height="71" rx="9" fill="#ececee" fill-opacity="0.97" stroke="#c6c6cc"/><rect x="437" y="253" width="100" height="21" rx="5" fill="#f3dc8e"/><text x="445" y="247">まっちゃ</text><path d="M443 253h92" stroke="#d6d6dc"/><text x="445" y="268">抹茶</text><path d="M443 274h92" stroke="#d6d6dc"/><text x="445" y="289">マッチャ</text></g><rect class="blink" x="465.7" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b15"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha 抹茶 |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha 抹茶</text><text x="620" y="215"></text><rect class="blink" x="465.7" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b16"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha 抹茶 |  |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha 抹茶</text><text x="620" y="215"></text><rect class="blink" x="621.0" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b17"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha 抹茶 | 1 |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha 抹茶</text><text x="620" y="215">1</text><rect class="blink" x="628.4" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="b18"><rect x="22" y="194" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="12" x="28" y="208" fill="#cad6e6" xml:space="preserve">| Matcha 抹茶 | 18 |</text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="215" xml:space="preserve">Matcha 抹茶</text><text x="620" y="215">18</text><rect class="blink" x="635.9" y="202" width="2" height="17" fill="#3d7a00"/></g></g>
+    <circle class="rip r1b" cx="430" cy="185" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <circle class="rip r1c" cx="610" cy="185" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <circle class="rip r1d" cx="430" cy="211" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <circle class="rip r1e" cx="610" cy="211" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <rect class="yc-active-pane" x="11" y="9" width="698" height="332" rx="10"/>
   </g>
-  <!-- Context menu -->
-  <g class="md-menu" font-size="11" transform="translate(12 0)">
-    <rect x="458" y="54" width="230" height="234" rx="6" fill="#1f2834" stroke="#3a4759"/>
-    <g fill="#edf1f7">
-      <text x="474" y="76">⇤  Insert column left</text>
-      <text x="474" y="96">⇥  Insert column right</text>
-      <text x="474" y="116">⤒  Insert row above</text>
-      <rect class="md-hover" x="462" y="124" width="222" height="20" rx="4" fill="#304530" opacity="0"/>
-      <text x="474" y="138">⤓  Insert row below</text>
-    </g>
-    <line x1="466" y1="148" x2="680" y2="148" stroke="#3a4759"/>
-    <g fill="#cad6e6">
-      <text x="490" y="166">Align column left</text>
-      <text x="490" y="186">Center column</text>
-      <text x="490" y="206">Align column right</text>
-      <text x="474" y="226">✓</text><text x="490" y="226">Default column alignment</text>
-    </g>
-    <line x1="466" y1="236" x2="680" y2="236" stroke="#3a4759"/>
-    <g fill="#ff8a8a">
-      <text x="474" y="256">Delete row</text>
-      <text x="474" y="276">Delete column</text>
-    </g>
+  <g class="part2">
+    <path class="yc-tab" d="M14 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="24" y="28">drinks.md</text><path class="yc-ctl" stroke="#9fb48a" d="M97 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab-active" d="M133 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="143" y="28">sweets.html</text><path class="yc-ctl" stroke="#40551d" d="M230 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+    <g class="pre2"><path class="yc-tab-active" d="M14 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="24" y="28">drinks.md</text><path class="yc-ctl" stroke="#40551d" d="M97 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab" d="M133 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="143" y="28">sweets.html</text><path class="yc-ctl" stroke="#9fb48a" d="M230 24h7m9 -3.5 7 7m0 -7 -7 7"/></g>
+    <rect x="14" y="36" width="692" height="302" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="26" y="54" font-size="12" font-weight="700" fill="#cad6e6">sweets.html</text>
+  <g font-size="10.5" font-weight="700">
+    <rect x="556" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <path d="M559 41H624V61H559a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <path d="M624 41H693a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H624z" fill="#a8e312"/>
+    <rect x="623.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#11161d">TextEdit</text>
+    <g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="645" y="55" fill="#11161d">ViewEdit</text>
+    <rect x="556.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
   </g>
-  <path class="md-pointer" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#1b222d" stroke="#ffffff" stroke-width="1"/>
-</g>
-  <g class="part-html">
-
-  <!-- Source -->
-  <rect x="12" y="12" width="348" height="296" rx="8" fill="#1b222d"/>
-  <rect x="352" y="12" width="8" height="296" fill="#1b222d"/>
-  <text x="28" y="38" font-size="12" font-weight="700" fill="#aab7ca">plans.html · source</text>
-  <g class="html-mono" font-size="11" fill="#cad6e6">
-    <text x="28" y="70"><tspan fill="#9db7f9">&lt;h2&gt;</tspan>Plans<tspan fill="#9db7f9">&lt;/h2&gt;</tspan></text>
-    <text x="28" y="94" fill="#9db7f9">&lt;table&gt;</text>
-    <text x="36" y="114"><tspan fill="#9db7f9">&lt;tr&gt;&lt;th&gt;</tspan>Plan<tspan fill="#9db7f9">&lt;/th&gt;&lt;th&gt;</tspan>Price<tspan fill="#9db7f9">&lt;/th&gt;&lt;/tr&gt;</tspan></text>
-    <text x="36" y="134"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Starter<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$9<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
-    <text x="36" y="154" class="html-old"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Team<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$29<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
-    <g class="html-new">
-      <rect x="22" y="140" width="328" height="20" rx="3" fill="#304530"/>
-      <text x="36" y="154"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Team<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#edf1f7">$25</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
-    </g>
-    <text x="28" y="178" fill="#9db7f9">&lt;/table&gt;</text>
+  <path d="M14 64h692" stroke="#354150"/>
+  <path d="M360 64H706V330a8 8 0 0 1 -8 8H360Z" fill="#f4f6fa"/>
+  <line x1="360" y1="64" x2="360" y2="338" stroke="#3a4759"/>
+  <text x="24" y="80" font-size="10" font-weight="700" fill="#8998ad">TextEdit</text>
+  <text x="370" y="80" font-size="10" font-weight="700" fill="#5b6778">ViewEdit</text>
+    <g class="mono" font-size="9.5" fill="#cad6e6">
+    <text x="28" y="100"><tspan fill="#9db7f9">&lt;h2&gt;</tspan>Sweets<tspan fill="#9db7f9">&lt;/h2&gt;</tspan></text>
+    <text x="28" y="120" fill="#9db7f9">&lt;table&gt;</text>
+    <text x="28" y="140" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;th&gt;</tspan>Sweet<tspan fill="#9db7f9">&lt;/th&gt;&lt;th&gt;</tspan>Price<tspan fill="#9db7f9">&lt;/th&gt;&lt;/tr&gt;</tspan></text>
+    <text x="28" y="160" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Crème Brûlée<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$4<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <text x="28" y="180" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Soufflé au Chocolat<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$5<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <text x="28" y="200" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Schwarzwälder Kirschtorte<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$6<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <text class="end0" x="28" y="220" fill="#9db7f9">&lt;/table&gt;</text>
+    <text class="end1" x="28" y="240" fill="#9db7f9">&lt;/table&gt;</text>
   </g>
-  <text x="28" y="290" font-size="11" fill="#8998ad">The source follows every edit on the page.</text>
-  <!-- Rendered page: the same table as the Markdown example -->
-  <rect x="360" y="12" width="348" height="296" rx="8" fill="#f4f6fa"/>
-  <rect x="360" y="12" width="8" height="296" fill="#f4f6fa"/>
-  <line x1="360" y1="12" x2="360" y2="308" stroke="#3a4759"/>
-  <g transform="translate(50 0)">
-    <text x="330" y="38" font-size="12" font-weight="700" fill="#5b6778">plans.html · ViewEdit</text>
-  <text x="330" y="76" font-size="20" font-weight="700" fill="#1b222d">Plans</text>
-  <g font-size="13" fill="#1b222d">
-    <rect x="330" y="90" width="230" height="26" fill="#e6ebf2" stroke="#d5dce6"/>
-    <rect x="330" y="116" width="230" height="26" fill="#ffffff" stroke="#d5dce6"/>
-    <rect x="330" y="142" width="230" height="26" fill="#ffffff" stroke="#d5dce6"/>
-    <line x1="450" y1="90" x2="450" y2="168" stroke="#d5dce6"/>
-    <text x="340" y="108" font-weight="700">Plan</text><text x="460" y="108" font-weight="700">Price</text>
-    <text x="340" y="134">Starter</text><text x="460" y="134">$9</text>
-    <text x="340" y="160">Team</text>
-    <text x="460" y="160" class="html-old">$29</text>
-    <g class="html-new"><text x="460" y="160">$25</text><rect class="html-blink" x="483" y="147" width="2" height="17" fill="#3d7a00"/></g>
+    <text x="380" y="106" font-size="20" font-weight="700" fill="#1b222d">Sweets</text><g font-size="13" fill="#1b222d"><rect x="380" y="120" width="320" height="26" fill="#e6ebf2" stroke="#d5dce6"/><rect x="380" y="146" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><rect x="380" y="172" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><rect x="380" y="198" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><line x1="610" y1="120" x2="610" y2="224" stroke="#d5dce6"/><text x="390" y="138" font-weight="700">Sweet</text><text x="620" y="138" font-weight="700">Price</text><text x="390" y="163">Crème Brûlée</text><text x="620" y="163">$4</text><text x="390" y="189">Soufflé au Chocolat</text><text x="620" y="189">$5</text><text x="390" y="215">Schwarzwälder Kirschtorte</text><text x="620" y="215">$6</text></g>
+    <g class="newrow" font-size="13"><rect x="380" y="224" width="320" height="26" fill="#ffffff" stroke="#d5dce6"/><line x1="610" y1="224" x2="610" y2="250" stroke="#d5dce6"/></g>
+    <g class="e2"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text></g>
+    <g class="s0"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve"></text><text x="620" y="241"></text><rect class="blink" x="391.0" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s1"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>E<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">E</text><text x="620" y="241"></text><g><rect x="376" y="172" width="246" height="48" rx="10" fill="#e3e5e0" stroke="#b9bbb5"/><text x="395" y="198" font-size="16" text-anchor="middle" fill="#1b222d">È</text><text x="395" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">1</text><text x="421" y="198" font-size="16" text-anchor="middle" fill="#1b222d">É</text><text x="421" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">2</text><text x="447" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ê</text><text x="447" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">3</text><text x="473" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ë</text><text x="473" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">4</text><text x="499" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ě</text><text x="499" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">5</text><text x="525" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ẽ</text><text x="525" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">6</text><text x="551" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ē</text><text x="551" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">7</text><text x="577" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ė</text><text x="577" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">8</text><text x="603" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ę</text><text x="603" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">9</text></g><rect class="blink" x="398.2" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s2"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>E<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">E</text><text x="620" y="241"></text><g><rect x="376" y="172" width="246" height="48" rx="10" fill="#e3e5e0" stroke="#b9bbb5"/><text x="395" y="198" font-size="16" text-anchor="middle" fill="#1b222d">È</text><text x="395" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">1</text><rect x="409" y="176" width="24" height="40" rx="6" fill="#2f6fde"/><text x="421" y="198" font-size="16" text-anchor="middle" fill="#ffffff">É</text><text x="421" y="213" font-size="9" text-anchor="middle" fill="#dce7ff">2</text><text x="447" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ê</text><text x="447" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">3</text><text x="473" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ë</text><text x="473" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">4</text><text x="499" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ě</text><text x="499" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">5</text><text x="525" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ẽ</text><text x="525" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">6</text><text x="551" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ē</text><text x="551" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">7</text><text x="577" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ė</text><text x="577" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">8</text><text x="603" y="198" font-size="16" text-anchor="middle" fill="#1b222d">Ę</text><text x="603" y="213" font-size="9" text-anchor="middle" fill="#7a7d78">9</text></g><rect class="blink" x="398.2" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s3"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>É<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">É</text><text x="620" y="241"></text><rect class="blink" x="398.2" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s4"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éc<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éc</text><text x="620" y="241"></text><rect class="blink" x="404.5" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s5"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Écl<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Écl</text><text x="620" y="241"></text><rect class="blink" x="407.8" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s6"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Écla<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Écla</text><text x="620" y="241"></text><rect class="blink" x="415.1" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s7"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éclai<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éclai</text><text x="620" y="241"></text><rect class="blink" x="418.5" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s8"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éclair<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éclair</text><text x="620" y="241"></text><rect class="blink" x="423.8" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s9"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éclair<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan><tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éclair</text><text x="620" y="241"></text><rect class="blink" x="621.0" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s10"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éclair<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éclair</text><text x="620" y="241">$</text><rect class="blink" x="628.4" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="s11"><rect x="22" y="206" width="328" height="20" rx="3" fill="#304530"/><text class="mono" font-size="9.5" x="28" y="220" fill="#cad6e6" xml:space="preserve"><tspan fill="#9db7f9">&lt;tr&gt;&lt;td&gt;</tspan>Éclair<tspan fill="#9db7f9">&lt;/td&gt;&lt;td&gt;</tspan>$3<tspan fill="#9db7f9">&lt;/td&gt;&lt;/tr&gt;</tspan></text>
+    <g font-size="13" fill="#1b222d"><text x="390" y="241" xml:space="preserve">Éclair</text><text x="620" y="241">$3</text><rect class="blink" x="635.9" y="228" width="2" height="17" fill="#3d7a00"/></g></g>
+    <g class="menu2" font-size="11">
+    <rect x="440" y="222" width="200" height="132" rx="6" fill="#1f2834" stroke="#3a4759"/>
+    <g fill="#edf1f7"><text x="456" y="244">⤒  Insert row above</text>
+    <rect class="hov2" x="444" y="252" width="192" height="20" rx="4" fill="#304530"/>
+    <text x="456" y="266">⤓  Insert row below</text>
+    <text x="456" y="288">⇤  Insert column left</text><text x="456" y="310">⇥  Insert column right</text></g>
+    <line x1="448" y1="320" x2="632" y2="320" stroke="#3a4759"/>
+    <text x="456" y="340" fill="#ff8a8a">Delete row</text>
   </g>
+    <circle class="rip r2b" cx="430" cy="211" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <circle class="rip r2c" cx="520" cy="262" r="18" fill="none" stroke="#a8e312" stroke-width="3"/>
+    <circle class="rip r2d" cx="430" cy="237" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <circle class="rip r2e" cx="654" cy="237" r="18" fill="none" stroke="#3d7a00" stroke-width="3"/>
+    <rect class="yc-active-pane" x="11" y="9" width="698" height="332" rx="10"/>
   </g>
-  <path class="html-pointer" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#1b222d" stroke="#ffffff" stroke-width="1"/>
-</g>
+  <circle class="rip r1a" cx="66" cy="24" r="18" fill="none" stroke="#a8e312" stroke-width="3"/>
+  <path class="p1" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#1b222d" stroke="#ffffff" stroke-width="1"/>
+  <circle class="rip r2a" cx="181" cy="24" r="18" fill="none" stroke="#a8e312" stroke-width="3"/>
+  <path class="p2" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#1b222d" stroke="#ffffff" stroke-width="1"/>
 </svg>

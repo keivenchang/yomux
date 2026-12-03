@@ -1,1 +1,0 @@
-"""External metadata integration clients."""

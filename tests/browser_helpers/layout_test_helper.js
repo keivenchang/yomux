@@ -14,6 +14,12 @@ assert.ok(BUNDLE_BOOT_START > 0, 'could not find browser boot section');
 let bundleScript = null;
 const FILE_EXPLORER_OPEN_INTENT_STORAGE_KEY_FOR_TEST = 'yolomux.fileExplorerOpen.v1';
 
+class TestDOMParser {
+  parseFromString(source) {
+    return {doctype: null, documentElement: {outerHTML: String(source)}, querySelectorAll: () => []};
+  }
+}
+
 // Historical renderer fixtures describe the retired compact `project` payload. Keep that format
 // at the test boundary only: production receives and selects the normalized graph exclusively.
 function canonicalWorkGraphFixture(session, info = {}) {
@@ -150,17 +156,19 @@ function serverDefaultSettings(...keys) {
 }
 
 function serverFilesystemBatchLimits() {
-  // The /api/fs/batch bounds come from the ONE owner, yomux_lib/filesystem/__init__.py, the same
-  // way the real boot payload does. A literal here would be a copy free to drift from the constant
-  // the server actually refuses above, which is the whole reason the bundle stopped carrying one.
-  const source = fs.readFileSync(require('path').join(__dirname, '..', '..', 'yomux_lib', 'filesystem', '__init__.py'), 'utf8');
-  const maxRequestsMatch = source.match(/^MAX_BATCH_REQUESTS = (\d+)$/m);
-  if (!maxRequestsMatch) throw new Error('layout_test_helper: MAX_BATCH_REQUESTS not found in yomux_lib/filesystem/__init__.py');
-  const maxRequests = Number(maxRequestsMatch[1]);
-  const triggerMatch = source.match(/^BATCH_TRIGGER_COUNT_LIMIT = (MAX_BATCH_REQUESTS|\d+)$/m);
-  if (!triggerMatch) throw new Error('layout_test_helper: BATCH_TRIGGER_COUNT_LIMIT not found in yomux_lib/filesystem/__init__.py');
-  const triggerCountLimit = triggerMatch[1] === 'MAX_BATCH_REQUESTS' ? maxRequests : Number(triggerMatch[1]);
-  return {maxRequests, triggerCountLimit};
+  const path = require('path');
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'internal', 'finder', 'mutations.go'), 'utf8');
+  const match = source.match(/^\s*MaxBatchRequests\s*=\s*(\d+)\s*$/m);
+  if (!match) throw new Error('layout_test_helper: MaxBatchRequests not found in internal/finder/mutations.go');
+  const boot = fs.readFileSync(path.join(__dirname, '..', '..', 'cmd', 'yomux-go', 'pages_native.go'), 'utf8');
+  const limits = boot.match(/"filesystemBatchLimits"\s*:\s*map\[string\]int\{([^}]+)\}/);
+  for (const key of ['maxRequests', 'triggerCountLimit']) {
+    if (!limits || !new RegExp(`"${key}":\\s*finder\\.MaxBatchRequests`).test(limits[1])) {
+      throw new Error(`layout_test_helper: native boot ${key} no longer uses finder.MaxBatchRequests`);
+    }
+  }
+  const maxRequests = Number(match[1]);
+  return {maxRequests, triggerCountLimit: maxRequests};
 }
 
 const SERVER_FILESYSTEM_BATCH_LIMITS = Object.freeze(serverFilesystemBatchLimits());
@@ -839,7 +847,7 @@ function loadYomux(search = '', sessions = ['1', '2', '3', '4', '5', '6'], proto
     homePath: '/home/test',
     repoRoot: '/home/test/yolomux.dev',
     maxSessionTabs: 99,
-    // The real server always states the bounds /api/fs/batch refuses above (yomux_lib/web.py),
+    // The real server always states the bounds /api/fs/batch refuses above (cmd/yomux-go/pages_native.go),
     // and the bundle splits its posts at maxRequests. Seed the production values so every suite
     // exercises the configuration a browser actually boots into; the tests that care about the
     // split or about an unstated bound override this key explicitly.
@@ -1091,6 +1099,8 @@ function loadYomux(search = '', sessions = ['1', '2', '3', '4', '5', '6'], proto
     TextDecoder,
     Uint8Array,
     Response,
+    // The pure-logic VM has no HTML parser; browser tests cover parsed markup and URL rewriting.
+    DOMParser: options.DOMParser || TestDOMParser,
     // Host ArrayBuffer so binary terminal-socket frames built by tests pass the bundle's
     // `data instanceof ArrayBuffer` routing (Uint8Array/TextEncoder above are host classes too).
     ArrayBuffer,
@@ -1172,6 +1182,7 @@ globalThis.__layoutTestApi = {
     };
   },
   renameTabberDescriptionForTest: renameTabberDescription,
+  tabberNormalRowNameHtmlForTest: tabberNormalRowNameHtml,
   settleForcedSessionMetadataForTest: settleForcedSessionMetadata,
   adoptServerEpochForTest: adoptServerEpoch,
   refreshTmuxSessionMutationStateForTest: refreshTmuxSessionMutationState,
@@ -3099,6 +3110,7 @@ globalThis.__layoutTestApi = {
   agentWindowStatusSampleItemForTest: agentWindowStatusSampleItem,
   agentWindowStatusDotHtmlForToneForTest: agentWindowStatusDotHtmlForTone,
   agentWindowStatusDotHtmlForTest: agentWindowStatusDotHtml,
+  tabberRowStatusMarkHtmlForTest: tabberRowStatusMarkHtml,
   agentWindowActivityStyleAttributeForTest: agentWindowActivityStyleAttribute,
   agentWindowActivityIconForTest: agentWindowActivityIcon,
   agentWindowActivityRecordForTest(key) {
@@ -3388,7 +3400,9 @@ globalThis.__layoutTestApi = {
     return Array.from(el.querySelectorAll('.file-tree-row')).map(row => {
       const dateCell = row.querySelector('.file-tree-date') || {};
       const dateHtml = dateCell.innerHTML || '';
-      const dateText = dateHtml ? dateHtml.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : (dateCell.textContent || '');
+      // A Tabber agent row ends with its age then its status mark; the date is the age text only.
+      const ageMatch = /<span class="agent-window-status-age">([^<]*)<[/]span>/.exec(dateHtml);
+      const dateText = dateHtml.includes('agent-window-status-row-end') ? (ageMatch ? ageMatch[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : '') : dateHtml ? dateHtml.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : (dateCell.textContent || '');
       return {
         type: row.dataset.tabberType || '',
         normalRow: row.classList.contains('tabber-normal-row'),

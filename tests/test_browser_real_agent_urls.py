@@ -15,6 +15,7 @@ import time
 from http.server import ThreadingHTTPServer
 
 import pytest
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
 from tests.browser_helpers.native_pointer import terminal_menu_action
@@ -24,6 +25,7 @@ from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
 from tests.tmux_runtime import run_isolated_tmux
 from tests.helpers.terminal_url_fixtures import terminal_url_matrix_examples
 from tests.helpers.agent_client_fixtures import write_client_config
+from tools.diagnostic_redaction import redact_diagnostic_value
 from tools.fake_llm_server import Handler
 from tools.product_environment import product_env
 
@@ -64,6 +66,9 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
     release_response = threading.Event()
     streaming_started = threading.Event()
     release_stream = threading.Event()
+    readiness_started = time.monotonic()
+    fake_server_requests = []
+    fake_server_requests_lock = threading.Lock()
 
     class HeldCommentaryStream:
         def __init__(self, stream):
@@ -98,12 +103,19 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
 
     class HeldResponseHandler(Handler):
         def do_POST(self):  # noqa: N802 - stdlib handler API
-            if urlsplit(self.path).path.endswith(('/responses', '/messages')):
+            request_path = urlsplit(self.path).path
+            with fake_server_requests_lock:
+                fake_server_requests.append({
+                    'method': 'POST',
+                    'path': request_path,
+                    'elapsedMs': round((time.monotonic() - readiness_started) * 1000, 1),
+                })
+            if request_path.endswith(('/responses', '/messages')):
                 request_started.set()
                 if not release_response.wait(timeout=45):
                     self.send_error(504, 'fixture response was not released')
                     return
-            if client == 'codex' and urlsplit(self.path).path.endswith('/responses'):
+            if client == 'codex' and request_path.endswith('/responses'):
                 original = self.wfile
                 self.wfile = HeldCommentaryStream(original)
                 try:
@@ -128,7 +140,9 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
         command = [executable, '--no-alt-screen', '--dangerously-bypass-approvals-and-sandbox', '-C', str(home), 'Show the supplied URL response.']
     else:
         (config.parent / '.claude.json').write_text(json.dumps({'hasCompletedOnboarding': True, 'theme': 'dark', 'projects': {str(home): {'hasTrustDialogAccepted': True}}}))
-        environment.update(CLAUDE_CONFIG_DIR=str(config.parent))
+        claude_tmpdir = home / 'claude-tmp'
+        claude_tmpdir.mkdir()
+        environment.update(CLAUDE_CONFIG_DIR=str(config.parent), CLAUDE_CODE_TMPDIR=str(claude_tmpdir))
         command = [executable, '--bare', '--settings', str(config), '--permission-mode', 'default', 'Show the supplied URL response.']
     old_window = run_isolated_tmux(server.tmux, 'display-message', '-p', '-t', session, '#{window_id}').stdout.strip()
     for args in [('set-option', '-g', 'history-limit', '10000'),
@@ -170,6 +184,7 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
     evidence = Path(os.environ.get('YOMUX_URL_EVIDENCE') or product_env('E2E_EVIDENCE_DIR') or str(tmp_path))
     evidence.mkdir(parents=True, exist_ok=True)
     report = evidence / f'{client}-{width}.json'
+    next_status_probe_at = 0.0
 
     def response_ready(driver):
         captured = run_isolated_tmux(server.tmux, 'capture-pane', '-p', '-t', session).stdout
@@ -186,21 +201,44 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
         return False
 
     def working_ready(driver):
+        nonlocal next_status_probe_at
         response_ready(driver)
         visible = run_isolated_tmux(server.tmux, 'capture-pane', '-p', '-J', '-t', session).stdout
         report.write_text(json.dumps({'version': version, 'requestStarted': request_started.is_set(), 'visible': visible}, indent=2))
+        now = time.monotonic()
+        readiness_state.update({
+            'elapsedMs': round((now - readiness_started) * 1000, 1),
+            'requestStarted': request_started.is_set(),
+            'paneTail': redact_diagnostic_value(visible.splitlines()[-16:], text_limit=3000),
+            'hostLoadAverage': list(os.getloadavg()),
+            'workingMarkerVisible': 'esc to interrupt' in visible.lower(),
+        })
+        with fake_server_requests_lock:
+            readiness_state['fakeServerRequests'] = list(fake_server_requests[-12:])
         if not request_started.is_set():
             return False
-        if 'esc to interrupt' not in visible.lower():
+        if not readiness_state['workingMarkerVisible'] and now < next_status_probe_at:
             return False
+        next_status_probe_at = now + 1.0
         status, _, body = server.request('/api/session-metadata?force=1')
         assert status == 200
+        readiness_state['sessionMetadataHttpStatus'] = status
         agents = json.loads(body)['sessions'].get(session, {}).get('agents', [])
-        if len([row for row in agents if row['kind'] == client]) != 1:
-            return False
+        matching_agents = [row for row in agents if row['kind'] == client]
+        readiness_state['agentStatus'] = matching_agents
         status, _, body = server.request('/api/stats-agent-status')
         assert status == 200
-        if len([row for row in json.loads(body).get('agents', []) if row['kind'] == client]) != 1:
+        readiness_state['statsAgentStatusHttpStatus'] = status
+        matching_roster = [row for row in json.loads(body).get('agents', []) if row['kind'] == client]
+        readiness_state['persistedState'] = matching_roster
+        readiness_state['paint'] = driver.execute_script("""
+          const row=document.querySelector(`.file-tree-row[data-tabber-session="${CSS.escape(arguments[0])}"]`);
+          const rect=row?.getBoundingClientRect();
+          return {session:row?.dataset.tabberSession,visible:!!rect&&rect.width>0&&rect.height>0,
+            working:row?.querySelectorAll('.agent-window-activity--working').length||0,
+            completed:row?.querySelectorAll('.agent-window-activity--cooldown').length||0};
+        """, session)
+        if not readiness_state['workingMarkerVisible'] or len(matching_agents) != 1 or len(matching_roster) != 1:
             return False
         return visible
 
@@ -224,8 +262,16 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
         assert all(sample['paint']['completed'] == 0 for sample in samples), samples
         print(json.dumps({'client': client, 'version': version, 'workingSamples': len(samples), 'falseDone': 0}))
 
+    readiness_state = {}
     try:
         WebDriverWait(browser, 30, poll_frequency=0.1).until(working_ready)
+    except TimeoutException as error:
+        raise AssertionError(
+            'real-agent working state was not ready: '
+            + json.dumps(redact_diagnostic_value(readiness_state, text_limit=6000), sort_keys=True)
+        ) from error
+
+    try:
         started = time.monotonic()
 
         def sample_working(driver):

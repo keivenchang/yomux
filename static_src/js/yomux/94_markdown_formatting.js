@@ -57,9 +57,89 @@ function markdownFormattingWritable(panel, surface) {
     && panel._cmMode === 'edit' && panel._cmView?.dom?.isConnected;
 }
 
+function htmlUndoWritable(panel, surface) {
+  if (!panel?.isConnected || readOnlyMode) return false;
+  const path = panel.dataset.filePath;
+  const item = panel.dataset.layoutItem || fileEditorItemFor(path);
+  const state = fileEditorPanelState(panel);
+  if (panelNodes.get(item) !== panel || state?.kind !== 'text' || !fileEditorStateWritable(state)
+      || previewRendererForPath(path)?.id !== 'html' || !panel._cmView?.dom?.isConnected) return false;
+  const mode = editorViewModeFor(path, item);
+  if (surface === 'text-editor') return ['edit', 'split'].includes(mode) && panel._cmMode === 'edit';
+  if (surface !== 'view-editor' || !['preview', 'split'].includes(mode)) return false;
+  const frame = fileEditorPanelPreviewPane(panel)?.querySelector('.file-editor-html-preview');
+  return Boolean(frame?._htmlViewEditHistory && frame._htmlPreviewDocument && frame.contentDocument === frame._htmlPreviewDocument);
+}
+
+function fileEditorUndoWritable(panel, surface) {
+  if (markdownFormattingWritable(panel, surface) || htmlUndoWritable(panel, surface)) return true;
+  if (!panel?.isConnected || readOnlyMode) return false;
+  const path = panel.dataset.filePath;
+  const item = panel.dataset.layoutItem || fileEditorItemFor(path);
+  const state = fileEditorPanelState(panel);
+  if (panelNodes.get(item) !== panel || state?.kind !== 'text' || !fileEditorStateWritable(state)
+      || previewRendererForPath(path)?.id !== 'text' || !panel._cmView?.dom?.isConnected) return false;
+  return surface === 'text-editor' && ['edit', 'split'].includes(editorViewModeFor(path, item))
+    && panel._cmMode === 'edit';
+}
+
+function fileEditorUndoAvailable(panel, surface = markdownFormattingTarget(panel)) {
+  if (!fileEditorUndoWritable(panel, surface)) return false;
+  if (surface === 'view-editor' && panel._pmView) return window.YOmuxProseMirror.undo(panel._pmView.state);
+  const view = panel._cmView, api = panel._cmApi || window.YOmuxCodeMirror;
+  return Boolean(view && api.undoDepth(view.state) > 0);
+}
+
+function applyFileEditorUndo(panel, surface = markdownFormattingTarget(panel)) {
+  if (!fileEditorUndoAvailable(panel, surface)) return false;
+  if (surface === 'view-editor' && previewRendererForPath(panel.dataset.filePath)?.id === 'html') {
+    const frame = fileEditorPanelPreviewPane(panel)?.querySelector('.file-editor-html-preview');
+    const viewEditUndo = frame?._htmlViewEditHistory?.(false);
+    if (viewEditUndo) return true;
+    const view = panel._cmView, api = panel._cmApi || window.YOmuxCodeMirror;
+    return Boolean(view && api.undo(view));
+  }
+  if (surface === 'view-editor' && panel._pmView) {
+    const view = panel._pmView;
+    return window.YOmuxProseMirror.undo(view.state, view.dispatch, view);
+  }
+  const view = panel._cmView, api = panel._cmApi || window.YOmuxCodeMirror;
+  return Boolean(view && api.undo(view));
+}
+
+function focusFileEditorUndoSurface(panel, surface) {
+  if (surface === 'view-editor' && panel._pmView) {
+    panel._pmView.focus();
+    return;
+  }
+  if (surface === 'view-editor' && previewRendererForPath(panel.dataset.filePath)?.id === 'html') {
+    fileEditorPanelPreviewPane(panel)?.querySelector('.file-editor-html-preview')?.focus();
+    return;
+  }
+  panel._cmView?.focus();
+}
+
+function refreshFileEditorUndoControls(panel) {
+  const surface = markdownFormattingTarget(panel);
+  const writable = fileEditorUndoWritable(panel, surface);
+  const available = fileEditorUndoAvailable(panel, surface);
+  for (const button of panel.querySelectorAll('.file-editor-toolbar [data-editor-undo]')) {
+    button.hidden = !writable;
+    button.disabled = !writable || !available;
+  }
+}
+
+function htmlPreviewHasEditorFocus(panel) {
+  const frame = fileEditorPanelPreviewPane(panel)?.querySelector('.file-editor-html-preview');
+  return Boolean(frame && (document.activeElement === frame || frame.contentDocument?.hasFocus()));
+}
+
 function markdownFormattingTarget(panel) {
   const mode = editorViewModeFor(panel.dataset.filePath, panel.dataset.layoutItem);
-  return mode === 'preview' ? 'view-editor' : mode === 'edit' ? 'text-editor' : panel._markdownFormatSurface || 'text-editor';
+  if (mode === 'preview') return 'view-editor';
+  if (mode === 'edit') return 'text-editor';
+  if (previewRendererForPath(panel.dataset.filePath)?.id === 'html' && htmlPreviewHasEditorFocus(panel)) return 'view-editor';
+  return panel._markdownFormatSurface || 'text-editor';
 }
 
 function dispatchMarkdownFormat(panel, command, surface = markdownFormattingTarget(panel)) {
@@ -562,15 +642,18 @@ function markdownFormattingSelectionTouchesTable(panel, surface) {
 }
 
 function refreshMarkdownFormattingToolbar(panel) {
+  refreshFileEditorUndoControls(panel);
   const toolbar = panel.querySelector('.markdown-formatting-toolbar');
   if (!toolbar) return;
   const surface = markdownFormattingTarget(panel);
-  toolbar.hidden = !markdownFormattingWritable(panel, surface);
+  const formattingWritable = markdownFormattingWritable(panel, surface);
+  toolbar.hidden = !formattingWritable;
   for (const button of toolbar.querySelectorAll('[data-markdown-format]')) {
     const entry = markdownFormatCommands.find(command => command.id === button.dataset.markdownFormat);
     button.setAttribute('aria-pressed', markdownFormattingState(panel, entry, surface));
+    button.hidden = !formattingWritable;
   }
-  const hideBlockStyles = toolbar.hidden || markdownFormattingSelectionTouchesTable(panel, surface);
+  const hideBlockStyles = !formattingWritable || toolbar.hidden || markdownFormattingSelectionTouchesTable(panel, surface);
   for (const select of toolbar.querySelectorAll('select')) {
     select.hidden = hideBlockStyles;
     if (hideBlockStyles) continue;
@@ -579,7 +662,7 @@ function refreshMarkdownFormattingToolbar(panel) {
   }
   for (const button of toolbar.querySelectorAll('[data-markdown-list-indent]')) {
     const command = button.dataset.markdownListIndent;
-    const available = surface === 'view-editor' && markdownProseMirrorListItemSelection(panel._pmView);
+    const available = formattingWritable && surface === 'view-editor' && markdownProseMirrorListItemSelection(panel._pmView);
     button.hidden = !available;
     button.disabled = !available || !markdownProseMirrorListIndentEnabled(window.YOmuxProseMirror, panel._pmView, panel._pmSchema, command);
   }

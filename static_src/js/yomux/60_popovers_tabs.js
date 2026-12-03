@@ -947,12 +947,13 @@ function sessionTabStatusDecorations(session, info, auto, options = {}) {
   const attentionMarker = attentionEvent ? agentWindowAttentionBadgeHtml(attentionEvent) : '';
   const fallbackMarker = !attentionEvent && !factKeys.has(state?.key) && !['blocked', 'needs-input', 'needs-approval'].includes(state?.key)
     ? sessionTabStateMarkerHtml(state) : '';
-  const stateMarker = `${attentionMarker}${factStates.map(sessionTabStateMarkerHtml).join('')}${fallbackMarker}`;
+  const factMarker = `${factStates.map(sessionTabStateMarkerHtml).join('')}${fallbackMarker}`;
+  const stateMarker = `${attentionMarker}${factMarker}`;
   const offerYolo = sessionShouldOfferYoloMarker(session, info, payload, auto, state);
   const yoloHtml = offerYolo
     ? yoloMarkerHtml(session, auto, {...options, enabledOnly: false, yoloWorking: false, payload})
     : '';
-  return {payload, state, attentionEvent, stateMarker, offerYolo, yoloHtml};
+  return {payload, state, attentionEvent, stateMarker, factMarker, offerYolo, yoloHtml};
 }
 
 function sessionTabLeadingActivityHtml(session, info, auto, options = {}) {
@@ -1459,7 +1460,7 @@ function sessionPopoverAgentWindowRowHtml(agent, nowSeconds = Date.now() / 1000)
   if (working) classes.push('working');
   if (attention) classes.push('attention');
   if (agent.current === true) classes.push('current');
-  // Match the tmux-window button and attention toast: the state glyph (play/stop/pause)
+  // Match the tmux-window button and attention toast: the status mark (spinner, dot, or pill)
   // comes before the stable Claude/Codex identity everywhere a sub-window is shown.
   const activityHtml = agentWindowActivityIconHtmlForStatus(agent, agent.kind, agent._session || '', {statusBeforeAgent: true});
   return `<div class="${esc(classes.join(' '))}">
@@ -2000,6 +2001,7 @@ function cancelDragOperationState() {
   clearNativeDragImagePreview();
   stopCustomDragPreview();
   clearDropPreview();
+  window.clearFileEditorImageDropCaret?.();
 }
 
 // #47: tab drags use the native drag image (see startSessionDrag) — the clone-follow tab preview is

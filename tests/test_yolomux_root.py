@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from tests.isolated_dev_server import go_test_server_binary
-from yomux_lib.infra import common
-from yomux_lib.local_services import rpc
+from tools.infra import common
+from tools.local_services import rpc
 from tools.product_environment import product_env_name
 
 
@@ -56,7 +56,7 @@ def test_rooted_subprocess_isolates_instance_state_but_reuses_user_codex_credent
     probe = """
 import json
 from pathlib import Path
-from yomux_lib.infra import common
+from tools.infra import common
 paths = common._YOMUX_ROOTS
 longest = max(common.runtime_socket_candidates(paths), key=lambda value: len(str(value).encode()))
 print(json.dumps({
@@ -163,7 +163,7 @@ def test_rooted_import_refuses_an_outside_config_before_creating_the_root(tmp_pa
     env = _rooted_subprocess_environment(root)
     env["YOMUX_CONFIG_DIR"] = "/outside/config"
     result = subprocess.run(
-        [sys.executable, "-c", "import yomux_lib.infra.common"],
+        [sys.executable, "-c", "import tools.infra.common"],
         env=env,
         text=True,
         capture_output=True,

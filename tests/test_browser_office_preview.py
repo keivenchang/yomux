@@ -48,7 +48,7 @@ def test_real_office_and_small_pdf_preview(browser, isolated_dev_server_factory,
         .then(page=>page.getTextContent())
         .then(content=>content.items.map(x=>x.str).join(' ')))).then(pageText=>done({
         pages:app.pagesCount,text:pageText.join(' '),
-        editControls:[...panel.querySelectorAll('[data-editor-mode="edit"], [data-editor-mode="split"], .file-editor-save-panel')].filter(x=>x.getClientRects().length && !x.hidden).length,
+        editControls:[...panel.querySelectorAll('[data-editor-mode="edit"], .file-editor-save-panel')].filter(x=>x.getClientRects().length && !x.hidden).length,
         pdfEditing:app.pdfViewer.annotationEditorMode,
         fallbackVisible:[...panel.querySelectorAll('iframe + .file-editor-preview-fallback')].some(x=>x.getClientRects().length>0),
       })).catch(e=>done({error:String(e)}));

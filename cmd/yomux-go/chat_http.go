@@ -16,7 +16,7 @@ import (
 	"github.com/keivenchang/yomux/internal/chat"
 )
 
-// Chat routes share authentication and capability admission; YO!agent replies
+// Chat routes share authentication and capability admission; YO!Agent replies
 // remain independently unavailable until their responder is installed.
 func (s *server) registerChatRoutes(mux *http.ServeMux) {
 	for _, path := range []string{"bootstrap", "page", "delta", "context", "search", "send", "yoagent", "typing", "read"} {

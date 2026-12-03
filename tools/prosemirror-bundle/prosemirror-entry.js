@@ -13,7 +13,7 @@ import {EditorState, Plugin, Selection, TextSelection, Transaction} from 'prosem
 import {baseKeymap, setBlockType, toggleMark} from 'prosemirror-commands';
 import {Decoration, DecorationSet, EditorView} from 'prosemirror-view';
 import {keymap} from 'prosemirror-keymap';
-import {history, redo, undo} from 'prosemirror-history';
+import {closeHistory, history, redo, undo} from 'prosemirror-history';
 import {addListNodes, bulletList, liftListItem, listItem, orderedList, sinkListItem, splitListItem, wrapInList} from 'prosemirror-schema-list';
 import MarkdownIt from 'markdown-it';
 
@@ -37,6 +37,7 @@ window.YOmuxProseMirror = {
   defaultMarkdownParser,
   defaultMarkdownSerializer,
   keymap,
+  closeHistory,
   history,
   listItem,
   liftListItem,

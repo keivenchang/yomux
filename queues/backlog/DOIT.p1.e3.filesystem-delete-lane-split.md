@@ -2,7 +2,7 @@
 
 ## Queue Lineage
 
-- Authoritative queue: this file in `/home/keivenc/dev/yolomux.dev7771-unified`, branch `integration/v0.7.12-one-ai`, HEAD `2c1d0954ca9f6017e84189dc7db45b93f833fa62` when consolidated on 2026-08-23.
+- Authoritative queue: this file in `~/dev/yolomux.dev7771-unified`, branch `integration/v0.7.12-one-ai`, HEAD `2c1d0954ca9f6017e84189dc7db45b93f833fa62` when consolidated on 2026-08-23.
 - Worked source: `/tmp/yolomux-0710-integration.2203800`, branch `integration/v0.7.12-20260821`, HEAD `929085bd7b4f708633683bc921bf8f8cb81e9ddf`, dirty and stopped at the independently accepted 4/10 state below.
 - Status: unfinished and paused. The later 7/10 unified copy was not accepted because the stopped audit reopened three claims; the old source queue is removed after this exact stopped state is transferred, while its implementation worktree remains untouched.
 

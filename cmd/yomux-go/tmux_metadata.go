@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/keivenchang/yomux/internal/stats"
@@ -478,12 +479,15 @@ func (s *server) watchTmuxRoster(ctx context.Context, interval time.Duration) {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var windowSignature string
+	var windowSignatureKnown bool
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+		s.pollTmuxWindowSignature(ctx, &windowSignature, &windowSignatureKnown)
 		next, snapshotErr := s.tmuxTopologySnapshot(true)
 		if snapshotErr != nil {
 			continue
@@ -495,6 +499,32 @@ func (s *server) watchTmuxRoster(ctx context.Context, interval time.Duration) {
 		s.queueMetadataRefresh(true, next.sessions, next.identities, nil, next.generation)
 		previous = next
 	}
+}
+
+// pollTmuxWindowSignature is the fallback for a missing control client: one list-windows call
+// per tick, published only when the signature changes. While the control client is attached
+// the poll is skipped and the baseline forgotten, so the first poll after it drops publishes.
+func (s *server) pollTmuxWindowSignature(ctx context.Context, last *string, known *bool) {
+	if s.tmuxControlConnected.Load() {
+		*known = false
+		return
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	signature, err := s.tmuxWindowSignature(pollCtx)
+	if err != nil {
+		return
+	}
+	// A tmux server with windows can take a control client; wake a watcher that is backing off.
+	select {
+	case s.tmuxControlWake <- struct{}{}:
+	default:
+	}
+	if *known && signature == *last {
+		return
+	}
+	*last, *known = signature, true
+	s.publishTmuxSignalsChanged()
 }
 
 func tmuxRosterRenames(previous, next goTmuxTopology) []map[string]any {
@@ -903,5 +933,11 @@ type tmuxMetadataState struct {
 	tmuxSessionRosterFn   func() ([]string, error)
 	tmuxRosterWatchCancel context.CancelFunc
 	tmuxRosterWatchDone   chan struct{}
+	// The control client's lifecycle and health; see tmux_control.go.
+	tmuxControlCancel     context.CancelFunc
+	tmuxControlDone       chan struct{}
+	tmuxControlWake       chan struct{}
+	tmuxControlConnected  atomic.Bool
+	tmuxControlBackoffMax time.Duration
 	tmuxSessionActivityFn func() (map[string]float64, error)
 }

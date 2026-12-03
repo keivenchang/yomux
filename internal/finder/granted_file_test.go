@@ -147,3 +147,71 @@ func TestGrantedFileRejectsInitialSymlinkAndExternalContent(t *testing.T) {
 		t.Fatal("overwrote external edit")
 	}
 }
+
+func TestGrantedFileForkPreservesNamespaceAndAuthorizedAdvances(t *testing.T) {
+	for _, replaceParent := range []bool{false, true} {
+		name := "authorized-save"
+		if replaceParent {
+			name = "substituted-parent"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			parent := filepath.Join(root, "parent")
+			if err := os.Mkdir(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(parent, "source.md")
+			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			service, err := New(root, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer service.Close()
+			grant, failure := service.GrantFile(context.Background(), path)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			before := grant.Fork()
+			if before == grant {
+				t.Fatal("fork reused reservation identity")
+			}
+			if replaceParent {
+				if err := os.Rename(parent, parent+".retired"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(parent, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				// Fork after substitution models the admission boundary after the original source
+				// read: creating a private owner must not reauthorize the replacement parent.
+				for _, fork := range []*GrantedFile{before, grant.Fork()} {
+					if _, _, failure := fork.ReadCurrent(context.Background(), 1024); failure == nil {
+						t.Fatal("fork admitted a substituted parent")
+					}
+					if failure := fork.ReserveWrites(context.Background()); failure == nil {
+						t.Fatal("fork reserved a substituted parent")
+					}
+				}
+				return
+			}
+			_, info, failure := grant.Read(context.Background(), 1024)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			if _, failure := grant.Write(context.Background(), "authorized update", info); failure != nil {
+				t.Fatal(failure)
+			}
+			for _, fork := range []*GrantedFile{before, grant.Fork()} {
+				data, _, failure := fork.Read(context.Background(), 1024)
+				if failure != nil || string(data) != "authorized update" {
+					t.Fatalf("fork missed registered inode advance: %q %v", data, failure)
+				}
+			}
+		})
+	}
+}

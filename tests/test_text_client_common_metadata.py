@@ -50,14 +50,14 @@ from tools.mockers.text_client_common import (  # noqa: E402
 )
 import claude  # noqa: E402
 import codex  # noqa: E402
-from yomux_lib.agent_comms.claude_stream_json import claude_stream_json_run
-from yomux_lib.agent_comms.exceptions import TransportInterrupted
-from yomux_lib.agent_comms import claude_stream_json as transport
-from yomux_lib.agent_comms.codex_app_server import CodexAppServerProtocol
-from yomux_lib.agent_comms import process_stream
-from yomux_lib.agent_comms.json_rpc import json_rpc_request  # noqa: E402
-from yomux_lib.agent_comms.stream_events import ClaudeStreamJsonNormalizer  # noqa: E402
-from yomux_lib.agent_comms.stream_events import normalize_codex_app_server_message  # noqa: E402
+from tools.agent_comms.claude_stream_json import claude_stream_json_run
+from tools.agent_comms.exceptions import TransportInterrupted
+from tools.agent_comms import claude_stream_json as transport
+from tools.agent_comms.codex_app_server import CodexAppServerProtocol
+from tools.agent_comms import process_stream
+from tools.agent_comms.json_rpc import json_rpc_request  # noqa: E402
+from tools.agent_comms.stream_events import ClaudeStreamJsonNormalizer  # noqa: E402
+from tools.agent_comms.stream_events import normalize_codex_app_server_message  # noqa: E402
 from claude import ClaudeTextClient  # noqa: E402
 from codex import APP_SERVER_TIMEOUT_SECONDS, CodexTextClient  # noqa: E402
 
@@ -492,12 +492,12 @@ def test_prefixed_output_labels_share_common_tool_and_metrics_labels():
 def test_text_clients_use_shared_agent_comms_primitives():
     codex_source = (TOOLS_DIR / "codex.py").read_text()
     claude_source = (TOOLS_DIR / "claude.py").read_text()
-    assert "from yomux_lib.agent_comms.codex_app_server import CodexAppServerProtocol" in codex_source
-    assert "from yomux_lib.agent_comms.json_rpc import json_rpc_request" in codex_source
-    assert "from yomux_lib.agent_comms.stream_events import normalize_codex_app_server_message" in codex_source
+    assert "from tools.agent_comms.codex_app_server import CodexAppServerProtocol" in codex_source
+    assert "from tools.agent_comms.json_rpc import json_rpc_request" in codex_source
+    assert "from tools.agent_comms.stream_events import normalize_codex_app_server_message" in codex_source
     assert "def json_rpc_request(" not in codex_source
     assert "def json_rpc_notification(" not in codex_source
-    assert "from yomux_lib.agent_comms.stream_events import ClaudeStreamJsonNormalizer" in claude_source
+    assert "from tools.agent_comms.stream_events import ClaudeStreamJsonNormalizer" in claude_source
     assert not (ROOT / "yomux_lib" / "yoagent" / "transports.py").exists()
     assert isinstance(codex.CodexTextClient(codex_args()).last_normalized_events, list)
     assert isinstance(claude.ClaudeTextClient(claude_args()).stream_normalizer, ClaudeStreamJsonNormalizer)

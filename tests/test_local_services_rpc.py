@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib.local_services import registry as registry_module
-from yomux_lib.local_services import rpc
-from yomux_lib.local_services import runtime
-from yomux_lib.local_services.client import LocalServiceClient
+from tools.local_services import registry as registry_module
+from tools.local_services import rpc
+from tools.local_services import runtime
+from tools.local_services.client import LocalServiceClient
 
 
 @pytest.fixture(autouse=True)
@@ -1006,9 +1006,9 @@ def test_local_service_runtime_loser_does_not_run_stateful_startup(tmp_path):
 
 def test_local_service_transport_has_no_pickle_or_decompression_surface():
     sources = [
-        "yomux_lib/local_services/rpc.py",
-        "yomux_lib/local_services/runtime.py",
-        "yomux_lib/local_services/registry.py",
+        "tools/local_services/rpc.py",
+        "tools/local_services/runtime.py",
+        "tools/local_services/registry.py",
     ]
     combined = "\n".join(open(path, encoding="utf-8").read() for path in sources)
 

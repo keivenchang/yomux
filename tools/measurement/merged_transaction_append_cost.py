@@ -65,8 +65,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from yomux_lib.stats_current import storage
-from yomux_lib.stats_current import resolution as res
+from tools.stats_current import storage
+from tools.stats_current import resolution as res
 from tools.statsd_fixture_double import copy_fixture_store
 
 PACIFIC = ZoneInfo("America/Los_Angeles")

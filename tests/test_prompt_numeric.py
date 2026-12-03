@@ -3,7 +3,7 @@
 
 import pytest
 
-from yomux_lib.approval import prompt_detector
+from tools.approval import prompt_detector
 
 
 @pytest.mark.parametrize("text", ["9" * 400 + "s", "9" * 306 + "h"], ids=["overflow", "scaled-overflow"])

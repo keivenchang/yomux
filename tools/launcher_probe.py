@@ -18,8 +18,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from yomux_lib.common import auth_cookie_value
-from yomux_lib.common import current_auth_users
+from tools.infra.common import auth_cookie_value
+from tools.infra.common import current_auth_users
 
 
 def _row_cookie_header(port: int) -> dict[str, str]:

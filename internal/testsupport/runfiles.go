@@ -69,6 +69,16 @@ func RepoPath(t testing.TB, relative string) string {
 		t.Fatalf("repository data path must be relative and below the repository: %q", relative)
 	}
 	if inBazel() && strings.HasPrefix(filepath.ToSlash(clean), "internal/") {
+		// A manifest names a declared tree artifact but need not name its subdirectories.
+		// Direct-only consumers still resolve their individually declared fixture leaves.
+		if name := productenv.Value("REPO_ROOT_RUNFILE"); name != "" {
+			path := filepath.Join(requiredRunfile(t, name), clean)
+			if _, err := os.Stat(path); err == nil {
+				return path
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("repository data path %q is unavailable: %v", relative, err)
+			}
+		}
 		return requiredRunfile(t, "yomux/"+filepath.ToSlash(clean))
 	}
 	path := filepath.Join(RepoRoot(t), clean)

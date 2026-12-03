@@ -12,11 +12,11 @@ import pytest
 
 from tests import tmux_runtime
 from tests.helpers.mock_agents import short_tmux_socket_path, tmux_cmd
-from yomux_lib.tmux import session_retirement
-from yomux_lib.local_services.registry import ProcessTableEntry
-from yomux_lib.tmux.session_retirement import ProcessBirthIdentity
-from yomux_lib.tmux.session_retirement import SessionRetirementIdentity
-from yomux_lib.tmux.session_retirement import retained_tmux_session_births
+from tools.tmux import session_retirement
+from tools.local_services.registry import ProcessTableEntry
+from tools.tmux.session_retirement import ProcessBirthIdentity
+from tools.tmux.session_retirement import SessionRetirementIdentity
+from tools.tmux.session_retirement import retained_tmux_session_births
 
 
 @pytest.mark.parametrize("owner", ["mock", "explicit", "default"])

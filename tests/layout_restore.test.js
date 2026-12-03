@@ -870,7 +870,7 @@ async function runLayoutRestoreSuite() {
     assert.equal(api.normalizeSessionFileLookbackHoursForTest('365', 336), 336);
   });
 
-  test('layout, terminal, YO!agent, and popout chrome use locale keys', () => {
+  test('layout, terminal, YO!Agent, and popout chrome use locale keys', () => {
     const layoutStateSource = fs.readFileSync('static_src/js/yomux/20_layout_state.js', 'utf8');
     const layoutSource = fs.readFileSync('static_src/js/yomux/70_layout_actions.js', 'utf8');
     const fileActionsSource = fs.readFileSync('static_src/js/yomux/45_file_explorer_actions.js', 'utf8');
@@ -920,8 +920,8 @@ async function runLayoutRestoreSuite() {
     assert.equal((fileActionsSource.match(/restoreFileEditorPanelViewState\(item, panel, \{restoreFocused: true\}\)/g) || []).length, 2, 'explicit disk replacement alone opts into restoring the captured focused editor snapshot');
     assert.ok(fileActionsSource.includes("t('editor.codemirrorBundleLoadFailed', {url})") && fileActionsSource.includes("t('editor.codemirrorBundleMissingExports')") && fileActionsSource.includes("t('editor.codemirrorBundleUnavailable', {detail, path: '/static/codemirror.js'})"), 'CodeMirror loader errors localize each leaf reason while retaining URL and path parameters');
     assert.equal(/CodeMirror bundle failed to load:|CodeMirror bundle missing critical exports|CodeMirror local bundle is unavailable or incomplete/.test(fileActionsSource), false, 'CodeMirror loader retains no raw-English visible reason');
-    assert.ok(agentSource.includes("t('yoagent.details.auxiliaryTruncated')") && agentSource.includes("t('yoagent.intro.now')") && agentSource.includes("key: 'yoagent.details.backend'") && agentSource.includes("t('yoagent.recent.tmuxActivity'"), 'YO!agent intro and recent chrome localize eagerly while detail rows retain locale descriptors');
-    assert.ok(agentSource.includes("t('yoagent.tooltip.cwd'") && agentSource.includes("t('yoagent.tooltip.tmuxSilenceAlert')"), 'YO!agent recent-session tooltip fields are localized');
+    assert.ok(agentSource.includes("t('yoagent.details.auxiliaryTruncated')") && agentSource.includes("t('yoagent.intro.now')") && agentSource.includes("key: 'yoagent.details.backend'") && agentSource.includes("t('yoagent.recent.tmuxActivity'"), 'YO!Agent intro and recent chrome localize eagerly while detail rows retain locale descriptors');
+    assert.ok(agentSource.includes("t('yoagent.tooltip.cwd'") && agentSource.includes("t('yoagent.tooltip.tmuxSilenceAlert')"), 'YO!Agent recent-session tooltip fields are localized');
     assert.ok(/const errorDescriptor = userMessageSnapshot[\s\S]*detail_messages: \[\{[\s\S]*key: 'status\.activitySummaryFailed',[\s\S]*params: \{error: errorDescriptor\}/.test(agentSource), 'activity-summary failures retain the shared localized status descriptor and nested server error');
     assert.equal(agentSource.includes('`activity summary unavailable: ${String(error)}`'), false, 'activity-summary fallback retains no raw-English headline');
     assert.ok(/function markdownImageUnavailableMessage\(path\)[\s\S]*t\('preview\.markdown\.imageUnavailable', \{path\}\)/.test(markdownSource), 'Markdown image failures share the existing localized fallback owner');
@@ -1649,36 +1649,36 @@ async function runLayoutRestoreSuite() {
   }
   });
 
-  test('legacy YO!agent tokens migrate to the chat tab', () => {
+  test('legacy YO!Agent tokens migrate to the chat tab', () => {
   for (const yoagentToken of ['yoagent', '__yoagent__', '__yosup__']) {
     const api = loadYomuxWithFileExplorerClosed(`?sessions=${yoagentToken}&layout=left&tabs=left:${yoagentToken}`, ['1']);
     assert.deepStrictEqual(canonical(api.serialize(api.currentSlots())), {
       tree: {slot: 'left'},
       panes: {left: {tabs: ['__yoagent__'], active: '__yoagent__'}},
     });
-    assert.equal(api.itemParam(api.yoagentItemId), 'yoagent', `${yoagentToken} deep-link opens the standalone YO!agent tab`);
+    assert.equal(api.itemParam(api.yoagentItemId), 'yoagent', `${yoagentToken} deep-link opens the standalone YO!Agent tab`);
   }
   });
 
   test('file tabs survive URL layout restoration', () => {
-    const search = '?sessions=files,file%3A%2Fhome%2Fkeivenc%2FAGENTS.md,5&layout=row@20.7(slot2,row@42(slot3,slot1))&tabs=slot2:files;slot3:file%3A%2Fhome%2Fkeivenc%2FAGENTS.md;slot1:5';
+    const search = '?sessions=files,file%3A%2Fhome%2Ftester%2FAGENTS.md,5&layout=row@20.7(slot2,row@42(slot3,slot1))&tabs=slot2:files;slot3:file%3A%2Fhome%2Ftester%2FAGENTS.md;slot1:5';
     const api = loadYomux(search, ['5']);
     const serialized = api.serialize(api.currentSlots());
     assert.deepStrictEqual(canonical(serialized.panes), {
       slot1: {tabs: ['5'], active: '5'},
       slot2: {tabs: ['__finder__', '__differ__', '__tabber__'], active: '__finder__'},
-      slot3: {tabs: ['file:/home/keivenc/AGENTS.md'], active: 'file:/home/keivenc/AGENTS.md'},
+      slot3: {tabs: ['file:/home/tester/AGENTS.md'], active: 'file:/home/tester/AGENTS.md'},
     });
     const url = api.syncInitialLayoutUrlForTest();
     const params = parseUrl(url);
     assert.equal(params.get('layout'), 'row@20.7(slot2,row@42(slot3,slot1))');
-    assert.equal(params.get('tabs'), 'slot2:@side-left,finder,differ,tabber;slot3:file:/home/keivenc/AGENTS.md;slot1:5');
+    assert.equal(params.get('tabs'), 'slot2:@side-left,finder,differ,tabber;slot3:file:/home/tester/AGENTS.md;slot1:5');
   });
 
   test('mixed virtual and file tabs restore from URL state', () => {
-    const search = '?sessions=files,6&layout=row@22(slot2,slot3)&tabs=slot2:files;slot3:prefs,6*,file%3A%2Fhome%2Fkeivenc%2FAGENTS.md,ant,file%3A%2Fhome%2Fkeivenc%2Fyolomux.dev%2FTODO.md,file%3A%2Fhome%2Fkeivenc%2Fcomponents_metrics_README.md,file%3A%2Fhome%2Fkeivenc%2Fyolomux.dev%2F20260528-022.png';
+    const search = '?sessions=files,6&layout=row@22(slot2,slot3)&tabs=slot2:files;slot3:prefs,6*,file%3A%2Fhome%2Ftester%2FAGENTS.md,ant,file%3A%2Fhome%2Ftester%2Fyolomux.dev%2FTODO.md,file%3A%2Fhome%2Ftester%2Fcomponents_metrics_README.md,file%3A%2Fhome%2Ftester%2Fyolomux.dev%2F20260528-022.png';
     const api = loadYomux(search, ['6', 'ant']);
-    const agentsItem = 'file:/home/keivenc/AGENTS.md';
+    const agentsItem = 'file:/home/tester/AGENTS.md';
     assert.deepStrictEqual(canonical(api.serialize(api.currentSlots())), {
       tree: {split: 'row', pct: 22, children: [{slot: 'slot2'}, {slot: 'slot3'}]},
       panes: {
@@ -1689,9 +1689,9 @@ async function runLayoutRestoreSuite() {
             '6',
             agentsItem,
             'ant',
-            'file:/home/keivenc/yolomux.dev/TODO.md',
-            'file:/home/keivenc/components_metrics_README.md',
-            'file:/home/keivenc/yolomux.dev/20260528-022.png',
+            'file:/home/tester/yolomux.dev/TODO.md',
+            'file:/home/tester/components_metrics_README.md',
+            'file:/home/tester/yolomux.dev/20260528-022.png',
           ],
           active: '6',
         },
@@ -1708,17 +1708,17 @@ async function runLayoutRestoreSuite() {
             '6',
             agentsItem,
             'ant',
-            'file:/home/keivenc/yolomux.dev/TODO.md',
-            'file:/home/keivenc/components_metrics_README.md',
-            'file:/home/keivenc/yolomux.dev/20260528-022.png',
+            'file:/home/tester/yolomux.dev/TODO.md',
+            'file:/home/tester/components_metrics_README.md',
+            'file:/home/tester/yolomux.dev/20260528-022.png',
           ],
           active: agentsItem,
         },
       },
     });
     const activeParams = parseUrl(api.syncInitialLayoutUrlForTest());
-    assert.equal(activeParams.get('sessions'), 'finder,file:/home/keivenc/AGENTS.md');
-    assert.equal(activeParams.get('tabs').includes('slot2:@side-left,finder,differ,tabber;slot3:prefs,6,file:/home/keivenc/AGENTS.md*'), true);
+    assert.equal(activeParams.get('sessions'), 'finder,file:/home/tester/AGENTS.md');
+    assert.equal(activeParams.get('tabs').includes('slot2:@side-left,finder,differ,tabber;slot3:prefs,6,file:/home/tester/AGENTS.md*'), true);
 
     const terminalToolbarBeforeFinderFocus = api.panelControlsHtml('6');
     api.setFocusedPanelItem('__finder__');
@@ -1791,14 +1791,14 @@ async function runLayoutRestoreSuite() {
 
   test('file editor tabs use file identity chrome', () => {
     const api = loadYomux('', ['1', '2']);
-    const item = 'file:/home/keivenc/review.json';
+    const item = 'file:/home/tester/review.json';
     const paneTab = api.fileEditorPaneTabHtml(item);
     assert.ok(paneTab.includes('review.json'));
     assert.equal(paneTab.includes('agent-icon file'), false);
-    api.setOpenFileOwner('/home/keivenc/review.json', item, {ownerSession: '1'});
+    api.setOpenFileOwner('/home/tester/review.json', item, {ownerSession: '1'});
     assert.ok(api.fileEditorPaneTabHtml(item).includes('file-tab-owner'), 'file tabs show owning session when known');
     assert.ok(api.fileEditorPaneTabHtml(item).includes('>1</span>'), 'single owning session is shown in file tab');
-    api.setOpenFileOwner('/home/keivenc/review.json', item, {ownerSession: '2'});
+    api.setOpenFileOwner('/home/tester/review.json', item, {ownerSession: '2'});
     assert.ok(api.fileEditorPaneTabHtml(item).includes('>multi</span>'), 'multi-session file tabs distinguish duplicate names');
     assert.equal(api.TAB_TYPES.some(type => type.key === 'file-preview'), false, 'side-preview file tabs are removed; preview uses the pop-out window');
     const duplicateParents = api.fileTabParentDisambiguators([
@@ -2599,8 +2599,8 @@ async function runLayoutRestoreSuite() {
     assert.equal(api.codeMirrorSearchMatchSummary('Foo foo', 'foo', {head: 0}, {caseSensitive: true}).text, '1/1');
     assert.equal(api.codeMirrorSearchMatchSummary('food foo', 'foo', {head: 0}, {wholeWord: true}).text, '1/1');
     assert.equal(api.codeMirrorSearchMatchSummary('abc', '[', {head: 0}, {regexp: true}).text, '0/0');
-    assert.deepStrictEqual(canonical(api.codeMirrorSearchMatches('vsrv_rust: v0.22.0 0b3ba (/home/keivenc/vortex/vsrv-0.22.0)', '/home/keivenc/vortex/vsrv-0.22.0')), [
-      {from: 26, to: 58},
+    assert.deepStrictEqual(canonical(api.codeMirrorSearchMatches('vsrv_rust: v0.22.0 0b3ba (/home/tester/vortex/vsrv-0.22.0)', '/home/tester/vortex/vsrv-0.22.0')), [
+      {from: 26, to: 57},
     ], 'absolute paths with dots and hyphens are searched as literal text');
   });
 
@@ -2713,7 +2713,7 @@ async function runLayoutRestoreSuite() {
     // #41: the frontend mirrors the server's auto backend resolution (codex -> claude -> deterministic)
     // so the chat input enables to match what the backend will run, and defaults to auto.
     assert.ok(/const YOAGENT_CHAT_BACKENDS = agentClientKindsWithCapability\('managedChat'\)/.test(source) && /function yoagentResolvedBackend\(\)[\s\S]*?for \(const agent of YOAGENT_CHAT_BACKENDS\)[\s\S]*?yoagentBackendUsable\(agent\)/.test(source), '#41: yoagentResolvedBackend prefers configured managed chat clients');
-    assert.ok(source.includes("initialSetting('yoagent.backend', 'auto')"), '#41: the YO!agent backend default is auto');
+    assert.ok(source.includes("initialSetting('yoagent.backend', 'auto')"), '#41: the YO!Agent backend default is auto');
     assert.ok(/function yoagentChatEnabled\(\)[\s\S]*YOAGENT_CHAT_BACKENDS\.includes\(yoagentResolvedBackend\(\)\)/.test(source), '#41/#72: chat-enabled tracks only usable model-backed chat');
     assert.ok(/maybeHandleServerVersionChange[\s\S]*normalizedServerVersion !== bootVersion[\s\S]*updateNotificationAllowsVersion\(bootVersion, normalizedServerVersion\)/.test(source), 'server/client-version reload is gated on the boot version and the reload_on_update threshold');
     assert.ok(/function updateNotificationAllowsVersion\([^)]*\)[\s\S]*cleanLevel === 'none'[\s\S]*targetParts\[1\] !== currentParts\[1\][\s\S]*cleanLevel === 'patch'[\s\S]*targetParts\[2\] !== currentParts\[2\][\s\S]*cleanLevel === 'patch'/.test(source), 'update notification threshold follows SemVer major/minor/patch mismatches');
@@ -2734,35 +2734,35 @@ async function runLayoutRestoreSuite() {
     assert.equal(updateApi.updateNotificationAllowsVersionForTest('0.3.25', '1.0.0', 'none'), false, 'none threshold suppresses update notifications');
     assert.ok(/function applyUpdateAvailable\(status, revision = null\)[\s\S]*status\.notify === false[\s\S]*return/.test(source), 'origin/main update cue respects the server-side notify threshold');
     assert.ok(/function reloadIsSafe\(\)[\s\S]*file\?\.dirty[\s\S]*isContentEditable/.test(source), 'reloadIsSafe refuses when an editor buffer is dirty or the user is typing');
-    // YO!info and YO!agent are independent virtual tabs. YO!info owns repo metadata; YO!agent owns chat/activity.
+    // YO!info and YO!Agent are independent virtual tabs. YO!info owns repo metadata; YO!Agent owns chat/activity.
     const createInfoPanelSource = source.slice(source.indexOf('function createInfoPanel()'), source.indexOf('function createYoagentPanel()'));
     const createYoagentPanelSource = source.slice(source.indexOf('function createYoagentPanel()'), source.indexOf('function bindYoagentPanel('));
     assert.ok(/function createInfoPanel\(\)[\s\S]*?id="info-content"[\s\S]*?info-tree-list/.test(source), 'YO!info panel hosts the relationship tree container');
     assert.equal(createInfoPanelSource.includes('id="info-watched"'), false, 'YO!info no longer hosts the old watched-PR table container');
-    assert.equal(createInfoPanelSource.includes('yoagent-content'), false, 'YO!info panel does not host YO!agent content');
-    assert.ok(/function createYoagentPanel\(\)[\s\S]*?id="yoagent-content"/.test(source), 'YO!agent has its own standalone panel content container');
-    assert.equal(source.includes('class="info-subtabs"'), false, 'YO!info/YO!agent no longer render an inner sub-tab toggle');
+    assert.equal(createInfoPanelSource.includes('yoagent-content'), false, 'YO!info panel does not host YO!Agent content');
+    assert.ok(/function createYoagentPanel\(\)[\s\S]*?id="yoagent-content"/.test(source), 'YO!Agent has its own standalone panel content container');
+    assert.equal(source.includes('class="info-subtabs"'), false, 'YO!info/YO!Agent no longer render an inner sub-tab toggle');
     assert.equal(createInfoPanelSource.includes('class="panel-detail-row"'), false, 'YO!info panel still avoids a redundant title/info bar');
     assert.equal(createInfoPanelSource.includes('id="meta-'), false, 'YO!info panel still avoids a subtitle meta bar');
     assert.equal(/class="transcript-head info-head"/.test(source), false, '#40: the duplicate sub-view title bar is gone');
     assert.ok(/renderAttached:\s*\(\) => \{[\s\S]*?renderInfoPanel\(\);[\s\S]*?\}/.test(source), 'YO!info registry hook renders only YO!info on attach');
-    assert.ok(/key:\s*'yoagent'[\s\S]*?renderAttached:\s*\(\) => \{[\s\S]*?renderYoagentPanel\(\{preserveDraft: true, scrollBottom: false\}\);[\s\S]*?prewarmYoagent\(\);[\s\S]*?\}/.test(source), 'YO!agent registry hook renders and prewarms its own panel');
+    assert.ok(/key:\s*'yoagent'[\s\S]*?renderAttached:\s*\(\) => \{[\s\S]*?renderYoagentPanel\(\{preserveDraft: true, scrollBottom: false\}\);[\s\S]*?prewarmYoagent\(\);[\s\S]*?\}/.test(source), 'YO!Agent registry hook renders and prewarms its own panel');
     assert.ok(/function renderAttachedPanelContent\(item\)[\s\S]*?tabTypeForItem\(item\)\?\.renderAttached[\s\S]*?renderAttached\(item\)/.test(source), 'pooled panel attach dispatches through TAB_TYPES');
     assert.ok(/function renderDropSlot\(slot, session\)[\s\S]*?node\.appendChild\(panel\);\s*renderAttachedPanelContent\(session\);/.test(source), 'initial drop-slot attach renders virtual panels before metadata polling');
     assert.ok(/function syncActivePanelsInPlace\(previousActive = \[\]\)[\s\S]*?dropSlot\.replaceChildren\(desired\);[\s\S]*?updatePanelSlot\(desired, item, slot\);[\s\S]*?renderAttachedPanelContent\(item\);/.test(source), 'in-place panel swaps also render attached virtual panels');
-    assert.ok(source.includes('function createYoagentPanel('), 'standalone YO!agent panel builder exists');
+    assert.ok(source.includes('function createYoagentPanel('), 'standalone YO!Agent panel builder exists');
     assert.ok(source.includes('function setInfoSubTab(') && source.includes('function applyInfoSubTab(') && source.includes('async function openInfoSubTab('), 'legacy sub-tab compatibility helpers remain');
-    assert.ok(/function openInfoSubTab[\s\S]*?selectSession\(infoPanelSubTab === 'yoagent' \? yoagentItemId : infoItemId\)/.test(source), 'legacy YO!agent opener activates the standalone YO!agent tab');
-    assert.ok(/function openYoagentRightPane\(\)[\s\S]*rightmostExistingPaneSlot\(\)[\s\S]*moveSessionToSlot\(yoagentItemId, targetSlot[\s\S]*splitVirtualItemToRightPane\(yoagentItemId, sourceSlot\)/.test(source), 'YO!agent shortcut places the standalone YO!agent tab in the right pane');
+    assert.ok(/function openInfoSubTab[\s\S]*?selectSession\(infoPanelSubTab === 'yoagent' \? yoagentItemId : infoItemId\)/.test(source), 'legacy YO!Agent opener activates the standalone YO!Agent tab');
+    assert.ok(/function openYoagentRightPane\(\)[\s\S]*rightmostExistingPaneSlot\(\)[\s\S]*moveSessionToSlot\(yoagentItemId, targetSlot[\s\S]*splitVirtualItemToRightPane\(yoagentItemId, sourceSlot\)/.test(source), 'YO!Agent shortcut places the standalone YO!Agent tab in the right pane');
     const infoTabTypeSource = source.slice(source.indexOf("key: 'info'"), source.indexOf("key: 'yoagent'"));
     const yoagentTabTypeSource = source.slice(source.indexOf("key: 'yoagent'"), source.indexOf("key: 'files'"));
     assert.ok(/relocalize:\s*\(_item, panel\)[\s\S]*?renderInfoPanel\(\{force: true\}\)[\s\S]*?relocalizeInfoPanelChrome\(panel\)/.test(infoTabTypeSource), 'YO!info owns its forced locale repaint through the shared tab-type relocalizer');
-    assert.ok(/relocalize:\s*\(_item, panel, options = \{\}\)[\s\S]*?renderYoagentPanel\(\{preserveDraft: true, allowBusyRebuild: options\.localeChange === true\}\)[\s\S]*?relocalizeYoagentPanelChrome\(panel\)/.test(yoagentTabTypeSource), 'YO!agent owns its locale repaint and busy rebuild through the shared tab-type relocalizer');
+    assert.ok(/relocalize:\s*\(_item, panel, options = \{\}\)[\s\S]*?renderYoagentPanel\(\{preserveDraft: true, allowBusyRebuild: options\.localeChange === true\}\)[\s\S]*?relocalizeYoagentPanelChrome\(panel\)/.test(yoagentTabTypeSource), 'YO!Agent owns its locale repaint and busy rebuild through the shared tab-type relocalizer');
     assert.ok(/function rerenderForLocale\(options = \{\}\)[\s\S]*?relocalizeMountedPanels\(options\)[\s\S]*?localeGlobalSurfaceHooks\.forEach\(run => run\(options\)\)/.test(source), 'a language switch dispatches mounted panels and global chrome through the shared locale registries');
     const terminalFacadeSource = fs.readFileSync('static_src/js/yomux/98_terminal_runtime_facade.js', 'utf8');
     assert.equal(/function virtualPanelControlsHtml\(session\)[\s\S]*terminal-tab/.test(terminalFacadeSource), false, '#40: Preferences and YO!info virtual pane controls do not render a redundant active-tab pill');
     assert.ok(/function relocalizeInfoPanelChrome[\s\S]*?data-info-refresh/.test(source), 'YO!info refresh chrome is localized in place');
-    assert.ok(/function relocalizeYoagentPanelChrome[\s\S]*?data-yoagent-refresh/.test(source), 'YO!agent refresh chrome is localized in place');
+    assert.ok(/function relocalizeYoagentPanelChrome[\s\S]*?data-yoagent-refresh/.test(source), 'YO!Agent refresh chrome is localized in place');
     assert.equal(/function relocalizeInfoPanelChrome[\s\S]*?info\.subtitle/.test(source), false, '#40/#50: no removed YO!info subtitle bar remains to relocalize');
     assert.ok(/let i18nApplyLocaleRequestId = 0/.test(source) && /async function applyLocale[\s\S]*?\+\+i18nApplyLocaleRequestId[\s\S]*?if \(requestId !== i18nApplyLocaleRequestId\) return/.test(source), '#50: overlapping language transitions cannot let an older catalog load repaint after the newer language choice');
     // Phase 1: the YO marker glyph is i18n-keyed (renders 優/优 under Chinese), not a hardcoded "YO".
@@ -5264,27 +5264,27 @@ async function runLayoutRestoreSuite() {
     assert.ok(source.includes('&& api?.Compartment'), 'CodeMirror API validation requires Compartment for in-place theme updates');
     assert.equal(source.includes("panel?._cmPlainFallback ? [codeMirrorThemeExtension(api)]"), false, 'plain CodeMirror fallback theme toggles keep Markdown fallback syntax decorations');
     assert.equal(source.includes('scheme: activeEditorScheme().id'), false, 'CodeMirror config signatures do not force panel rebuilds on theme-only changes');
-    assert.ok(source.includes('function yoagentChatNetworkError'), 'YO!agent chat distinguishes network failures from normal HTTP errors');
-    assert.ok(source.includes('let yoagentFocusSerial = 0'), 'YO!agent chat tracks whether focus was abandoned while a request is pending');
-    assert.ok(/focusInput:\s*shouldRestoreFocus && focusSerial === yoagentFocusSerial && yoagentDocumentHasFocus\(\)/.test(source), 'YO!agent responses only refocus when the user did not move away');
-    assert.ok(/if \(options\.summaryOnly && refreshYoagentSummaryRegions\(node\)\) \{[\s\S]*?restoreYoagentChatInputFocus/.test(source), 'YO!agent summary refresh restores an already-focused composer input');
-    assert.ok(source.includes('function refreshYoagentSummaryRegions'), 'YO!agent metadata refresh can update summaries without rebuilding the chat input');
-    assert.equal(source.includes('function yoagentAutoRefreshStatusHtml'), false, 'YO!agent no longer renders a continuous background-summary status notice');
-    assert.ok(source.includes('summaryOnly: true'), 'YO!agent metadata refresh requests summary-only panel updates');
-    assert.ok(source.includes("params.set('locale', i18nActiveLocaleId())"), 'YO!agent activity-summary requests carry the active UI locale');
-    assert.ok(source.includes("params.set('scope', 'all')"), 'YO!agent activity-summary requests all visible tmux sessions');
+    assert.ok(source.includes('function yoagentChatNetworkError'), 'YO!Agent chat distinguishes network failures from normal HTTP errors');
+    assert.ok(source.includes('let yoagentFocusSerial = 0'), 'YO!Agent chat tracks whether focus was abandoned while a request is pending');
+    assert.ok(/focusInput:\s*shouldRestoreFocus && focusSerial === yoagentFocusSerial && yoagentDocumentHasFocus\(\)/.test(source), 'YO!Agent responses only refocus when the user did not move away');
+    assert.ok(/if \(options\.summaryOnly && refreshYoagentSummaryRegions\(node\)\) \{[\s\S]*?restoreYoagentChatInputFocus/.test(source), 'YO!Agent summary refresh restores an already-focused composer input');
+    assert.ok(source.includes('function refreshYoagentSummaryRegions'), 'YO!Agent metadata refresh can update summaries without rebuilding the chat input');
+    assert.equal(source.includes('function yoagentAutoRefreshStatusHtml'), false, 'YO!Agent no longer renders a continuous background-summary status notice');
+    assert.ok(source.includes('summaryOnly: true'), 'YO!Agent metadata refresh requests summary-only panel updates');
+    assert.ok(source.includes("params.set('locale', i18nActiveLocaleId())"), 'YO!Agent activity-summary requests carry the active UI locale');
+    assert.ok(source.includes("params.set('scope', 'all')"), 'YO!Agent activity-summary requests all visible tmux sessions');
     assert.ok(source.includes("scope: 'all'"), 'server watch-state keeps pushed activity-summary refreshes on all visible tmux sessions');
-    assert.ok(source.includes('function yoagentSessionFromHref'), 'YO!agent Markdown session links parse the target session from the query string');
-    assert.ok(/function handleYoagentSessionLinkClick[\s\S]*?selectSession\(session, \{userInitiated: true\}\)/.test(source), 'YO!agent Markdown session links select the matching tab');
-    assert.ok(source.includes('function installYoagentSessionLinks'), 'YO!agent Markdown session links install a scoped click handler');
-    assert.ok(/function linkYoagentSessionCodeReferences[\s\S]*?sessions\.includes\(session\)[\s\S]*?\(tmux\\s\+\)\?session\\s\*\$[\s\S]*?link\.href = `\?yoagent-session=\$\{encodeURIComponent\(session\)\}`/.test(source), 'YO!agent inline `tmux session `code`` references are converted to clickable session links');
+    assert.ok(source.includes('function yoagentSessionFromHref'), 'YO!Agent Markdown session links parse the target session from the query string');
+    assert.ok(/function handleYoagentSessionLinkClick[\s\S]*?selectSession\(session, \{userInitiated: true\}\)/.test(source), 'YO!Agent Markdown session links select the matching tab');
+    assert.ok(source.includes('function installYoagentSessionLinks'), 'YO!Agent Markdown session links install a scoped click handler');
+    assert.ok(/function linkYoagentSessionCodeReferences[\s\S]*?sessions\.includes\(session\)[\s\S]*?\(tmux\\s\+\)\?session\\s\*\$[\s\S]*?link\.href = `\?yoagent-session=\$\{encodeURIComponent\(session\)\}`/.test(source), 'YO!Agent inline `tmux session `code`` references are converted to clickable session links');
     assert.ok(/function renderConversationMessageMarkdown[\s\S]*?renderMarkdownPreviewInto\(body, yoagentTightMarkdown[\s\S]*?installYoagentSessionLinks\(body\)/.test(source), 'shared conversation Markdown rendering makes session links clickable after sanitization');
     assert.ok(/const localeGlobalSurfaceHooks = Object\.freeze\(\[[\s\S]*?options\.localeChange === true[\s\S]*?refreshActivitySummary\(\{force: true, silent: true, localeChange: true\}\)[\s\S]*?\]\)/.test(source), 'the global locale registry forces the activity summary through the new locale');
-    assert.ok(/key:\s*'yoagent'[\s\S]*?relocalize:\s*\(_item, panel, options = \{\}\)[\s\S]*?allowBusyRebuild: options\.localeChange === true/.test(source), 'the YO!agent tab-type relocalizer rebuilds busy UI on language changes');
+    assert.ok(/key:\s*'yoagent'[\s\S]*?relocalize:\s*\(_item, panel, options = \{\}\)[\s\S]*?allowBusyRebuild: options\.localeChange === true/.test(source), 'the YO!Agent tab-type relocalizer rebuilds busy UI on language changes');
     // #45: assistant replies are structured Markdown — flag the body and render it through marked.js.
-    assert.ok(source.includes('function renderConversationMessageMarkdown'), '#45: YO!agent and YO!chat assistant replies share one Markdown render pass');
-    assert.ok(source.includes('data-yoagent-global-markdown'), 'YO!agent global summary lines are flagged for markdown rendering');
-    assert.ok(/\.yoagent-global \[data-yoagent-global-markdown\][\s\S]*?renderMarkdownPreviewInto\(body, yoagentTightMarkdown/.test(source), 'YO!agent global summary markdown is rendered through the sanitizer');
+    assert.ok(source.includes('function renderConversationMessageMarkdown'), '#45: YO!Agent and YO!chat assistant replies share one Markdown render pass');
+    assert.ok(source.includes('data-yoagent-global-markdown'), 'YO!Agent global summary lines are flagged for markdown rendering');
+    assert.ok(/\.yoagent-global \[data-yoagent-global-markdown\][\s\S]*?renderMarkdownPreviewInto\(body, yoagentTightMarkdown/.test(source), 'YO!Agent global summary markdown is rendered through the sanitizer');
     assert.ok(/\.yoagent-message\.assistant \[data-yoagent-markdown\]/.test(source), '#45: the markdown render pass targets flagged assistant message nodes, including split agent-result blocks');
     assert.ok(/renderMarkdownPreviewInto\(body, yoagentTightMarkdown\(body\.textContent/.test(source), '#45/#129: assistant message Markdown is rendered (tightened) from the escaped-text fallback');
     assert.ok(source.includes("roleClass === 'assistant' ? 'conversation-message-body yoagent-message-body markdown-body'"), '#45: assistant message bodies inherit the shared conversation body and markdown formatting classes');
@@ -5331,10 +5331,12 @@ async function runLayoutRestoreSuite() {
     assert.ok(/\.file-editor-toolbar\[hidden\]\s*\{\s*display:\s*none/.test(css), '#42: the editor toolbar row collapses when no controls are visible');
     // Editor toolbar alignment: left/center/right are owned by parent groups, not per-button spacer hacks.
     assert.ok(/\.file-editor-toolbar-zone\s*\{[^}]*display:\s*inline-flex[\s\S]*align-items:\s*center/.test(css), 'editor toolbar children inherit shared zone behavior');
-    assert.ok(/\.file-editor-toolbar-left\s*\{[^}]*flex:\s*1 1 auto/.test(css), 'editor toolbar left zone stays pinned left while owning the file path slot');
+    assert.ok(/\.file-editor-toolbar-left\s*\{[^}]*flex:\s*1 1 auto[^}]*min-width:\s*0/.test(css), 'editor toolbar left controls can shrink before wrapping to keep mode controls in narrow panes');
     assert.ok(editorLeftTemplate.includes("className: 'file-editor-path'"), 'editor toolbar left zone includes the absolute file path slot');
     assert.ok(/\.file-editor-path\s*\{[^}]*direction:\s*ltr/.test(css), 'editor toolbar path text renders as a left-to-right absolute path');
-    assert.ok(/\.file-editor-toolbar-center\s*\{[^}]*position:\s*absolute[\s\S]*left:\s*50%[\s\S]*transform:\s*translate\(-50%, -50%\)/.test(css), 'editor toolbar center zone stays centered');
+    assert.ok(/\.file-editor-toolbar-center\s*\{[^}]*position:\s*static[\s\S]*flex:\s*0 0 auto/.test(css), 'editor toolbar font-size controls stay in normal flow so they cannot overlap sibling controls');
+    assert.ok(/\.file-editor-toolbar\.file-editor-toolbar-labels-fit \.file-editor-mode-label\s*\{\s*display:\s*inline/.test(css), 'TextEdit and ViewEdit labels appear only when the measured whole toolbar fits');
+    assert.ok(source.includes('function updateFileEditorToolbarModeLabels('), 'editor mode labels measure the complete toolbar and observe pane width changes');
     assert.ok(/\.file-editor-toolbar-right\s*\{[^}]*margin-inline-start:\s*auto[\s\S]*justify-content:\s*flex-end/.test(css), 'editor toolbar right zone is the only spacer-backed zone');
     assert.ok(/\.file-editor-diff-panel\s*\{[^}]*min-width:\s*44px/.test(css), 'editor toolbar gives Differ text-button width');
     assert.ok(/\.file-editor-gutter-panel,\s*\n\.file-editor-wrap-panel,\s*\n\.file-editor-find-panel,\s*\n\.file-editor-diff-expand-panel/.test(css), 'editor toolbar gives Wrap around the same compact icon-button sizing as # and Search');

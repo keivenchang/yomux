@@ -495,12 +495,12 @@ func classifyVisibleAgentText(kind, text string) AgentStatusResult {
 	}
 	tail := strings.Join(lines[tailStart:], "\n")
 	approvalText := currentUnquotedPromptText(lines[tailStart:])
-	ask := containsAny(approvalText, "enter to select", "esc to cancel", "yes, and don't ask", "yes/no", "what should claude", "what should codex", "approve this", "approve command", "approval required", "approval needed", "allow this", "would you like to run the following")
-	transition := containsStatusLinePrefix(tail, "goal achieved", "all tasks complete", "all tasks completed", "task completed", "finished")
+	ask := agentRule("ask-controls").matchesText(approvalText)
+	transition := agentRule("completion-status-line").matchesAnyLine(tail)
 	// Generic words such as "errors" can be part of an idle suggestion. Keep
 	// error evidence to explicit failure-shaped markers, matching the prompt
 	// detector's actionable error screens rather than classifying prose.
-	errorState := containsStatusLinePrefix(tail, "error:", "fatal", "traceback", "command failed", "exited with code")
+	errorState := agentRule("error-status-line").matchesAnyLine(tail)
 	// A Codex/Claude working footer is the current screen boundary. Tool output
 	// above it can contain a traceback or command failure from an earlier turn;
 	// treating that scrollback as simultaneous current evidence paints a false
@@ -520,11 +520,11 @@ func classifyVisibleAgentText(kind, text string) AgentStatusResult {
 		completionLines := visibleLines[workedForFooter+1:]
 		completionText := strings.Join(completionLines, "\n")
 		approvalText = currentUnquotedPromptText(completionLines)
-		ask = containsAny(approvalText, "enter to select", "esc to cancel", "yes, and don't ask", "yes/no", "what should claude", "what should codex", "approve this", "approve command", "approval required", "approval needed", "allow this", "would you like to run the following")
+		ask = agentRule("ask-controls").matchesText(approvalText)
 		workingFooter = -1
 		run = false
-		transition = containsStatusLinePrefix(completionText, "goal achieved", "all tasks complete", "all tasks completed", "task completed", "finished")
-		errorState = containsStatusLinePrefix(completionText, "error:", "fatal", "traceback", "command failed", "exited with code")
+		transition = agentRule("completion-status-line").matchesAnyLine(completionText)
+		errorState = agentRule("error-status-line").matchesAnyLine(completionText)
 	}
 	if interruptionWins {
 		workingFooter = -1
@@ -532,8 +532,8 @@ func classifyVisibleAgentText(kind, text string) AgentStatusResult {
 	if ask {
 		// Approval controls and conflicts must describe the same current segment.
 		statusText := currentPromptStatusText(approvalText)
-		transition = containsStatusLinePrefix(statusText, "goal achieved", "all tasks complete", "all tasks completed", "task completed", "finished")
-		errorState = containsStatusLinePrefix(statusText, "error:", "fatal", "traceback", "command failed", "exited with code")
+		transition = agentRule("completion-status-line").matchesAnyLine(statusText)
+		errorState = agentRule("error-status-line").matchesAnyLine(statusText)
 	}
 	queuedFollowupQuestion := workingFooter >= 0 && codexQueuedFollowupQuestionAfter(lines[tailStart:], workingFooter)
 	if workingFooter >= 0 {
@@ -544,7 +544,7 @@ func classifyVisibleAgentText(kind, text string) AgentStatusResult {
 		// achieved" prose in its visible scrollback.
 		transition = false
 		errorState = false
-		ask = containsAny(currentUnquotedPromptText(lines[tailStart+workingFooter+1:]), "enter to select", "esc to cancel", "approval required", "would you like to run the following")
+		ask = agentRule("ask-controls-under-working-footer").matchesText(currentUnquotedPromptText(lines[tailStart+workingFooter+1:]))
 	}
 	if workingFooter < 0 && !ask && !run && !errorState && currentComposerQuestion(lines[tailStart:]) {
 		ask, transition = true, false
@@ -558,7 +558,7 @@ func classifyVisibleAgentText(kind, text string) AgentStatusResult {
 	if workedForCompletion && !interruptionWins && !ask && !run && !errorState {
 		return result(AgentStatusTransition, []string{"completion-screen"})
 	}
-	idle := containsAny(tail, "ask anything", "ask codex to do anything", "type your message", "use /", "new task", "claude code") || hasIdleComposerLine(lines[tailStart:], !transition)
+	idle := agentRule("idle-composer-phrases").matchesText(tail) || hasIdleComposerLine(lines[tailStart:], !transition)
 	if idle && !ask && !run && !errorState {
 		return result(AgentStatusIdle, []string{"idle-composer"})
 	}
@@ -605,7 +605,7 @@ func agentAttentionKindFromEvidence(promptText string, composerQuestion bool) st
 	if composerQuestion {
 		return "question"
 	}
-	if containsAny(promptText, "enter to select", "esc to cancel", "yes, and don't ask", "yes/no", "approve this", "approve command", "approval required", "approval needed", "allow this", "would you like to run the following") {
+	if agentRule("ask-kind-approval").matchesText(promptText) {
 		return "approval"
 	}
 	return "unknown"
@@ -654,7 +654,8 @@ func currentWorkingFooterIndex(lines []string, kind string) int {
 		if strings.HasPrefix(text, ">") || strings.HasPrefix(text, "`") || strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") || strings.HasPrefix(text, "$") {
 			continue
 		}
-		if (kind == "claude" && currentClaudeInterruptFooter(lines, index)) ||
+		if (kind == "claude" && (currentClaudeInterruptFooter(lines, index) ||
+			(agentRule("claude-waiting-background-agents").matchesLine(lines[index]) && claudeAboveComposer(lines, index)))) ||
 			(kind == "codex" && isCodexWorkingStatusLine(lines[index])) {
 			latest = index
 		}
@@ -668,15 +669,7 @@ var claudeInterruptFooter = regexp.MustCompile(`^[\p{S}\s]*(?:[a-z]+ mode|bypass
 // the ruled composer is stable; prose or an older footer above that composer is
 // not evidence that the current turn is still running.
 func currentClaudeInterruptFooter(lines []string, index int) bool {
-	line := strings.ToLower(strings.TrimSpace(lines[index]))
-	if !claudeInterruptFooter.MatchString(line) {
-		return false
-	}
-	interrupt := false
-	for _, control := range strings.Split(line, "·") {
-		interrupt = interrupt || strings.TrimSpace(control) == "esc to interrupt"
-	}
-	if !interrupt {
+	if !agentRule("claude-interrupt-footer").matchesLine(lines[index]) {
 		return false
 	}
 	for _, later := range lines[index+1:] {
@@ -713,6 +706,7 @@ type claudeActivityFrame struct {
 }
 
 var claudeActivityLine = regexp.MustCompile(`^(\S)\s+\S.*?(?:…|\.\.\.)\s+\(((?:[0-9]+[hms] *)+)(?: · [^()]*)?\)$`)
+var claudeUpdateBanner = regexp.MustCompile(`^[✔✓][ \t]+Update installed(?:[ \t]+\([^()\r\n]+\))?[ \t]+·[ \t]+Restart to update[.!]?$`)
 var claudeLabelledComposerRule = regexp.MustCompile(`^[─━]{2,} .+ [─━]{2,}$`)
 
 func currentClaudeActivityFrame(text string) claudeActivityFrame {
@@ -737,7 +731,7 @@ func currentClaudeActivityFrame(text string) claudeActivityFrame {
 		}
 		for previous := index - 2; previous >= 0; previous-- {
 			line := strings.TrimSpace(lines[previous])
-			if line == "" || line == "✔ Update installed · Restart to update" {
+			if line == "" || claudeUpdateBanner.MatchString(line) {
 				continue
 			}
 			match := claudeActivityLine.FindStringSubmatch(line)
@@ -855,24 +849,7 @@ func containsStatusLinePrefix(text string, prefixes ...string) bool {
 }
 
 func isCodexWorkingStatusLine(line string) bool {
-	line = normalizedStatusLine(line)
-	for _, marker := range []string{"working", "thinking", "pursuing goal", "goal active", "still running", "tool use", "compacting context", "waiting for background terminal"} {
-		if !strings.HasPrefix(line, marker) {
-			continue
-		}
-		suffix := strings.TrimSpace(strings.TrimPrefix(line, marker))
-		if suffix == "" {
-			return true
-		}
-		first, _ := utf8.DecodeRuneInString(suffix)
-		if first == '(' || first == ':' || first == '·' || first == '…' || first == '-' {
-			return true
-		}
-		if strings.HasPrefix(suffix, "...") {
-			return true
-		}
-	}
-	return false
+	return agentRule("codex-working-line").matchesLine(line)
 }
 
 func normalizedStatusLine(line string) string {
@@ -1249,9 +1226,13 @@ type AgentStatusCollector struct {
 }
 
 type agentStatusCacheEntry struct {
-	acknowledged         bool
-	processInstanceID    string
-	workingStoppedAt     time.Time
+	acknowledged      bool
+	processInstanceID string
+	workingStoppedAt  time.Time
+	// attentionStoppedAt is when a working agent stopped to wait on the user
+	// (ask or error). It is published as working_stopped_ts but never fed back
+	// to the classifier, so answering a prompt cannot fabricate a cooldown.
+	attentionStoppedAt   time.Time
 	transitionID         string
 	cooldownAttentionKey string
 	updatedAt            time.Time
@@ -1292,10 +1273,15 @@ func (c *AgentStatusCollector) RestoreRecentLifecycles(lifecycles []AgentStatusL
 		if lifecycle.CompletionSettled {
 			state = AgentStatusIdle
 		}
+		workingStoppedAt, attentionStoppedAt := lifecycle.WorkingStoppedAt, time.Time{}
+		if lifecycle.CooldownAttentionKey == "" && lifecycle.AttentionKey != "" {
+			// A stop time without a cooldown identity was published for a pending prompt.
+			workingStoppedAt, attentionStoppedAt = time.Time{}, lifecycle.WorkingStoppedAt
+		}
 		c.statusCache[lifecycle.ID] = agentStatusCacheEntry{
 			lastStatus: state, processInstanceID: lifecycle.ProcessInstanceID, updatedAt: lifecycle.ObservedAt,
-			workingStoppedAt: lifecycle.WorkingStoppedAt,
-			transitionID:     lifecycle.TransitionID, cooldownAttentionKey: lifecycle.CooldownAttentionKey,
+			workingStoppedAt: workingStoppedAt, attentionStoppedAt: attentionStoppedAt,
+			transitionID: lifecycle.TransitionID, cooldownAttentionKey: lifecycle.CooldownAttentionKey,
 			completionSettled:  lifecycle.CompletionSettled,
 			attentionSignature: lifecycle.AttentionSignature, attentionKey: lifecycle.AttentionKey, attentionSettled: lifecycle.AttentionSettled,
 		}
@@ -1592,6 +1578,17 @@ func (c *AgentStatusCollector) collect(parent context.Context, fact HostFactCont
 		if entry.workingStoppedAt.IsZero() && result.Status == AgentStatusIdle {
 			entry.workingStoppedAt = cached.workingStoppedAt
 		}
+		switch result.Status {
+		case AgentStatusAsk, AgentStatusError:
+			if cached.lastStatus == AgentStatusRun {
+				entry.attentionStoppedAt = now
+			} else {
+				entry.attentionStoppedAt = cached.attentionStoppedAt
+			}
+		case AgentStatusUnavailable:
+			// A capture failure is not evidence that the prompt disappeared.
+			entry.attentionStoppedAt = cached.attentionStoppedAt
+		}
 		if result.Status == AgentStatusRun {
 			entry.workingStoppedAt = time.Time{}
 			entry.transitionID, entry.cooldownAttentionKey = "", ""
@@ -1658,6 +1655,10 @@ func (c *AgentStatusCollector) collect(parent context.Context, fact HostFactCont
 			rosterEntry["working_stopped_ts"] = stoppedAt
 			rosterEntry["transition_id"] = entry.transitionID
 			rosterEntry["cooldown_attention_key"] = entry.cooldownAttentionKey
+		} else if !entry.attentionStoppedAt.IsZero() && (result.Status == AgentStatusAsk || result.Status == AgentStatusError) {
+			// A window waiting on the user sorts by when it stopped working. It
+			// carries no cooldown identity because no completion occurred.
+			rosterEntry["working_stopped_ts"] = float64(entry.attentionStoppedAt.UnixNano()) / 1e9
 		}
 		if entry.attentionKey != "" {
 			rosterEntry["attention_signature"] = entry.attentionSignature

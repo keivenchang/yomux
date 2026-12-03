@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 
 from tools import launcher_probe
-from yomux_lib.auth import AuthUser
+from tools.auth import AuthUser
 
 
 def test_probe_sessions_accepts_every_expected_session(monkeypatch, capsys):

@@ -1,100 +1,86 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" role="img" aria-labelledby="title desc">
-  <title id="title">Repo Diff browses Git history</title>
-  <desc id="desc">Repo Diff lists the commits of my-app. Expanding the newest commit shows its message and changed files, and selecting a file shows its diff.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="330" viewBox="0 0 720 330" role="img" aria-labelledby="title desc">
+  <title id="title">Repo Diff from Finder</title>
+  <desc id="desc">In Finder, right-clicking the cafe repository folder opens its menu; choosing ΔShow Diff opens a Δcafe tab with the branch, a Dirty working-tree row, and the newest commits. Clicking Fix the matcha price expands its message and changed files, and clicking menu/drinks.go opens that file's diff for the commit.</desc>
   <style>
     svg { --cycle: 12s; font-family: ui-sans-serif, system-ui, sans-serif; }
     .mono { font-family: ui-monospace, monospace; }
-    .collapsed { visibility: visible; }
-    .expanded, .diff, .file-selected { visibility: hidden; }
+    .sel-repo, .hist, .collapsed, .expanded, .file-hl, .diff, .menu, .hov { visibility: hidden; }
+    .rip { opacity: 0; transform-box: fill-box; transform-origin: center; }
     .pointer { opacity: 0; }
     @media (prefers-reduced-motion: no-preference) {
+      .sel-repo { animation: sel-repo var(--cycle) step-end infinite; }
+      .before { animation: before var(--cycle) step-end infinite; }
+      .hist { animation: hist var(--cycle) step-end infinite; }
       .collapsed { animation: collapsed var(--cycle) step-end infinite; }
       .expanded { animation: expanded var(--cycle) step-end infinite; }
-      .diff, .file-selected { animation: diff var(--cycle) step-end infinite; }
+      .file-hl { animation: file-hl var(--cycle) step-end infinite; }
+      .diff { animation: diff var(--cycle) step-end infinite; }
+      .menu { animation: menu var(--cycle) step-end infinite; }
+      .hov { animation: hov var(--cycle) step-end infinite; }
+      .r1 { animation: r1 var(--cycle) ease-out infinite; }
+      .r2 { animation: r2 var(--cycle) ease-out infinite; }
+      .r3 { animation: r3 var(--cycle) ease-out infinite; }
+      .r4 { animation: r4 var(--cycle) ease-out infinite; }
       .pointer { animation: pointer var(--cycle) ease-in-out infinite; }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .collapsed { visibility: hidden; }
-      .expanded, .diff, .file-selected { visibility: visible; }
-    }
-    /* History 0-3s, the commit opens at 3s, a file is selected at 6.5s, hold to 12s. */
-    @keyframes collapsed { 0% { visibility: visible; } 25%, 100% { visibility: hidden; } }
-    @keyframes expanded { 0% { visibility: hidden; } 25%, 100% { visibility: visible; } }
-    @keyframes diff { 0% { visibility: hidden; } 54%, 100% { visibility: visible; } }
+    @media (prefers-reduced-motion: reduce) { .before, .menu { visibility: hidden; } .diff { visibility: visible; } }
+    /* Right-click cafe at 1s, ΔShow Diff at 2.6s, open the newest commit at 4.4s, open menu/drinks.go at 6.6s, hold to 12s. */
+    @keyframes sel-repo { 0% { visibility: hidden; } 7.92% { visibility: visible; } 100% { visibility: visible; } }
+    @keyframes before { 0% { visibility: visible; } 21.67%, 100% { visibility: hidden; } }
+    @keyframes hist { 0% { visibility: hidden; } 21.67% { visibility: visible; } 55%, 100% { visibility: hidden; } }
+    @keyframes collapsed { 0% { visibility: hidden; } 21.67% { visibility: visible; } 36.67%, 100% { visibility: hidden; } }
+    @keyframes expanded { 0% { visibility: hidden; } 36.67% { visibility: visible; } 55%, 100% { visibility: hidden; } }
+    @keyframes file-hl { 0% { visibility: hidden; } 53.75% { visibility: visible; } 55%, 100% { visibility: hidden; } }
+    @keyframes diff { 0% { visibility: hidden; } 55% { visibility: visible; } 100% { visibility: visible; } }
+    @keyframes menu { 0% { visibility: hidden; } 9.17% { visibility: visible; } 21.67%, 100% { visibility: hidden; } }
+    @keyframes hov { 0% { visibility: hidden; } 16.67% { visibility: visible; } 21.67%, 100% { visibility: hidden; } }
+    @keyframes r1 { 0%, 7.92% { opacity: 0; transform: scale(0.3); } 9.17% { opacity: 0.9; transform: scale(0.6); } 13.33%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r2 { 0%, 20.42% { opacity: 0; transform: scale(0.3); } 21.67% { opacity: 0.9; transform: scale(0.6); } 25.83%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r3 { 0%, 35.42% { opacity: 0; transform: scale(0.3); } 36.67% { opacity: 0.9; transform: scale(0.6); } 40.83%, 100% { opacity: 0; transform: scale(1); } }
+    @keyframes r4 { 0%, 53.75% { opacity: 0; transform: scale(0.3); } 55% { opacity: 0.9; transform: scale(0.6); } 59.17%, 100% { opacity: 0; transform: scale(1); } }
     @keyframes pointer {
-      0%, 10% { opacity: 0; transform: translate(300px, 260px); }
-      14% { opacity: 1; transform: translate(300px, 260px); }
-      23%, 28% { opacity: 1; transform: translate(150px, 80px); }
-      46%, 56% { opacity: 1; transform: translate(130px, 176px); }
-      62%, 100% { opacity: 0; transform: translate(130px, 176px); }
+      0%, 1.67% { opacity: 0; transform: translate(140px, 260px); }
+      3.33% { opacity: 1; transform: translate(140px, 260px); }
+      6.67%, 8.33% { opacity: 1; transform: translate(58px, 78px); }
+      14.17%, 20.42% { opacity: 1; transform: translate(150px, 172px); }
+      30%, 35.83% { opacity: 1; transform: translate(330px, 126px); }
+      48.33%, 54.17% { opacity: 1; transform: translate(300px, 208px); }
+      60.83%, 100% { opacity: 0; transform: translate(420px, 290px); }
     }
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
   </style>
-  <rect width="720" height="320" rx="12" fill="#11161d"/>
-  <!-- History -->
-  <rect x="12" y="12" width="330" height="296" rx="8" fill="#1b222d"/>
-  <text x="28" y="38" font-size="13" font-weight="700" fill="#edf1f7">Repo Diff</text>
-  <text x="326" y="38" font-size="11" fill="#aab7ca" text-anchor="end" class="mono">~/src/my-app · main</text>
-  <g class="collapsed">
-    <rect x="20" y="52" width="314" height="40" rx="5" fill="#24303f"/>
-    <text x="32" y="69" font-size="11" fill="#f2ce7e" class="mono">a41c9e2</text>
-    <text x="92" y="69" font-size="12" fill="#edf1f7">Fix the login redirect</text>
-    <text x="32" y="85" font-size="10" fill="#8998ad">Sam · 12 minutes ago · 2 files</text>
-    <text x="32" y="115" font-size="11" fill="#f2ce7e" class="mono">7d02b55</text>
-    <text x="92" y="115" font-size="12" fill="#cad6e6">Add dark mode toggle</text>
-    <text x="32" y="131" font-size="10" fill="#8998ad">Alex · 3 hours ago · 5 files</text>
-    <text x="32" y="159" font-size="11" fill="#f2ce7e" class="mono">c9e1f03</text>
-    <text x="92" y="159" font-size="12" fill="#cad6e6">Speed up search</text>
-    <text x="32" y="175" font-size="10" fill="#8998ad">Sam · yesterday · 3 files</text>
-    <text x="32" y="203" font-size="11" fill="#f2ce7e" class="mono">0b7a4de</text>
-    <text x="92" y="203" font-size="12" fill="#cad6e6">Release 1.4.0</text>
-    <text x="32" y="219" font-size="10" fill="#8998ad">Alex · 2 days ago · 1 file</text>
-    <text x="32" y="247" font-size="11" fill="#f2ce7e" class="mono">5f61a2c</text>
-    <text x="92" y="247" font-size="12" fill="#cad6e6">Retry flaky uploads</text>
-    <text x="32" y="263" font-size="10" fill="#8998ad">Sam · 2 days ago · 2 files</text>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="330" rx="12" fill="url(#yc-bg)"/>
+  <path class="yc-tab-active" d="M16 36V19a7 7 0 0 1 7 -7h40a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="26" y="28">Finder</text><path class="yc-tab" d="M73 36V19a7 7 0 0 1 7 -7h38a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="83" y="28">Differ</text><path class="yc-tab" d="M128 36V19a7 7 0 0 1 7 -7h42a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="138" y="28">Tabber</text><rect x="14" y="36" width="170" height="282" rx="8" fill="#1b222d" stroke="#354150"/>
+  <rect class="sel-repo" x="20" y="70" width="158" height="20" rx="4" fill="#304530"/>
+  <g font-size="12"><text x="26" y="64" fill="#8998ad">~/src</text><text x="26" y="84" fill="#edf1f7">▾ cafe</text><text x="78" y="84" font-size="9.5" fill="#a8e312">main</text><text x="176" y="84" font-size="9.5" text-anchor="end"><tspan fill="#bde991">+9</tspan> <tspan fill="#ffadb3">−3</tspan></text><text x="40" y="104" fill="#cad6e6">menu</text><text x="40" y="124" fill="#cad6e6">recipes</text><text x="40" y="144" fill="#aab7ca">drinks.md</text><text x="40" y="164" fill="#aab7ca">README.md</text><text x="26" y="184" fill="#cad6e6">▸ api</text><text x="26" y="204" fill="#cad6e6">▸ notes</text></g>
+  <path class="yc-sep" d="M190 14V318"/>
+  <g class="before"><path class="yc-tab-active" d="M196 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="206" y="28">drinks.md</text><path class="yc-ctl" stroke="#40551d" d="M279 24h7m9 -3.5 7 7m0 -7 -7 7"/><rect x="196" y="36" width="510" height="282" rx="8" fill="#181e27" stroke="#354150"/><g class="mono" font-size="12" fill="#cad6e6"><text x="212" y="64" fill="#9db7f9"># Drink menu</text><text x="212" y="88">- Green tea</text><text x="212" y="106">- Iced coffee</text><text x="212" y="124">- Boba milk tea</text></g></g>
+  <g class="hist"><path class="yc-tab" d="M196 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="206" y="28">drinks.md</text><path class="yc-ctl" stroke="#9fb48a" d="M279 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab-active" d="M315 36V19a7 7 0 0 1 7 -7h72a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="325" y="28">Δcafe</text><path class="yc-ctl" stroke="#40551d" d="M369 24h7m9 -3.5 7 7m0 -7 -7 7"/><rect x="196" y="36" width="510" height="282" rx="8" fill="#181e27" stroke="#354150"/><text x="212" y="58" font-size="13" font-weight="700" fill="#edf1f7">ΔShow Diff</text><text x="296" y="58" font-size="11" class="mono" fill="#cad6e6">~/cafe <tspan fill="#a8e312">[main]</tspan></text><rect x="640" y="45" width="56" height="18" rx="5" fill="#24303f" stroke="#354150"/><text x="668" y="58" font-size="10.5" fill="#cad6e6" text-anchor="middle">Refresh</text><text x="212" y="78" font-size="10.5" fill="#8998ad">Branch: main · Scope: repository root · 20 newest commits</text><path d="M196 86h510" stroke="#354150"/><text x="212" y="104" font-size="11" fill="#f2ce7e">●</text><text x="232" y="104" font-size="12" fill="#f2ce7e">Dirty</text><text x="296" y="104" font-size="10.5" fill="#8998ad">working tree · 2 files</text><text x="690" y="104" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+3</tspan> <tspan fill="#ffadb3">−1</tspan></text><g class="collapsed"><text x="214" y="128" font-size="10" fill="#8998ad">▸</text><text x="232" y="128" class="mono" font-size="11" fill="#f2ce7e">a41c9e2</text><text x="296" y="128" font-size="12" fill="#cad6e6">Fix the matcha price</text><text x="496" y="128" font-size="10.5" fill="#8998ad">Sam · 12 min ago</text><text x="690" y="128" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+10</tspan> <tspan fill="#ffadb3">−3</tspan></text><text x="214" y="152" font-size="10" fill="#8998ad">▸</text><text x="232" y="152" class="mono" font-size="11" fill="#f2ce7e">7d02b55</text><text x="296" y="152" font-size="12" fill="#cad6e6">Add boba milk tea</text><text x="496" y="152" font-size="10.5" fill="#8998ad">Alex · 3 hours ago</text><text x="690" y="152" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+18</tspan> <tspan fill="#ffadb3">−0</tspan></text><text x="214" y="176" font-size="10" fill="#8998ad">▸</text><text x="232" y="176" class="mono" font-size="11" fill="#f2ce7e">c9e1f03</text><text x="296" y="176" font-size="12" fill="#cad6e6">Add an oat milk option</text><text x="496" y="176" font-size="10.5" fill="#8998ad">Sam · yesterday</text><text x="690" y="176" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+7</tspan> <tspan fill="#ffadb3">−2</tspan></text><text x="214" y="200" font-size="10" fill="#8998ad">▸</text><text x="232" y="200" class="mono" font-size="11" fill="#f2ce7e">0b7a4de</text><text x="296" y="200" font-size="12" fill="#cad6e6">Spring menu 1.4</text><text x="496" y="200" font-size="10.5" fill="#8998ad">Alex · 2 days ago</text><text x="690" y="200" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+3</tspan> <tspan fill="#ffadb3">−3</tspan></text></g><g class="expanded"><rect x="204" y="114" width="494" height="122" rx="5" fill="#24303f"/><text x="214" y="128" font-size="10" fill="#8998ad">▾</text><text x="232" y="128" class="mono" font-size="11" fill="#f2ce7e">a41c9e2</text><text x="296" y="128" font-size="12" fill="#edf1f7" font-weight="700">Fix the matcha price</text><text x="496" y="128" font-size="10.5" fill="#8998ad">Sam · 12 min ago</text><text x="690" y="128" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+10</tspan> <tspan fill="#ffadb3">−3</tspan></text><text x="232" y="148" font-size="11" fill="#cad6e6">Matcha latte costs $5.50, not $5.00, on the menu.</text><text x="232" y="166" font-size="10.5" fill="#8998ad">From 0b7a4de → a41c9e2</text><rect class="file-hl" x="226" y="196" width="466" height="20" rx="4" fill="#304530"/><g class="mono" font-size="11"><text x="240" y="186" fill="#f2ce7e" font-weight="700">M</text><text x="256" y="186" fill="#edf1f7">menu/prices.go</text><text x="690" y="186" text-anchor="end"><tspan fill="#bde991">+6</tspan> <tspan fill="#ffadb3">−1</tspan></text><text x="240" y="210" fill="#f2ce7e" font-weight="700">M</text><text x="256" y="210" fill="#edf1f7">menu/drinks.go</text><text x="690" y="210" text-anchor="end"><tspan fill="#bde991">+4</tspan> <tspan fill="#ffadb3">−2</tspan></text></g><text x="214" y="256" font-size="10" fill="#8998ad">▸</text><text x="232" y="256" class="mono" font-size="11" fill="#f2ce7e">7d02b55</text><text x="296" y="256" font-size="12" fill="#cad6e6">Add boba milk tea</text><text x="496" y="256" font-size="10.5" fill="#8998ad">Alex · 3 hours ago</text><text x="690" y="256" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+18</tspan> <tspan fill="#ffadb3">−0</tspan></text><text x="214" y="280" font-size="10" fill="#8998ad">▸</text><text x="232" y="280" class="mono" font-size="11" fill="#f2ce7e">c9e1f03</text><text x="296" y="280" font-size="12" fill="#cad6e6">Add an oat milk option</text><text x="496" y="280" font-size="10.5" fill="#8998ad">Sam · yesterday</text><text x="690" y="280" font-size="11" text-anchor="end" class="mono"><tspan fill="#bde991">+7</tspan> <tspan fill="#ffadb3">−2</tspan></text></g></g>
+  <g class="diff"><path class="yc-tab" d="M196 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="206" y="28">drinks.md</text><path class="yc-ctl" stroke="#9fb48a" d="M279 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab" d="M315 36V19a7 7 0 0 1 7 -7h72a7 7 0 0 1 7 7v17z"/><text class="yc-tab-label" x="325" y="28">Δcafe</text><path class="yc-ctl" stroke="#9fb48a" d="M369 24h7m9 -3.5 7 7m0 -7 -7 7"/><path class="yc-tab-active" d="M405 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="415" y="28">drinks.go</text><path class="yc-ctl" stroke="#40551d" d="M488 24h7m9 -3.5 7 7m0 -7 -7 7"/><rect x="196" y="36" width="510" height="282" rx="8" fill="#181e27" stroke="#354150"/><text x="212" y="58" font-size="12" font-weight="700" fill="#edf1f7" class="mono">menu/drinks.go</text><text x="690" y="58" font-size="10.5" fill="#8998ad" text-anchor="end">0b7a4de → a41c9e2 · Compared with first parent</text><path d="M196 70h510" stroke="#354150"/><g class="mono" font-size="11.5"><text x="212" y="100" fill="#8998ad" xml:space="preserve">  func matchaLatte() Drink {</text><rect x="204" y="108" width="494" height="20" fill="#3a1f24"/><text x="212" y="122" fill="#ffadb3" xml:space="preserve">-   price := 500</text><rect x="204" y="130" width="494" height="20" fill="#3a1f24"/><text x="212" y="144" fill="#ffadb3" xml:space="preserve">-   return Drink{"Matcha", price}</text><rect x="204" y="152" width="494" height="20" fill="#182012"/><text x="212" y="166" fill="#bde991" xml:space="preserve">+   price := 550</text><rect x="204" y="174" width="494" height="20" fill="#182012"/><text x="212" y="188" fill="#bde991" xml:space="preserve">+   name := "Matcha latte"</text><rect x="204" y="196" width="494" height="20" fill="#182012"/><text x="212" y="210" fill="#bde991" xml:space="preserve">+   logPrice(name, price)</text><rect x="204" y="218" width="494" height="20" fill="#182012"/><text x="212" y="232" fill="#bde991" xml:space="preserve">+   return Drink{name, price}</text><text x="212" y="254" fill="#8998ad" xml:space="preserve">  }</text></g></g>
+  <rect class="yc-active-pane" x="193" y="9" width="516" height="312" rx="10"/>
+  <g class="menu" font-size="11.5">
+    <rect x="96" y="88" width="178" height="182" rx="6" fill="#1f2834" stroke="#3a4759"/>
+    <g fill="#edf1f7"><text x="110" y="108">Open</text><text x="110" y="128">Open in new tab</text><text x="110" y="148">Copy path</text></g>
+    <line x1="102" y1="158" x2="268" y2="158" stroke="#3a4759"/>
+    <rect class="hov" x="100" y="164" width="170" height="20" rx="4" fill="#304530"/>
+    <text x="110" y="178" fill="#a8e312" font-weight="700">ΔShow Diff</text>
+    <text x="110" y="198" fill="#edf1f7">Include in index</text>
+    <line x1="102" y1="208" x2="268" y2="208" stroke="#3a4759"/>
+    <g fill="#edf1f7"><text x="110" y="228">Rename</text><text x="110" y="248">New file</text></g>
+    <text x="110" y="263" fill="#ff8a8a" font-size="0"> </text>
   </g>
-  <g class="expanded">
-    <rect x="20" y="52" width="314" height="148" rx="5" fill="#24303f"/>
-    <text x="32" y="69" font-size="11" fill="#f2ce7e" class="mono">a41c9e2</text>
-    <text x="92" y="69" font-size="12" font-weight="700" fill="#edf1f7">Fix the login redirect</text>
-    <text x="32" y="85" font-size="10" fill="#8998ad">Sam · 12 minutes ago · 2 files</text>
-    <text x="32" y="107" font-size="11" fill="#cad6e6">Send users back to the page they came</text>
-    <text x="32" y="122" font-size="11" fill="#cad6e6">from after they log in.</text>
-    <g class="file-selected"><rect x="26" y="160" width="302" height="22" rx="4" fill="#304530"/></g>
-    <text x="34" y="150" font-size="11" font-weight="700" fill="#f2ce7e" class="mono">M</text>
-    <text x="52" y="150" font-size="11" fill="#edf1f7" class="mono">auth/session.go</text>
-    <text x="290" y="150" font-size="11" fill="#bde991" text-anchor="end" class="mono">+6</text><text x="318" y="150" font-size="11" fill="#ffadb3" text-anchor="end" class="mono">−1</text>
-    <text x="34" y="175" font-size="11" font-weight="700" fill="#f2ce7e" class="mono">M</text>
-    <text x="52" y="175" font-size="11" fill="#edf1f7" class="mono">auth/login.go</text>
-    <text x="290" y="175" font-size="11" fill="#bde991" text-anchor="end" class="mono">+4</text><text x="318" y="175" font-size="11" fill="#ffadb3" text-anchor="end" class="mono">−2</text>
-    <text x="32" y="223" font-size="11" fill="#f2ce7e" class="mono">7d02b55</text>
-    <text x="92" y="223" font-size="12" fill="#cad6e6">Add dark mode toggle</text>
-    <text x="32" y="239" font-size="10" fill="#8998ad">Alex · 3 hours ago · 5 files</text>
-    <text x="32" y="267" font-size="11" fill="#f2ce7e" class="mono">c9e1f03</text>
-    <text x="92" y="267" font-size="12" fill="#cad6e6">Speed up search</text>
-    <text x="32" y="283" font-size="10" fill="#8998ad">Sam · yesterday · 3 files</text>
-  </g>
-  <!-- Diff -->
-  <rect x="354" y="12" width="354" height="296" rx="8" fill="#1b222d"/>
-  <g class="diff">
-    <text x="370" y="38" font-size="12" font-weight="700" fill="#edf1f7" class="mono">auth/login.go</text>
-    <text x="692" y="38" font-size="11" fill="#aab7ca" text-anchor="end" class="mono">a41c9e2</text>
-    <g class="mono" font-size="11">
-      <text x="370" y="72" fill="#8998ad">  func finishLogin(w, r) {</text>
-      <rect x="362" y="80" width="338" height="20" fill="#382b12" opacity="0.6"/>
-      <text x="370" y="94" fill="#ffadb3">-   http.Redirect(w, r, "/", 302)</text>
-      <rect x="362" y="102" width="338" height="20" fill="#382b12" opacity="0.6"/>
-      <text x="370" y="116" fill="#ffadb3">-   return</text>
-      <rect x="362" y="124" width="338" height="20" fill="#182012"/>
-      <text x="370" y="138" fill="#bde991">+   next := safeNext(r)</text>
-      <rect x="362" y="146" width="338" height="20" fill="#182012"/>
-      <text x="370" y="160" fill="#bde991">+   http.Redirect(w, r, next, 302)</text>
-      <rect x="362" y="168" width="338" height="20" fill="#182012"/>
-      <text x="370" y="182" fill="#bde991">+   logLogin(r)</text>
-      <rect x="362" y="190" width="338" height="20" fill="#182012"/>
-      <text x="370" y="204" fill="#bde991">+   return</text>
-      <text x="370" y="226" fill="#8998ad">  }</text>
-    </g>
-  </g>
-  <g class="collapsed"><text x="531" y="164" font-size="12" fill="#8998ad" text-anchor="middle">Expand a commit, then pick a file</text></g>
+  <circle class="rip r1" cx="60" cy="80" r="16" fill="none" stroke="#2f6fde" stroke-width="3"/>
+  <circle class="rip r2" cx="150" cy="174" r="16" fill="none" stroke="#a8e312" stroke-width="3"/>
+  <circle class="rip r3" cx="330" cy="128" r="16" fill="none" stroke="#a8e312" stroke-width="3"/>
+  <circle class="rip r4" cx="300" cy="210" r="16" fill="none" stroke="#a8e312" stroke-width="3"/>
   <path class="pointer" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
 </svg>

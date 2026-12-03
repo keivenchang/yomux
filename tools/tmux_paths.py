@@ -12,7 +12,7 @@ import stat
 import uuid
 
 from tools.instance_isolation import private_directory
-from yomux_lib.infra.transient_paths import remove_exact_tree
+from tools.infra.transient_paths import remove_exact_tree
 
 SHORT_TMPDIR_ENV = "YOMUX_NATIVE_SHORT_TMPDIR"
 NATIVE_ACTION_TMPDIR = "/n"

@@ -126,6 +126,105 @@ def test_test_container_shared_memory_uses_daemon_ram_or_fails_explicitly(capaci
         assert result.stdout == capacity
 
 
+def test_test_container_provisions_private_persistent_go_cache_without_running_docker(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "docker" / "run-tests.sh").read_text()
+    cache_start = source.index("go_test_cache_mount=()")
+    cache_end = source.index('\nif [ -n "$(product_env_print GO_BINARY', cache_start)
+    cache_setup = source[cache_start:cache_end]
+    for guard in (
+        "root.resolve() != root",
+        "not stat.S_ISDIR(metadata.st_mode)",
+        "metadata.st_uid != os.getuid()",
+        "metadata.st_mode & 0o022",
+        "metadata.st_dev == Path('/').stat().st_dev",
+    ):
+        assert guard in cache_setup
+    path_mode_start = source.index("path_mode() {")
+    path_mode_end = source.index("\n}\n", path_mode_start) + len("\n}\n")
+    path_mode = source[path_mode_start:path_mode_end]
+
+    scratch_filesystem = Path("/dev/shm")
+    if not scratch_filesystem.is_dir() or scratch_filesystem.stat().st_dev == Path("/").stat().st_dev:
+        pytest.skip("cache-root contract needs a temporary filesystem distinct from the root filesystem")
+    scratch = Path(tempfile.mkdtemp(prefix="yomux-test-go-cache-", dir=scratch_filesystem))
+    capture = tmp_path / "docker-argv.json"
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    docker_stub = stub_bin / "docker"
+    docker_stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "with open(os.environ['DOCKER_CAPTURE'], 'w', encoding='utf-8') as stream:\n"
+        "    json.dump(sys.argv[1:], stream)\n",
+        encoding="utf-8",
+    )
+    docker_stub.chmod(0o700)
+
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("YOMUX_", "YOLOMUX_"))
+    }
+    environment.update(
+        PATH=f"{stub_bin}:{os.environ['PATH']}",
+        DYN_SCRATCH_ROOT=str(scratch),
+        DOCKER_CAPTURE=str(capture),
+        YOMUX_IMAGE_RUNNER_UID="1000",
+        YOMUX_IMAGE_RUNNER_GID="1000",
+    )
+    script = f'''source "{root / "tools" / "product_environment.sh"}"
+yomux_normalize_environment
+set -euo pipefail
+rootless_docker=1
+image_id=sha256:{"a" * 64}
+IMAGE=test-image
+{path_mode}
+{cache_setup}
+printf '%s\\n' "${{go_test_cache_mount[@]}}" > "$DOCKER_CAPTURE.mount"
+printf '%s\\n' "${{test_env[@]}}" > "$DOCKER_CAPTURE.env"
+'''
+    try:
+        result = subprocess.run(
+            [fixture_executable("bash"), "-c", script],
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+        docker_args = json.loads(capture.read_text(encoding="utf-8"))
+        assert docker_args[:4] == ["run", "--rm", "--network", "none"]
+        assert "--read-only" in docker_args
+        assert "--cap-drop=ALL" in docker_args
+        assert "--security-opt=no-new-privileges" in docker_args
+        assert "--user=0:0" in docker_args
+        assert "-v" in docker_args
+        parent_mount = docker_args[docker_args.index("-v") + 1]
+        cache_parent = scratch / f"yomux-go-test-cache-{os.getuid()}"
+        partition = f"{os.uname().machine}-1-1000-1000-{'a' * 64}"
+        assert parent_mount == f"{cache_parent}:/cache"
+        assert docker_args[-3:] == [partition, "1000", "1000"]
+        provisioning_code = docker_args[docker_args.index("-c") + 1]
+        assert "os.lstat(path)" in provisioning_code
+        assert "stat.S_IMODE(info.st_mode)!=0o700" in provisioning_code
+        assert "os.rename(staging,path)" in provisioning_code
+        assert (cache_parent.stat().st_mode & 0o777) == 0o700
+        assert (cache_parent / ".partition-provision.lock").is_file()
+        assert not (cache_parent / partition).exists(), "the Docker stub must not create a real cache partition"
+        assert capture.with_suffix(capture.suffix + ".mount").read_text().splitlines() == [
+            "-v",
+            f"{cache_parent}/{partition}:/var/cache/yomux-test-go",
+        ]
+        assert capture.with_suffix(capture.suffix + ".env").read_text().splitlines() == [
+            "-e",
+            "YOMUX_TEST_GO_CACHE=/var/cache/yomux-test-go",
+        ]
+    finally:
+        shutil.rmtree(scratch)
+
+
 def _container_cpu_sizing_source(source):
     return source[source.index('cpu_limit="$(product_env_print'):source.index('memory_limit_mb=')]
 

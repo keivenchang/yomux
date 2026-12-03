@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from yomux_lib.local_services.runtime import redact_local_service_text
+from tools.local_services.runtime import redact_local_service_text
 from tools.bazel_execution_contract import execution_event, resolve_execution
 from tools.product_environment import product_env, product_env_name, product_env_names
 from tools.instance_isolation import normalize_yomux_environment

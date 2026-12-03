@@ -7,23 +7,23 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 
-from yomux_lib import settings as settings_module
-from yomux_lib.common import DEFAULT_UPLOAD_FILENAME_TEMPLATE
-from yomux_lib.common import UPLOAD_MAX_BYTES
-from yomux_lib.settings import LEGACY_YOAGENT_DEFAULTS
-from yomux_lib.settings import default_settings
-from yomux_lib.settings import read_settings_file
-from yomux_lib.settings import save_settings
-from yomux_lib.settings import sanitize_settings
-from yomux_lib.settings import settings_catalog
-from yomux_lib.settings import settings_payload
-from yomux_lib.settings import usage_pricing_profile
-from yomux_lib.settings import write_settings_file
-from yomux_lib.web import current_language_pref
-from yomux_lib.web import html_lang_dir_attrs
-from yomux_lib.web import LOGIN_LOCALE_CHOICES
-from yomux_lib.web import login_html
-from yomux_lib.web import save_login_locale
+from tools.workspace import settings as settings_module
+from tools.infra.common import DEFAULT_UPLOAD_FILENAME_TEMPLATE
+from tools.infra.common import UPLOAD_MAX_BYTES
+from tools.workspace.settings import LEGACY_YOAGENT_DEFAULTS
+from tools.workspace.settings import default_settings
+from tools.workspace.settings import read_settings_file
+from tools.workspace.settings import save_settings
+from tools.workspace.settings import sanitize_settings
+from tools.workspace.settings import settings_catalog
+from tools.workspace.settings import settings_payload
+from tools.workspace.settings import usage_pricing_profile
+from tools.workspace.settings import write_settings_file
+from tools.web import current_language_pref
+from tools.web import html_lang_dir_attrs
+from tools.web import LOGIN_LOCALE_CHOICES
+from tools.web import login_html
+from tools.web import save_login_locale
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -162,13 +162,13 @@ def test_usage_pricing_profiles_only_cover_provider_cli_sources():
     assert usage_pricing_profile(configured, provider="openai", execution_source="codex") == "subscription"
     assert usage_pricing_profile(configured, provider="openai", execution_source="codex", observed_at=123.0) == "subscription"
     assert usage_pricing_profile(configured, provider="anthropic", execution_source="claude") == "subscription"
-    assert usage_pricing_profile(configured, provider="openai", execution_source="YO!agent", endpoint="yoagent") == "subscription"
+    assert usage_pricing_profile(configured, provider="openai", execution_source="YO!Agent", endpoint="yoagent") == "subscription"
     assert usage_pricing_profile(configured, provider="openai", execution_source="AI Summary", endpoint="codex-exec") == "subscription"
     assert usage_pricing_profile(configured, provider="openai", execution_source="Image tool", endpoint="images") == "default"
     assert usage_pricing_profile(configured, provider="openai", execution_source="Responses", endpoint="responses") == "default"
     configured["yoagent"] = {"invocation": "api-key"}
-    assert usage_pricing_profile(configured, provider="openai", execution_source="YO!agent", endpoint="yoagent") == "default"
-    assert usage_pricing_profile(configured, provider="anthropic", execution_source="YO!agent", endpoint="yoagent") == "default"
+    assert usage_pricing_profile(configured, provider="openai", execution_source="YO!Agent", endpoint="yoagent") == "default"
+    assert usage_pricing_profile(configured, provider="anthropic", execution_source="YO!Agent", endpoint="yoagent") == "default"
     assert usage_pricing_profile({"cost": {"openai_pricing_profile": "invalid"}}, provider="openai", execution_source="codex") == "default"
 
 
@@ -299,7 +299,7 @@ def test_legacy_yoagent_default_prompts_migrate_without_overwriting_custom_text(
 
     assert "background-watch the target transcript or visible pane" in defaults["system_prompt"]
     assert "Native resume channels are not a substitute for sending to that pane" in defaults["system_prompt"]
-    assert "YO!agent is the orchestrator" in defaults["system_prompt"]
+    assert "YO!Agent is the orchestrator" in defaults["system_prompt"]
     assert "do not reveal target-session identities to each other" in defaults["system_prompt"]
     assert "clean task/question rather than a routing transcript" in defaults["system_prompt"]
     assert "Address that target directly as `you`" in defaults["system_prompt"]
@@ -314,7 +314,7 @@ def test_legacy_yoagent_default_prompts_migrate_without_overwriting_custom_text(
     assert custom["yoagent"]["format"] == defaults["format"]
 
     stale_reset = sanitize_settings({"yoagent": {
-        "system_prompt": "You are YO!agent, a concise assistant for YOmux. Help users operate YOmux using the supplied concepts and report only from the supplied agent activity context. Write like a normal human status update, not a metadata list. Answer the user's question directly and helpfully. Prioritize the most recent and important work, blockers, PRs, CI, dirty repos, and likely next actions. Do not mention session ids, per-session details, or a session-by-session inventory unless the user explicitly asks about a session, asks to list/enumerate sessions, or asks for all sessions. Do not run tools or inspect ~/.claude, ~/.codex, transcript directories, or any filesystem path. Do not invent missing facts.",
+        "system_prompt": "You are YO!Agent, a concise assistant for YOmux. Help users operate YOmux using the supplied concepts and report only from the supplied agent activity context. Write like a normal human status update, not a metadata list. Answer the user's question directly and helpfully. Prioritize the most recent and important work, blockers, PRs, CI, dirty repos, and likely next actions. Do not mention session ids, per-session details, or a session-by-session inventory unless the user explicitly asks about a session, asks to list/enumerate sessions, or asks for all sessions. Do not run tools or inspect ~/.claude, ~/.codex, transcript directories, or any filesystem path. Do not invent missing facts.",
         "intro": "Use the live AI agent activity only as much as the user asked for. If the user is unsure what to do, recommend what to work on next based on freshness, importance, blockers, PR/CI state, dirty repos, and changed files. Keep stale or old work out of the default answer unless it changes the recommendation or the user explicitly asks for sessions.",
         "format": "Reply in Markdown. Default shape: a short direct answer, then optional bullets for the top relevant topics or next actions. Do not include session ids, per-session headings, or one item per session unless the user asks about a specific session or asks to list/enumerate/show all sessions. When the user explicitly asks for sessions, use one numbered item per session/topic, with a bold title and one or two short factual sub-bullets.",
     }})
@@ -487,7 +487,7 @@ def test_settings_round_trip_with_atomic_template(tmp_path):
     assert "ask agent 1 to" in payload["settings"]["yoagent"]["system_prompt"]
     assert "ask agent 1 to <do ...>" in payload["settings"]["yoagent"]["system_prompt"]
     assert "send only the task/question meant for that target" in payload["settings"]["yoagent"]["system_prompt"]
-    assert "YO!agent is the orchestrator" in payload["settings"]["yoagent"]["system_prompt"]
+    assert "YO!Agent is the orchestrator" in payload["settings"]["yoagent"]["system_prompt"]
     assert "do not ask one target session to contact another target session directly" in payload["settings"]["yoagent"]["system_prompt"]
     assert "do not reveal target-session identities to each other" in payload["settings"]["yoagent"]["system_prompt"]
     assert "Direct agent-to-agent relay or chaining is rare" in payload["settings"]["yoagent"]["system_prompt"]
@@ -649,6 +649,17 @@ def test_summary_settings_reject_invalid_backend_defaults():
     assert sanitized["summary"]["codex_service_tier"] == "fast"
     assert sanitized["summary"]["lookback_seconds"] == 60
     assert sanitized["summary"]["timeout_seconds"] == 3600
+
+
+@pytest.mark.parametrize("effort", ["medium", "ultra", "invalid"])
+def test_tabber_codex_effort_is_coerced_for_selected_model(effort):
+    coerced = []
+    sanitized = sanitize_settings({"tabber": {"codex_model": "gpt-6-luna", "codex_effort": effort}}, coerced)
+    model = settings_module.YOAGENT_CODEX_MODEL_CATALOG["gpt-6-luna"]
+    generic = effort if effort in settings_module.SETTING_CHOICES["tabber", "codex_effort"] else default_settings()["tabber"]["codex_effort"]
+    expected = generic if generic in model["effort_options"] else model["default_effort"]
+    assert sanitized["tabber"]["codex_effort"] == expected
+    assert ("tabber.codex_effort" in coerced) == (expected != effort)
 
 
 def test_preferences_source_paths_are_in_backend_catalog():

@@ -153,6 +153,9 @@ func TestNativePreauthLocaleAndAppearance(t *testing.T) {
 				if !strings.Contains(string(body), `data-locale-value="`+spec.Code+`" aria-selected="true"`) {
 					t.Fatal("picker lost current locale")
 				}
+				if setup && spec.Code == "zh-Hant" && !strings.Contains(string(body), "目前尚無帳戶。請開啟伺服器終端機或記錄檔中顯示的一次性設定連結") {
+					t.Fatal("setup instructions were not translated into Traditional Chinese")
+				}
 				if !setup && !strings.Contains(string(body), `class="login-theme-light login-accent-blue"`) {
 					t.Fatal("saved appearance lost")
 				}
@@ -441,10 +444,24 @@ func TestNativeRequestLocalePreferenceUsesSavedLanguageAndValidatesCookies(t *te
 			t.Fatalf("cookie %q lost first-paint language %s", example.cookies, example.want)
 		}
 	}
+	body, err := s.renderPreauthPage(httptest.NewRequest(http.MethodGet, "/login", nil), false, "/", "Invalid username or password.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alertStart := strings.Index(string(body), `<div class="login-error" role="alert"><div class="login-error-message">Invalid username or password.</div>`)
+	if alertStart < 0 {
+		t.Fatal("login error was not rendered in its alert container")
+	}
+	alert := string(body)[alertStart:]
+	helpStart := strings.Index(alert, `<p class="login-password-help">`)
+	alertEnd := strings.Index(alert, `</p></div>`)
+	if helpStart < 0 || alertEnd < helpStart || !strings.Contains(alert[:alertEnd], `<code>yomux passwd</code>.`) {
+		t.Fatal("password change hint was not rendered inside the login alert")
+	}
 	if err := os.WriteFile(filepath.Join(s.config, "settings.yaml"), []byte("general: ["), 0600); err != nil {
 		t.Fatal(err)
 	}
-	body, err := s.renderPreauthPage(httptest.NewRequest(http.MethodGet, "/login", nil), false, "/", "")
+	body, err = s.renderPreauthPage(httptest.NewRequest(http.MethodGet, "/login", nil), false, "/", "")
 	if err != nil || !strings.Contains(string(body), `lang="en"`) {
 		t.Fatalf("malformed settings prevented default login shell: %v", err)
 	}

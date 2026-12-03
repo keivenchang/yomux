@@ -1845,6 +1845,248 @@ func TestScanTranscriptByteBudgetBoundsOversizedLineAndCancellation(t *testing.T
 	}
 }
 
+func oversizedCodexCompactedLine(t *testing.T, fillerBytes int) []byte {
+	t.Helper()
+	latest, err := json.Marshal(map[string]any{
+		"timestamp": 10.0,
+		"type":      "token_usage_record",
+		"payload": map[string]any{
+			"thread_id":   "fixture-thread",
+			"model":       "gpt-fixture",
+			"effort":      "high",
+			"response_id": "response-before-compaction",
+			"thread_token_usage": map[string]any{
+				"input_tokens": 110.0, "cached_input_tokens": 50.0, "output_tokens": 20.0,
+			},
+			"usage": map[string]any{
+				"input_tokens": 10.0, "cached_input_tokens": 5.0, "output_tokens": 2.0,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := make([]byte, 0, fillerBytes+len(latest)+96)
+	line = append(line, `{"type":"compacted","payload":{"replacement_history":[{"type":"message","content":"`...)
+	line = append(line, strings.Repeat("x", fillerBytes)...)
+	line = append(line, `"}],"latest_token_usage_record":`...)
+	line = append(line, latest...)
+	line = append(line, '}', '}', '\n')
+	return line
+}
+
+func TestScanTranscriptOversizedCodexCompactionResumesWithProjectedBaseline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "compacted.jsonl")
+	line := oversizedCodexCompactedLine(t, 9<<20)
+	if err := os.WriteFile(path, line, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := TranscriptSource{Path: path, Provider: "codex", ThreadID: "fixture-thread"}
+	state := &TranscriptScannerState{}
+	cycles := 0
+	var atoms []UsageAtom
+	for state.Offset < int64(len(line)) {
+		cycles++
+		if cycles > 32 {
+			t.Fatalf("oversized compaction did not finish after bounded scans: %+v", *state)
+		}
+		result, err := ScanTranscript(source, state, TranscriptScanOptions{MaxBytes: 1 << 20, MaxRecords: 10})
+		if err != nil {
+			t.Fatalf("cycle %d oversized compaction scan: %v", cycles, err)
+		}
+		if result.Receipt == nil {
+			t.Fatalf("cycle %d omitted resumable receipt: %+v", cycles, result)
+		}
+		atoms = append(atoms, result.Atoms...)
+		result.Receipt.Commit()
+	}
+	if cycles < 2 || state.CodexSequence != 1 {
+		t.Fatalf("resumed compaction cycles=%d sequence=%d, want multiple cycles and one physical record", cycles, state.CodexSequence)
+	}
+	if got := totalQuantity(atoms, "input"); got != 10 {
+		t.Fatalf("projected compaction input transition = %g, want 10", got)
+	}
+	if got := totalQuantity(atoms, "output"); got != 2 {
+		t.Fatalf("projected compaction output transition = %g, want 2", got)
+	}
+	if got := state.CodexUsageDomains["thread"]["output_tokens"]; got != 20 {
+		t.Fatalf("projected compaction thread baseline = %g, want 20", got)
+	}
+}
+
+func TestScanTranscriptOversizedCodexCompactionFinalCRCompletesAtSnapshotEOF(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "compacted-final-cr.jsonl")
+	line := oversizedCodexCompactedLine(t, transcriptMaxPendingLineBytes+1)
+	line[len(line)-1] = '\r'
+	if err := os.WriteFile(path, line, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := TranscriptSource{Path: path, Provider: "codex", ThreadID: "fixture-thread"}
+	state := &TranscriptScannerState{}
+	cycles := 0
+	var atoms []UsageAtom
+	for state.Offset < int64(len(line)) {
+		cycles++
+		if cycles > 32 {
+			t.Fatalf("final-CR oversized compaction did not finish after bounded scans: %+v", *state)
+		}
+		result, err := ScanTranscript(source, state, TranscriptScanOptions{MaxBytes: 1 << 20, MaxRecords: 10})
+		if err != nil {
+			t.Fatalf("cycle %d final-CR oversized compaction scan: %v", cycles, err)
+		}
+		if result.Receipt == nil {
+			t.Fatalf("cycle %d omitted resumable receipt: %+v", cycles, result)
+		}
+		atoms = append(atoms, result.Atoms...)
+		result.Receipt.Commit()
+	}
+	if cycles < 2 || state.Offset != int64(len(line)) || state.DiscardingLine || state.CodexSequence != 1 {
+		t.Fatalf("final-CR compaction state after %d cycles = %+v", cycles, *state)
+	}
+	if got := totalQuantity(atoms, "input"); got != 10 {
+		t.Fatalf("final-CR projected input transition = %g, want 10", got)
+	}
+}
+
+func TestScanTranscriptOversizedClaudeLineSkipsThenParsesFollowingUsageOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oversized-claude.jsonl")
+	oversized := []byte(`{"type":"assistant","message":{"id":"oversized","usage":{"input_tokens":999,"output_tokens":999},"padding":"`)
+	oversized = append(oversized, strings.Repeat("x", 2*transcriptMaxPendingLineBytes+1)...)
+	oversized = append(oversized, []byte(`"}}`)...)
+	following, err := json.Marshal(usageClaude(2, "following-usage", 3, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := append(oversized, '\n')
+	content = append(content, following...)
+	content = append(content, '\n')
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := TranscriptSource{Path: path, Provider: "claude", ThreadID: "fixture-thread"}
+	state := &TranscriptScannerState{}
+	first, err := ScanTranscript(source, state, TranscriptScanOptions{MaxBytes: 10 << 20, MaxRecords: 10})
+	if err != nil {
+		t.Fatalf("first bounded scan: %v", err)
+	}
+	if first.Receipt == nil || len(first.Atoms) != 0 {
+		t.Fatalf("first bounded scan = %+v, want an empty resumable receipt", first)
+	}
+	first.Receipt.Commit()
+	if state.Offset != 0 || !state.DiscardingLine || state.DiscardLineBytes <= transcriptMaxPendingLineBytes || len(state.PendingLine) != 0 {
+		t.Fatalf("first bounded scan state offset=%d discarding=%t discarded_bytes=%d pending_bytes=%d", state.Offset, state.DiscardingLine, state.DiscardLineBytes, len(state.PendingLine))
+	}
+	second, err := ScanTranscript(source, state, TranscriptScanOptions{MaxBytes: 16 << 20, MaxRecords: 10})
+	if err != nil {
+		t.Fatalf("second bounded scan: %v", err)
+	}
+	if second.Receipt == nil || second.RecordsParsed != 2 || state.Offset == int64(len(content)) {
+		t.Fatalf("second bounded scan records=%d receipt=%t offset=%d, want oversized skip and following record", second.RecordsParsed, second.Receipt != nil, state.Offset)
+	}
+	if len(second.Atoms) != 2 || totalQuantity(second.Atoms, "input") != 3 || totalQuantity(second.Atoms, "output") != 1 {
+		t.Fatalf("following usage was not parsed exactly once: atoms=%#v", second.Atoms)
+	}
+	second.Receipt.Commit()
+	if state.Offset != int64(len(content)) || state.DiscardingLine || state.ClaudeSequence != 2 {
+		t.Fatalf("completed scanner state = %+v", *state)
+	}
+	unchanged, err := ScanTranscript(source, state, TranscriptScanOptions{MaxBytes: 16 << 20, MaxRecords: 10})
+	if err != nil || len(unchanged.Atoms) != 0 {
+		t.Fatalf("unchanged replay emitted %d atoms, err=%v", len(unchanged.Atoms), err)
+	}
+}
+
+func TestDiscardedCodexCompactionTracksDirectPathAcrossEverySplit(t *testing.T) {
+	latest, err := json.Marshal(usageCodexTokenUsageRecord(10, "fixture-thread", 10, 2, 4, 110, 50, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := []byte(fmt.Sprintf(`{"type":"compacted","payload":{"replacement_history":[{"latest_token_usage_record":{"type":"decoy","payload":{"usage":{"input_tokens":999}}},"note":"🧪"}],"latest_token_usage_record":%s}}`, latest))
+	for split := 0; split <= len(line); split++ {
+		state := TranscriptScannerState{DiscardingLine: true}
+		if err := observeDiscardedCodexLine(&state, line[:split]); err != nil {
+			t.Fatalf("split %d prefix: %v", split, err)
+		}
+		if err := observeDiscardedCodexLine(&state, line[split:]); err != nil {
+			t.Fatalf("split %d suffix: %v", split, err)
+		}
+		if !state.DiscardJSONRootDone || !state.DiscardJSONCompacted || !state.DiscardLineProjectionDone {
+			t.Fatalf("split %d did not finish direct projection: %+v", split, state)
+		}
+		var projected map[string]any
+		if err := json.Unmarshal(state.DiscardLineProjection, &projected); err != nil {
+			t.Fatalf("split %d projected JSON: %v", split, err)
+		}
+		if projected["type"] != "token_usage_record" {
+			t.Fatalf("split %d selected nested decoy projection: %#v", split, projected)
+		}
+	}
+}
+
+func TestDiscardedCodexCompactionRejectsMalformedBytesAroundProjection(t *testing.T) {
+	latest, err := json.Marshal(usageCodexTokenUsageRecord(10, "fixture-thread", 10, 2, 4, 110, 50, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := []byte(`{"type":"compacted","payload":{"replacement_history":[{"note":"`)
+	separator := []byte(`"}],"latest_token_usage_record":`)
+	ending := []byte(`}}`)
+	before := append(append(append([]byte(nil), prefix...), 0xff), separator...)
+	before = append(before, latest...)
+	before = append(before, ending...)
+	after := append(append(append([]byte(nil), prefix...), []byte(`valid`)...), separator...)
+	after = append(after, latest...)
+	after = append(after, []byte(`,"note":"`)...)
+	after = append(after, 0xff)
+	after = append(after, []byte(`"}}`)...)
+	cases := map[string][]byte{"before projection": before, "after projection": after}
+	for name, input := range cases {
+		t.Run(name, func(t *testing.T) {
+			state := TranscriptScannerState{DiscardingLine: true}
+			if err := observeDiscardedCodexLine(&state, input); err == nil {
+				t.Fatal("malformed UTF-8 outside the projection was accepted")
+			}
+		})
+	}
+}
+
+func TestDiscardedCodexCompactionUsesSharedForkSuppressionTombstones(t *testing.T) {
+	line := oversizedCodexCompactedLine(t, 0)
+	state := TranscriptScannerState{DiscardingLine: true, CodexSuppressForkHistory: true}
+	if err := observeDiscardedCodexLine(&state, bytes.TrimSuffix(line, []byte{'\n'})); err != nil {
+		t.Fatalf("observe compacted row: %v", err)
+	}
+	var result TranscriptScanResult
+	source := TranscriptSource{Provider: "codex", ThreadID: "fixture-thread"}
+	if err := finishDiscardedCodexLine(source, &state, TranscriptScanOptions{}, &result); err != nil {
+		t.Fatalf("finish compacted row: %v", err)
+	}
+	if len(result.Atoms) != 0 || len(result.Tombstones) == 0 {
+		t.Fatalf("fork suppression atoms=%d tombstones=%d, want no atoms and preserved tombstones", len(result.Atoms), len(result.Tombstones))
+	}
+	var input float64
+	for _, tombstone := range result.Tombstones {
+		if tombstone.Direction == "input" {
+			input += tombstone.Quantity
+		}
+	}
+	if input != 10 {
+		t.Fatalf("suppressed fork tombstone input = %g, want 10", input)
+	}
+
+	repairState := TranscriptScannerState{DiscardingLine: true, CodexSuppressForkHistory: true}
+	if err := observeDiscardedCodexLine(&repairState, bytes.TrimSuffix(line, []byte{'\n'})); err != nil {
+		t.Fatalf("observe repair-only compacted row: %v", err)
+	}
+	var repairResult TranscriptScanResult
+	if err := finishDiscardedCodexLine(source, &repairState, TranscriptScanOptions{CodexForkRepairOnly: true}, &repairResult); err != nil {
+		t.Fatalf("finish repair-only compacted row: %v", err)
+	}
+	if len(repairResult.Atoms) != 0 || len(repairResult.Tombstones) == 0 {
+		t.Fatalf("repair-only compacted row atoms=%d tombstones=%d, want no atoms and preserved tombstones", len(repairResult.Atoms), len(repairResult.Tombstones))
+	}
+}
+
 func TestScanTranscriptCountsIntegrityReadsWithinByteBudget(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "integrity.jsonl")
 	writeJSONL(t, path, usageClaude(1, "integrity", 2, 1))

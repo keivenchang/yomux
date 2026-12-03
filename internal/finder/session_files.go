@@ -37,9 +37,13 @@ func (s *Service) SessionFiles(ctx context.Context, session string, roots []stri
 }
 
 type sessionFilesPhaseMetrics struct {
-	mu              sync.Mutex
-	resolution, git time.Duration
+	mu               sync.Mutex
+	resolution, git  time.Duration
+	repositoryBuilds int
+	gitCommands      int
 }
+
+type sessionFilesMetricsContextKey struct{}
 
 func (m *sessionFilesPhaseMetrics) add(resolution, git time.Duration) {
 	if m == nil {
@@ -49,6 +53,30 @@ func (m *sessionFilesPhaseMetrics) add(resolution, git time.Duration) {
 	m.resolution += resolution
 	m.git += git
 	m.mu.Unlock()
+}
+
+func (m *sessionFilesPhaseMetrics) addGitCommand() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.gitCommands++
+	m.mu.Unlock()
+}
+
+func (m *sessionFilesPhaseMetrics) addRepositoryBuild() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.repositoryBuilds++
+	m.mu.Unlock()
+}
+
+func (m *sessionFilesPhaseMetrics) snapshot() (time.Duration, time.Duration, int, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.resolution, m.git, m.repositoryBuilds, m.gitCommands
 }
 
 type sessionFilesDiscovery struct {
@@ -161,6 +189,7 @@ func (s *Service) sessionFilesTouchedRepositories(ctx context.Context, touched m
 	})
 	groups := make(map[string][]string)
 	leaders := make([]string, 0)
+	leaderKeys := make([]string, 0)
 	for _, directory := range ordered {
 		key := sessionFilesGitMarkerAncestor(directory)
 		if key == "" {
@@ -168,6 +197,7 @@ func (s *Service) sessionFilesTouchedRepositories(ctx context.Context, touched m
 		}
 		if len(groups[key]) == 0 {
 			leaders = append(leaders, directory)
+			leaderKeys = append(leaderKeys, key)
 		}
 		groups[key] = append(groups[key], directory)
 	}
@@ -220,8 +250,7 @@ func (s *Service) sessionFilesTouchedRepositories(ctx context.Context, touched m
 	}
 	// Remaining members normally lie inside their leader's repository. A member that does not,
 	// such as one below an unregistered nested repository, is resolved on its own.
-	for _, leader := range leaders {
-		key := sessionFilesGitMarkerAncestor(leader)
+	for _, key := range leaderKeys {
 		if key == "" {
 			continue
 		}
@@ -363,6 +392,7 @@ func (s *Service) sessionFilesRepositoryViewsBounded(ctx context.Context, discov
 				}
 				resolutionElapsed := time.Since(resolutionStarted)
 				gitStarted := time.Now()
+				discovery.metrics.addRepositoryBuild()
 				view, repositoryErr := s.sessionFilesRepositoryWithScope(workerContext, discovery.session, repo, discovery.fromRef, discovery.toRef, discovery.repoRefs, discovery.touched, scope)
 				discovery.metrics.add(resolutionElapsed, time.Since(gitStarted))
 				if repositoryErr != nil {
@@ -657,7 +687,7 @@ func sessionFilesRepositoryChunk(discovery sessionFilesDiscovery, view sessionFi
 		"from_ref": sessionFilesPayloadRef(discovery.fromRef, "default"),
 		"to_ref":   sessionFilesPayloadRef(discovery.toRef, "base"),
 		"warnings": warnings, "errors": []any{}, "loaded": false,
-		"replace_repo": replace,
+		"replace_repo": replace, "attribution_complete": view.attributionComplete,
 	}
 }
 
@@ -676,21 +706,17 @@ func (s *Service) SessionFilesWithAgentsStream(ctx context.Context, session stri
 }
 func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session string, roots, hints []string, agents []SessionFileAgent, hours float64, fromRef, toRef string, repoRefs map[string]map[string]string, emit func(map[string]any) error) (map[string]any, *Error) {
 	started := time.Now()
+	metrics := &sessionFilesPhaseMetrics{}
+	ctx = context.WithValue(ctx, sessionFilesMetricsContextKey{}, metrics)
 	phases := map[string]any{}
 	firstEmission := time.Duration(0)
-	attributionReady := false
-	completedRepos := make(map[string]bool)
+	streamEmissions := 0
+	requestPartial := false
 	originalEmit := emit
 	if emit != nil {
 		emit = func(chunk map[string]any) error {
-			chunk["attribution_complete"] = attributionReady
-			if attributionReady {
-				repos, _ := chunk["repos"].([]map[string]any)
-				for _, repo := range repos {
-					path, _ := repo["repo"].(string)
-					completedRepos[path] = true
-				}
-			}
+			chunk["preparation"] = s.sessionFilesPreparation(requestPartial)
+			streamEmissions++
 			if firstEmission == 0 {
 				firstEmission = time.Since(started)
 			}
@@ -701,13 +727,14 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 	explicitRoots := sessionFilesExplicitRoots(roots)
 	transcriptsStarted := time.Now()
 	touched, window := s.sessionFileAttributions(ctx, agents, boundedHours)
+	requestPartial = window.partial
 	phases["transcript_ms"] = time.Since(transcriptsStarted).Milliseconds()
 	if ctx.Err() != nil {
 		return nil, cancelled(session)
 	}
 	discovery := sessionFilesDiscovery{
 		session: session, hours: boundedHours, fromRef: fromRef, toRef: toRef, repoRefs: repoRefs,
-		touched: make(map[string]*sessionFileAttribution), repositoryScopes: make(map[string]*gitHistoryScope), metrics: &sessionFilesPhaseMetrics{},
+		touched: make(map[string]*sessionFileAttribution), repositoryScopes: make(map[string]*gitHistoryScope), metrics: metrics,
 	}
 	defer discovery.closeRepositoryScopes()
 	repositoryResolutionStarted := time.Now()
@@ -720,7 +747,7 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 	candidates = append(candidates, explicitRoots...)
 	candidates = append(candidates, hints...)
 	candidates = append(candidates, touchedRepos...)
-	views, viewIndexByRepo, finderErr := s.sessionFilesRepositoryViewsBounded(ctx, discovery, candidates, func(_ int, view sessionFilesRepositoryView) error {
+	views, _, finderErr := s.sessionFilesRepositoryViewsBounded(ctx, discovery, candidates, func(_ int, view sessionFilesRepositoryView) error {
 		if emit == nil {
 			return nil
 		}
@@ -731,7 +758,12 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 	}
 	enrichmentErr := s.enrichSessionFilesViewsStagedBounded(ctx, views, []sessionFilesViewEnricher{
 		s.enrichSessionFilesFileMetadata,
-		s.enrichSessionFilesRepository,
+		func(ctx context.Context, view sessionFilesRepositoryView, scope *gitHistoryScope) sessionFilesRepositoryView {
+			view = s.enrichSessionFilesRepository(ctx, view, scope)
+			view = s.sessionFilesRepositoryViewWithAttribution(ctx, session, view, touched)
+			view.attributionComplete = true
+			return view
+		},
 	}, func(_ int, view sessionFilesRepositoryView) error {
 		if emit == nil {
 			return nil
@@ -744,36 +776,8 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 		}
 		return nil, &Error{Status: http.StatusInternalServerError, Code: "session_files_stream_failed", MessageKey: "common.requestFailed", Path: session, Retryable: true, Message: enrichmentErr.Error()}
 	}
-	attributionReady = true
-	for _, repo := range touchedRepos {
-		index, visible := viewIndexByRepo[repo]
-		if !visible {
-			continue
-		}
-		view, repositoryErr := s.sessionFilesRepositoryViewWithAttribution(ctx, session, cloneSessionFilesRepositoryView(views[index]), touched)
-		if repositoryErr != nil {
-			return nil, repositoryErr
-		}
-		views[index] = view
-		if emit != nil {
-			if err := emit(sessionFilesRepositoryChunk(discovery, view, true)); err != nil {
-				return nil, &Error{Status: 500, Code: "session_files_stream_failed", Message: err.Error()}
-			}
-		}
-	}
 
-	// Completeness belongs to the attribution snapshot captured for this request.
-	// Global preparation retains historical gaps for diagnostics only.
-	preparation := s.AttributionPreparation()
-	preparation.Partial = window.partial
-	if window.partial {
-		if preparation.State == "ready" {
-			preparation.State = "indexing"
-		}
-	} else {
-		preparation.State = "ready"
-		preparation.Error = ""
-	}
+	preparation := s.sessionFilesPreparation(window.partial)
 	if s.attributionIndex == nil || !preparation.Partial {
 		allowed := make(map[string]bool)
 		for _, repo := range touchedRepos {
@@ -806,20 +810,15 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 	for _, warning := range touchedWarnings {
 		payload["warnings"] = append(payload["warnings"].([]any), warning)
 	}
-	if emit != nil {
-		for _, view := range views {
-			if !completedRepos[sessionFilesRepositoryPath(view)] {
-				if err := emit(sessionFilesRepositoryChunk(discovery, view, true)); err != nil {
-					return nil, &Error{Status: 500, Code: "session_files_stream_failed", Message: err.Error()}
-				}
-			}
-		}
-	}
 	phases["first_repository_ms"] = firstEmission.Milliseconds()
 	phases["completion_ms"] = time.Since(started).Milliseconds()
-	phases["repository_resolution_ms"] = discovery.metrics.resolution.Milliseconds()
-	phases["git_work_ms"] = discovery.metrics.git.Milliseconds()
+	resolution, gitWork, repositoryBuilds, gitCommands := discovery.metrics.snapshot()
+	phases["repository_resolution_ms"] = resolution.Milliseconds()
+	phases["git_work_ms"] = gitWork.Milliseconds()
+	phases["git_commands"] = gitCommands
 	phases["repositories"] = len(views)
+	phases["repository_builds"] = repositoryBuilds
+	phases["stream_emissions"] = streamEmissions
 	phases["attributed_paths"] = len(touched)
 	payload["phases"] = phases
 	payload["stretched"] = window.stretched
@@ -832,8 +831,22 @@ func (s *Service) SessionFilesWithAgentsStreamHints(ctx context.Context, session
 	return payload, nil
 }
 
+// Live readiness belongs to the captured request; global history gaps remain diagnostic.
+func (s *Service) sessionFilesPreparation(partial bool) AttributionProgress {
+	preparation := s.AttributionPreparation()
+	preparation.Partial = partial
+	if partial {
+		if preparation.State == "ready" {
+			preparation.State = "indexing"
+		}
+	} else {
+		preparation.State, preparation.Error = "ready", ""
+	}
+	return preparation
+}
+
 // AggregateSessionFiles combines the already-scoped session products into the same aggregate
-// envelope Python returns when /api/session-files omits its session parameter. The server owns
+// envelope returned when /api/session-files omits its session parameter. The server owns
 // session discovery and calls SessionFiles once per live session; this owner only merges the
 // bounded product rows and keeps the single-session and aggregate response shapes aligned.
 func AggregateSessionFiles(payloads []map[string]any, hours float64, fromRef, toRef string) map[string]any {
@@ -948,14 +961,15 @@ func sessionFilesNumber(value any) int {
 }
 
 type sessionFilesRepositoryView struct {
-	files        []map[string]any
-	repo         map[string]any
-	refs         []map[string]any
-	warning      string
-	scope        *gitHistoryScope
-	refsActive   bool
-	selectedFrom string
-	selectedTo   string
+	attributionComplete bool
+	files               []map[string]any
+	repo                map[string]any
+	refs                []map[string]any
+	warning             string
+	scope               *gitHistoryScope
+	refsActive          bool
+	selectedFrom        string
+	selectedTo          string
 }
 
 func sessionFilesRepositoryPath(view sessionFilesRepositoryView) string {
@@ -1530,11 +1544,11 @@ func (s *Service) sessionFileEntryWithAttributionMode(ctx context.Context, sessi
 	return entry, added, removed
 }
 
-func (s *Service) sessionFilesRepositoryViewWithAttribution(ctx context.Context, session string, view sessionFilesRepositoryView, touched map[string]*sessionFileAttribution) (sessionFilesRepositoryView, *Error) {
+func (s *Service) sessionFilesRepositoryViewWithAttribution(ctx context.Context, session string, view sessionFilesRepositoryView, touched map[string]*sessionFileAttribution) sessionFilesRepositoryView {
 	repo, _ := view.repo["repo"].(string)
 	touchedByRel := sessionFileAttributionsForRepo(touched, repo)
 	if len(touchedByRel) == 0 {
-		return view, nil
+		return view
 	}
 	filesByPath := make(map[string]map[string]any, len(view.files))
 	for _, entry := range view.files {
@@ -1597,5 +1611,5 @@ func (s *Service) sessionFilesRepositoryViewWithAttribution(ctx context.Context,
 	view.repo["touched_count"] = len(view.files)
 	view.repo["added"] = added
 	view.repo["removed"] = removed
-	return view, nil
+	return view
 }

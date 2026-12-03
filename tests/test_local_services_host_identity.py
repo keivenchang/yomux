@@ -16,18 +16,18 @@ import pytest
 
 from tests.helpers.child_processes import fork_blocking_child, await_zombie
 from tests.helpers.local_service_records import FixtureLocalServiceRecordBuilder
-from yomux_lib.host_identity import HostIdentity
-from yomux_lib.host_identity import current_host_identity
-from yomux_lib.host_identity import is_current_local_process
-from yomux_lib.infra.process_claims import ProcessClaimLedger
-from yomux_lib.local_services import registry as registry_mod
-from yomux_lib.local_services import lifetime as lifetime_mod
-from yomux_lib.local_services.registry import ProcessTableEntry
-from yomux_lib.local_services.registry import process_record_diagnostic
-from yomux_lib.local_services.registry import shutdown_owned_local_services
-from yomux_lib.local_services.registry import verified_orphan_diagnostics
-from yomux_lib.local_services.runtime import acquire_client_lease
-from yomux_lib.local_services.runtime import reap_dead_client_leases
+from tools.infra.host_identity import HostIdentity
+from tools.infra.host_identity import current_host_identity
+from tools.infra.host_identity import is_current_local_process
+from tools.infra.process_claims import ProcessClaimLedger
+from tools.local_services import registry as registry_mod
+from tools.local_services import lifetime as lifetime_mod
+from tools.local_services.registry import ProcessTableEntry
+from tools.local_services.registry import process_record_diagnostic
+from tools.local_services.registry import shutdown_owned_local_services
+from tools.local_services.registry import verified_orphan_diagnostics
+from tools.local_services.runtime import acquire_client_lease
+from tools.local_services.runtime import reap_dead_client_leases
 
 
 def fixture_identity(*, stable_host_id: str = "host-a") -> HostIdentity:

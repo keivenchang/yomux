@@ -545,7 +545,7 @@ func sessionFilesCachedChunks(payload map[string]any) []map[string]any {
 			"refs_by_repo": map[string]any{repoPath: refs},
 			"from_ref":     payload["from_ref"], "to_ref": payload["to_ref"],
 			"warnings": payload["warnings"], "errors": []any{}, "loaded": false,
-			"attribution_complete": true,
+			"attribution_complete": true, "preparation": payload["preparation"],
 		})
 	}
 	return chunks
@@ -585,7 +585,7 @@ func (s *server) sessionFilesStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stream.close()
 	writeEvent := stream.write
-	if err := writeEvent("start", map[string]any{"session": request.session, "from_ref": request.fromRef, "to_ref": request.toRef, "preparation": s.finder.AttributionPreparation()}); err != nil {
+	if err := writeEvent("start", map[string]any{"session": request.session, "from_ref": request.fromRef, "to_ref": request.toRef}); err != nil {
 		return
 	}
 

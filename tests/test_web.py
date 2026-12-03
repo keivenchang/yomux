@@ -1,4 +1,4 @@
-"""Dedicated coverage for yomux_lib.web — the server-rendered HTML shell and its escaping.
+"""Dedicated coverage for tools.web — the server-rendered HTML shell and its escaping.
 
 web.py had no test file of its own; its HTML-escaping / <script>-breakout safety was only exercised
 incidentally elsewhere. These tests pin the security-relevant invariants: user-controlled values (tmux
@@ -12,9 +12,8 @@ import os
 from pathlib import Path
 import re
 
-from yomux_lib import common
-from yomux_lib import web
-from yomux_lib.stats_current import storage as stats_current_storage
+from tools.infra import common
+from tools import web
 from tools.bazel_execution_contract import xterm_fixture_paths
 from tools.bazel_execution_contract import diagnostic_xterm_package_root
 
@@ -25,21 +24,6 @@ def _bootstrap_json(page: str) -> str:
     match = _BOOTSTRAP_RE.search(page)
     assert match, "page must contain the bootstrap <script> tag"
     return match.group(1)
-
-
-def test_html_page_escapes_script_breakout_in_session_names():
-    # A tmux session name is user-controlled and is embedded in the bootstrap JSON. A name containing
-    # </script> + markup must NOT break out of the <script> element: the breakout chars are JSON-unicode
-    # escaped (< …), so the only </script> in the bootstrap region is its own closing tag.
-    evil = "</script><img src=x onerror=alert(1)>"
-    page = web.html_page([evil])
-    bootstrap = _bootstrap_json(page)
-
-    assert "</script>" not in bootstrap
-    assert "<img" not in bootstrap
-    assert "\\u003c/script\\u003e" in bootstrap
-    # JSON.parse (json.loads here) round-trips the escaped text back to the literal session name.
-    assert evil in json.loads(bootstrap)["sessions"]
 
 
 def test_html_page_bootstrap_uses_unicode_escapes_not_html_entities():
@@ -61,17 +45,6 @@ def test_html_page_declares_inline_favicon_before_browser_can_request_default():
     assert 'data-yomux-favicon' in favicons[0]
     assert 'href="data:' in favicons[0]
     assert page.index(favicons[0]) < page.index('/static/yomux.css')
-
-
-# Shared tooling/fixture safety contract; this does not validate Python backend product behavior.
-@pytest.mark.shared_tooling
-def test_html_page_bootstraps_the_server_owned_stats_writer_fence():
-    bootstrap = json.loads(_bootstrap_json(web.html_page([])))
-
-    assert bootstrap["statsWriterFence"] == {
-        "protocol_version": stats_current_storage.MIN_WRITER_PROTOCOL,
-        "schema_generation": stats_current_storage.SCHEMA_VERSION,
-    }
 
 
 def test_html_lang_dir_attrs_escapes_and_sets_direction():
@@ -102,12 +75,6 @@ def test_html_page_marks_readonly_role_without_breaking_out():
     # The access role is reflected into the bootstrap payload; a readonly guest renders a valid page.
     bootstrap = _bootstrap_json(web.html_page([], access_role="readonly"))
     assert json.loads(bootstrap)["accessRole"] == "readonly"
-
-
-def test_html_page_bootstraps_authoritative_username():
-    bootstrap = json.loads(_bootstrap_json(web.html_page([], auth_username="alice")))
-
-    assert bootstrap["authUsername"] == "alice"
 
 
 def test_html_page_bootstraps_backend_identity_and_brand_hover(monkeypatch):

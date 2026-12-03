@@ -42,13 +42,13 @@ from tests.isolated_dev_server import server_entrypoint_arguments
 from tests.isolated_dev_server import wait_until_serving
 from tests.tmux_runtime import start_isolated_tmux_runtime
 from tests.tmux_runtime import stop_isolated_tmux_runtime
-from yomux_lib.host_identity import process_start_identity
-from yomux_lib.local_services import registry as local_services_registry
-from yomux_lib.local_services.registry import bounded_process_table
-from yomux_lib.local_services.registry import ProcessTableEntry
-from yomux_lib.local_services.registry import process_spawn_generation
-from yomux_lib.local_services.registry import SpawnOwnershipProof
-from yomux_lib.local_services.registry import SpawnProcessOwnership
+from tools.infra.host_identity import process_start_identity
+from tools.local_services import registry as local_services_registry
+from tools.local_services.registry import bounded_process_table
+from tools.local_services.registry import ProcessTableEntry
+from tools.local_services.registry import process_spawn_generation
+from tools.local_services.registry import SpawnOwnershipProof
+from tools.local_services.registry import SpawnProcessOwnership
 
 
 pytestmark = pytest.mark.socket

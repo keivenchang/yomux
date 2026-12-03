@@ -82,7 +82,7 @@ const backendHealthFailureThreshold = 3;
 // Six service names in a topbar chip is a wall nobody reads; "and 2 more" is the readable form.
 const backendHealthResourceLimit = 8;
 const backendHealthNamedResourceLimit = 1;
-// The states the observer publishes (yomux_lib/backend_health/store.py BACKEND_HEALTH_STATES).
+// Backend health states published by the Go server's system-status response.
 // `starting` and `ready` are not failures and must never raise the indicator, or every page load
 // during startup shows a warning. Everything else is a failure at one of two severities.
 const backendHealthDownStates = Object.freeze(['down', 'upgrade_required']);
@@ -1095,8 +1095,16 @@ function scheduleApiOperationStatusPoll(record, delayMs = 250) {
     record.statusPollTimer = null;
     if (record.phase !== 'accepted' || !apiOperationState.waiters.has(record.id)) return;
     try {
-      const response = await apiFetch(record.statusUrl, {cache: 'no-store'}, {recordDebug: false});
+      const url = `${record.statusUrl}${record.statusUrl.includes('?') ? '&' : '?'}view=event`;
+      const response = await apiFetch(url, {cache: 'no-store'}, {recordDebug: false});
       const payload = await response.json().catch(() => ({}));
+      // view=event answers 200 with the exact operation_terminal envelope the stream delivers, so the
+      // fallback poll and the stream converge on one message, and a failed operation's own 4xx stays
+      // in the body instead of surfacing as a failed resource load.
+      if (response.status === 200 && payload?.operation?.id === record.id && payload.result && typeof payload.result === 'object') {
+        applyApiOperationTerminal(payload);
+        return;
+      }
       const state = String(payload?.state || '').toLowerCase();
       if (state === 'ready' || state === 'failed' || state === 'cancelled') {
         // GET /api/operations/{id} returns the terminal result without the operation cursor. The
@@ -2855,7 +2863,7 @@ function agentLabel(kind) {
 const AGENT_CLIENT_SPECS = Object.freeze({
   claude: Object.freeze({label: 'Claude', visible: true, nativeContextMenu: false, restart: true, managedChat: true, autoApprove: true, promptTransport: true, jsonlTranscript: true, urlContinuationLayouts: Object.freeze(['xterm-soft-wrap', 'hanging-indent'])}),
   codex: Object.freeze({label: 'Codex', visible: true, nativeContextMenu: false, restart: true, managedChat: true, autoApprove: true, promptTransport: true, jsonlTranscript: true, urlContinuationLayouts: Object.freeze(['xterm-soft-wrap', 'hanging-indent'])}),
-  // TODO(OpenCode): enable these capabilities only after their transport and safety contracts are implemented.
+  // OpenCode stays off for restart, managed chat, auto-approve, and prompt transport until each has a transport and safety contract.
   opencode: Object.freeze({label: 'OpenCode', visible: true, nativeContextMenu: true, restart: false, managedChat: false, autoApprove: false, promptTransport: false, jsonlTranscript: false, urlContinuationLayouts: Object.freeze(['xterm-soft-wrap', 'hanging-indent', 'repeated-gutter', 'quote-gutter'])}),
 });
 
@@ -3641,7 +3649,7 @@ function writeStoredTabMetaVisible(value) {
   storageSet(tabMetaStorageKey, value ? '1' : '0');
 }
 
-// Legacy share/deeplink marker from the old merged YO!info/YO!agent pane.
+// Legacy share/deeplink marker from the old merged YO!info/YO!Agent pane.
 function normalizedInfoSubTab(value) {
   return value === 'yoagent' ? 'yoagent' : 'info';
 }
@@ -3897,7 +3905,7 @@ function writeStoredFileExplorerIndexedDirs() {
 
 // A synchronous SHA-256 over a string's UTF-8 bytes, returning the lowercase hex digest. The
 // search-progress bus keys every root by the server's opaque digest sha256(canonical_root_key)[:16]
-// (yomux_lib/search/file_index.py::_root_scope_id): a filesystem path in a signal's payload would
+// (tools/search/file_index.py::_root_scope_id): a filesystem path in a signal's payload would
 // disclose one client's directory to every other client on the globally-fanned-out bus, so the frame
 // carries only the digest. The browser recomputes the SAME digest from a snapshot's root_realpath to
 // correlate a path-free progress signal back to the root it searched. crypto.subtle.digest is async
@@ -5262,11 +5270,8 @@ function restorePreviewEmbeddedScrollPosition(container, frame, position) {
   if (!element) return false;
   const coordinates = position || container?._previewEmbeddedScrollPosition;
   if (!coordinates) return true;
-  container._previewEmbeddedScrollPosition = {
-    top: Number(coordinates.top || 0),
-    left: Number(coordinates.left || 0),
-  };
-  restoreElementScrollPosition(element, container._previewEmbeddedScrollPosition.top, container._previewEmbeddedScrollPosition.left, {
+  delete container._previewEmbeddedScrollPosition;
+  restoreElementScrollPosition(element, Number(coordinates.top || 0), Number(coordinates.left || 0), {
     owner: 'html-preview-render-restore',
     previewSurface: 'html',
     previewOwner: container,
@@ -7602,23 +7607,302 @@ async function copyMarkdownPreviewImageToClipboard(image, button) {
   }, {button, statusText: t('status.copiedImage', {name: image?.alt || 'image'})});
 }
 
-function appendImageContextMenuItems(menu, image, closeMenu) {
-  appendContextMenuButton(menu, t('contextmenu.copyImage'), button => copyMarkdownPreviewImageToClipboard(image, button), closeMenu);
-  appendContextMenuButton(menu, t('contextmenu.copyUrl'), button => copyTextWithFeedback(image?.dataset?.originalSrc || image?.currentSrc || image?.src || '', {button}), closeMenu);
+// The menu names the picture (its file path when the editor resolved one, else its URL) and offers
+// a real browser download, since the custom menu replaces the browser's own "Save image as".
+function appendContextMenuImageSourceLabel(menu, source) {
+  if (!source) return;
+  const label = document.createElement('div');
+  label.className = 'context-menu-image-source';
+  label.setAttribute('role', 'presentation');
+  label.textContent = source;
+  label.title = source;
+  menu.appendChild(label);
 }
 
-function showImageContextMenu(image, x, y) {
+// options.path names a file the caller resolved itself; options.embedSvg, when given, replaces the
+// SVG file reference with the drawing's own markup in the document; options.resize, when given, writes
+// the {width, height} chosen in the picture size dialog.
+function appendImageContextMenuItems(menu, image, closeMenu, options = {}) {
+  const url = image?.currentSrc || image?.src || '';
+  const path = options.path || image?.dataset?.resolvedPath || '';
+  const source = path || image?.dataset?.originalSrc || url;
+  appendContextMenuImageSourceLabel(menu, source);
+  // Download names the file like a drag out of the editor and Save As do: fileEditorImageCarried owns the
+  // name, and its dated fallback is chosen only when Download is clicked.
+  const carried = fileEditorImageCarried?.({imagePath: path, imageSrc: image?.dataset?.originalSrc || url, imageAlt: image?.alt || ''});
+  if (url) appendContextMenuButton(menu, t('common.download'), () => downloadContextMenuUrl(url, source, carried?.name), closeMenu);
+  if (typeof options.embedSvg === 'function') appendContextMenuButton(menu, t('contextmenu.embedSvg'), () => options.embedSvg(), closeMenu);
+  appendPictureResizeMenuItem(menu, image, options.resize, closeMenu);
+  appendContextMenuButton(menu, t('contextmenu.copyImage'), button => copyMarkdownPreviewImageToClipboard(image, button), closeMenu);
+  if (path) appendContextMenuButton(menu, t('contextmenu.copyPath'), button => copyTextWithFeedback(path, {button}), closeMenu);
+  appendContextMenuButton(menu, t('contextmenu.copyUrl'), button => copyTextWithFeedback(image?.dataset?.originalSrc || url, {button}), closeMenu);
+}
+
+function contextMenuDownloadName(source, fallback = 'image') {
+  const name = String(source || '').split(/[?#]/)[0].split('/').filter(Boolean).pop() || fallback;
+  try { return decodeURIComponent(name); } catch (_error) { return name; }
+}
+
+function downloadContextMenuUrl(url, source, name = '') {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name || contextMenuDownloadName(source);
+  anchor.rel = 'noopener';
+  anchor.hidden = true;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function showImageContextMenu(image, x, y, options = {}) {
   closeTerminalContextMenu();
   closeFileContextMenu();
   closeSessionContextMenu();
   const menu = document.createElement('div');
   menu.className = 'terminal-context-menu markdown-preview-context-menu';
-  appendImageContextMenuItems(menu, image, () => linkContextMenu.close());
+  appendImageContextMenuItems(menu, image, () => linkContextMenu.close(), options);
   linkContextMenu.open(menu, x, y);
 }
 
+// Right-click on one of several selected pictures. Only what applies to all of them is offered: Download all,
+// Resize (one size for every picture, as Word does) and Delete all. Copy image, Copy path, Copy URL and
+// Embed SVG describe a single picture, so they are left out. options.resize and options.remove are null
+// when the file cannot be changed, which leaves those two entries out; options.downloads is one callback
+// per picture; options.graphic is the picture whose size prefills the Resize dialog.
+function showPictureSelectionContextMenu(x, y, options) {
+  closeTerminalContextMenu();
+  closeFileContextMenu();
+  closeSessionContextMenu();
+  const menu = document.createElement('div');
+  menu.className = 'terminal-context-menu markdown-preview-context-menu picture-selection-context-menu';
+  menu.setAttribute('role', 'menu');
+  const close = () => linkContextMenu.close();
+  appendContextMenuImageSourceLabel(menu, t('picture.selection.count', {count: options.count}));
+  appendContextMenuButton(menu, t('picture.selection.downloadAll'), () => {
+    for (const download of options.downloads) download();
+  }, close);
+  if (typeof options.resize === 'function') {
+    appendContextMenuButton(menu, t('picture.selection.resizeAll'), async () => {
+      const size = await showPictureSizeDialog(options.graphic, {original: true, percent: options.resize.percent === true});
+      if (size) await options.resize(size);
+    }, close);
+  }
+  if (typeof options.remove === 'function') appendContextMenuButton(menu, t('picture.selection.deleteAll'), () => options.remove(), close);
+  linkContextMenu.open(menu, x, y);
+}
+
+function downloadInlineSvg(name, markup) {
+  const url = URL.createObjectURL(new Blob([standaloneSvgMarkup(markup)], {type: 'image/svg+xml'}));
+  // A drawing with no id or class has no name of its own; it gets the dated name, chosen now.
+  const fileName = name || nextPasteFilename('image/svg+xml');
+  downloadContextMenuUrl(url, fileName, fileName);
+  // The browser reads the blob after this click returns; release it once the download has started.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// An SVG drawn inline in a document has no file or URL; Download saves its own markup.
+function showInlineSvgContextMenu(name, markup, x, y, options = {}) {
+  closeTerminalContextMenu();
+  closeFileContextMenu();
+  closeSessionContextMenu();
+  const menu = document.createElement('div');
+  menu.className = 'terminal-context-menu markdown-preview-context-menu';
+  appendContextMenuImageSourceLabel(menu, name);
+  appendContextMenuButton(menu, t('common.download'), () => downloadInlineSvg(name, markup), () => linkContextMenu.close());
+  appendPictureResizeMenuItem(menu, options.graphic, options.resize, () => linkContextMenu.close());
+  appendContextMenuButton(menu, t('contextmenu.copyText'), button => copyTextWithFeedback(markup, {button}), () => linkContextMenu.close());
+  linkContextMenu.open(menu, x, y);
+}
+
+// A picture size attribute is a whole number of pixels; percentages and other units are left alone.
+function pictureSizeAttribute(value) {
+  const size = String(value ?? '').trim();
+  return /^[1-9]\d*$/.test(size) ? size : null;
+}
+
+// One picture dimension typed in the dialog or written in HTML: `120`, `120px` or `50%`. The unit chosen
+// beside the field applies when the text has none. Pixels are whole numbers; a percentage may be fractional.
+// Returns {number, unit: 'px' | '%'}, or null for anything else (empty, zero, "auto").
+function pictureSizeParts(text, unit = 'px') {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/i.exec(String(text ?? ''));
+  const number = match ? Number(match[1]) : 0;
+  if (!(number > 0)) return null;
+  const chosen = (match[2] || unit) === '%' ? '%' : 'px';
+  return chosen === '%' ? {number, unit: '%'} : (Math.round(number) >= 1 ? {number: Math.round(number), unit: 'px'} : null);
+}
+
+function pictureSizeText({number, unit}) {
+  return unit === '%' ? `${number}%` : String(number);
+}
+
+// The shape Keep aspect ratio follows: the picture's own size, an SVG's viewBox, else its drawn size.
+function pictureNaturalSize(graphic) {
+  if (graphic?.naturalWidth > 0 && graphic.naturalHeight > 0) return {width: graphic.naturalWidth, height: graphic.naturalHeight};
+  const box = graphic?.viewBox?.baseVal;
+  if (box?.width > 0 && box.height > 0) return {width: box.width, height: box.height};
+  const rect = graphic?.getBoundingClientRect?.();
+  return {width: Math.round(rect?.width || 0), height: Math.round(rect?.height || 0)};
+}
+
+// The width a percentage is a share of: the content box of the nearest ancestor that lays out as a block
+// (a link or <picture> around the picture is inline and passes the share on to its own container).
+function pictureContainerWidth(graphic) {
+  const view = graphic?.ownerDocument?.defaultView;
+  let node = graphic?.parentElement;
+  while (node && view && /^(inline|contents)$/.test(view.getComputedStyle(node).display)) node = node.parentElement;
+  if (!node || !view) return 0;
+  const style = view.getComputedStyle(node);
+  return node.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+}
+
+// An inline <svg> without a viewBox has no size to return to, so its dialog omits Original size.
+function appendPictureResizeMenuItem(menu, graphic, resize, closeMenu) {
+  if (!graphic || typeof resize !== 'function') return;
+  const original = resize.hasOriginal === true || !graphic.matches?.('svg') || graphic.viewBox?.baseVal?.width > 0;
+  appendContextMenuButton(menu, t('contextmenu.resizeImage'), async () => {
+    const size = await showPictureSizeDialog(graphic, {original, percent: resize.percent === true});
+    if (size) await resize(size);
+  }, closeMenu);
+}
+
+// A small form in the shared file-editor dialog. fields: [{name, label, value, type: 'text' | 'checkbox',
+// inputMode, units: ['px', '%'], unit}] (a checkbox's value is its checked state; units adds a select named
+// `<name>Unit` beside a text field). Enter in a text field chooses submitAction (the last
+// action by default) and Escape cancels; the first text field starts focused with its text selected.
+// onMount(backdrop, inputs) may wire fields together. Resolves to {action, values} with each field's value
+// (string or boolean) by name, or null for Cancel, Escape, or a click outside.
+function showFieldsDialog({title, fields = [], actions, submitAction = actions?.at(-1)?.id, className = '', onMount = null} = {}) {
+  const fieldHtml = field => (field.type === 'checkbox'
+    ? `<label class="dialog-field-check"><input type="checkbox" data-dialog-field="${esc(field.name)}"${field.value ? ' checked' : ''} />${esc(field.label)}</label>`
+    : `<label class="dialog-field">${esc(field.label)}<span class="dialog-field-row"><input type="text" autocomplete="off" data-dialog-field="${esc(field.name)}"`
+      + `${field.inputMode ? ` inputmode="${esc(field.inputMode)}"` : ''} value="${esc(field.value ?? '')}" />`
+      + (field.units ? `<select data-dialog-field="${esc(field.name)}Unit" aria-label="${esc(field.label)}">${field.units.map(unit =>
+        `<option value="${esc(unit)}"${unit === field.unit ? ' selected' : ''}>${esc(unit)}</option>`).join('')}</select>` : '')
+      + '</span></label>');
+  const inputsIn = backdrop => Object.fromEntries([...backdrop.querySelectorAll('[data-dialog-field]')].map(input => [input.dataset.dialogField, input]));
+  return showFileEditorDecisionDialog({
+    title,
+    bodyHtml: `<div class="dialog-fields">${fields.map(fieldHtml).join('')}</div>`,
+    actions,
+    className: `fields-dialog ${className}`.trim(),
+    focusSelector: '[data-dialog-field][type="text"]',
+    onMount: backdrop => {
+      const inputs = inputsIn(backdrop);
+      backdrop.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.target?.type !== 'text' || !event.target.dataset.dialogField) return;
+        event.preventDefault();
+        backdrop.querySelector(`[data-dialog-action="${CSS.escape(submitAction)}"]`)?.click();
+      });
+      onMount?.(backdrop, inputs);
+      const first = backdrop.querySelector('[data-dialog-field][type="text"]');
+      first?.focus();
+      first?.select();
+    },
+    actionResult: (action, backdrop) => (action === 'cancel' ? null : {action, values: Object.fromEntries(
+      Object.entries(inputsIn(backdrop)).map(([name, input]) => [name, input.type === 'checkbox' ? input.checked : input.value]),
+    )}),
+  });
+}
+
+// Width and height, prefilled with the written size (the natural size when none is written). Markdown
+// pictures take pixels only. With percent, each field also has a px / % selector (or accepts a typed unit,
+// `50%`). While Keep aspect ratio is checked, typing in one field fills the other from the picture's shape
+// in pixels; a percentage cannot be turned into pixels (it is a share of the container), so then the other
+// field shows "auto" and the picture keeps its shape through height: auto.
+// Resolves to {width, height} (strings such as "120" or "50%", or null for auto), both null for Original
+// size, or null on Cancel.
+async function showPictureSizeDialog(graphic, {original = true, percent = false} = {}) {
+  const natural = pictureNaturalSize(graphic);
+  const ratio = natural.width > 0 && natural.height > 0 ? natural.width / natural.height : 0;
+  const scaled = (value, factor) => String(Math.max(1, Math.round(Number(value) * factor)));
+  const autoText = t('contextmenu.imageSizeAuto');
+  const written = name => {
+    const raw = graphic?.getAttribute?.(name);
+    if (!percent) return pictureSizeAttribute(raw) ? {number: Number(raw), unit: 'px'} : null;
+    return pictureSizeParts(raw);
+  };
+  const writtenWidth = written('width'), writtenHeight = written('height');
+  const pixels = part => part?.unit === 'px';
+  const prefill = (own, other, ownNatural, factor) => {
+    if (own) return {text: pictureSizeText(own), unit: own.unit};
+    if (other?.unit === '%') return {text: autoText, unit: 'px'};
+    if (other && ratio) return {text: scaled(other.number, factor), unit: 'px'};
+    return {text: String(ownNatural || ''), unit: 'px'};
+  };
+  const widthStart = prefill(writtenWidth, writtenHeight, natural.width, ratio);
+  const heightStart = prefill(writtenHeight, writtenWidth, natural.height, 1 / ratio);
+  const sizeField = (name, label, start) => ({name, label, inputMode: percent ? 'text' : 'numeric', value: start.text,
+    ...(percent ? {units: ['px', '%'], unit: start.unit} : {})});
+  const result = await showFieldsDialog({
+    title: t('contextmenu.imageSize'),
+    fields: [
+      sizeField('width', percent ? t('contextmenu.imageWidthUnit') : t('contextmenu.imageWidth'), widthStart),
+      sizeField('height', percent ? t('contextmenu.imageHeightUnit') : t('contextmenu.imageHeight'), heightStart),
+      {name: 'keepRatio', label: t('contextmenu.keepAspectRatio'), type: 'checkbox', value: true},
+    ],
+    actions: [
+      {id: 'cancel', label: t('common.cancel')},
+      ...(original ? [{id: 'original', label: t('contextmenu.originalSize')}] : []),
+      {id: 'apply', label: t('contextmenu.applySize')},
+    ],
+    className: `picture-size-dialog${percent ? ' picture-size-units' : ''}`,
+    onMount: (backdrop, inputs) => {
+      const parts = name => pictureSizeParts(inputs[name].value, inputs[`${name}Unit`]?.value);
+      // Moving the width selector between px and % keeps the picture as drawn: the number becomes the
+      // same size in the other unit, so the picture does not jump until the number is edited.
+      let widthUnit = inputs.widthUnit?.value;
+      const convertWidthUnit = () => {
+        const from = widthUnit, to = inputs.widthUnit.value, container = pictureContainerWidth(graphic);
+        widthUnit = to;
+        const own = pictureSizeParts(inputs.width.value, from);
+        if (from === to || !own || !(container > 0)) return;
+        inputs.width.value = to === '%' ? String(Math.round(own.number / container * 1000) / 10) : String(Math.max(1, Math.round(own.number * container / 100)));
+      };
+      const sync = event => {
+        const target = event.target?.dataset?.dialogField || '';
+        const name = target.replace(/Unit$/, '');
+        if (!['width', 'height'].includes(name)) return;
+        if (target === 'widthUnit') convertWidthUnit();
+        const own = parts(name);
+        // A typed `50%` or `120px` moves the selector to match.
+        if (own && inputs[`${name}Unit`] && /[a-z%]/i.test(inputs[name].value)) {
+          inputs[`${name}Unit`].value = own.unit;
+          inputs[name].value = String(own.number);
+          if (name === 'width') widthUnit = own.unit;
+        }
+        if (!own || !inputs.keepRatio.checked || !ratio) return;
+        const otherName = name === 'width' ? 'height' : 'width';
+        if (own.unit === '%' || (inputs[`${otherName}Unit`] && inputs[`${otherName}Unit`].value === '%')) {
+          inputs[otherName].value = autoText;
+          if (inputs[`${otherName}Unit`]) inputs[`${otherName}Unit`].value = 'px';
+        } else {
+          inputs[otherName].value = scaled(own.number, name === 'width' ? 1 / ratio : ratio);
+          if (inputs[`${otherName}Unit`]) inputs[`${otherName}Unit`].value = 'px';
+        }
+      };
+      backdrop.addEventListener('input', sync);
+      backdrop.addEventListener('change', event => { if (event.target?.tagName === 'SELECT') sync(event); });
+    },
+  });
+  if (!result) return null;
+  if (result.action === 'original') return {width: null, height: null};
+  const value = name => {
+    const part = pictureSizeParts(result.values[name], result.values[`${name}Unit`]);
+    return part && (percent || part.unit === 'px') ? pictureSizeText(part) : null;
+  };
+  return {width: value('width'), height: value('height')};
+}
+
+// Inline <svg> in HTML may omit the namespace; a standalone .svg file needs it.
+function standaloneSvgMarkup(markup) {
+  let text = String(markup || '').trim();
+  const openEnd = text.indexOf('>');
+  if (/^<svg[\s>]/i.test(text) && !/\sxmlns=/.test(text.slice(0, openEnd))) text = text.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return `${text}\n`;
+}
+
 // right-click menu for links in AI/markdown content — Open URL / Copy URL. Bound on the
-// YO!agent body and markdown previews via installLinkContextMenu(container).
+// YO!Agent body and markdown previews via installLinkContextMenu(container).
 function showLinkContextMenu(anchor, x, y, container = null) {
   const href = anchor?.href || '';
   if (!href) return;

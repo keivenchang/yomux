@@ -1551,10 +1551,220 @@ async function confirmFinderMove(paths, destination) {
   }
 }
 
+// "name.png" when free, else the first free "name-2.png", "name-3.png", ...
+function finderFreeFileName(name, taken) {
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let sequence = 2; ; sequence++) {
+    const candidate = `${stem}-${sequence}${extension}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+async function finderDirectoryNames(directory) {
+  const payload = await apiFetchJson(`/api/fs/fast/list?path=${encodeURIComponent(directory)}`);
+  return new Set((payload?.entries || []).map(entry => entry?.name).filter(Boolean));
+}
+
+// An editor picture dropped on a Finder folder is saved there as a new file (Save As). The suggested
+// name is the picture's own, numbered when taken; the user may change it, and an existing file is never replaced.
+// Every picture kind saves the same way: a file is copied byte for byte, an embedded data URI is
+// decoded, an inline <svg> is saved from its own markup, and a web picture is downloaded.
+async function editorImageSaveBytes(source) {
+  const carried = fileEditorImageCarried(source);
+  if (!carried) return {error: null};
+  if (carried.kind === 'file') {
+    const bytes = await fetchRawFileBlob(carried.path);
+    return bytes.ok ? {blob: bytes.blob, name: carried.name} : {error: bytes.error};
+  }
+  if (carried.kind === 'svg') return {blob: new Blob([`${carried.svg}\n`], {type: 'image/svg+xml'}), name: carried.name};
+  if (carried.kind === 'data') {
+    const blob = dataImageBlob(carried.src);
+    return blob ? {blob, name: carried.name} : {error: null};
+  }
+  try {
+    const response = await fetch(carried.src, {mode: 'cors', credentials: 'omit'});
+    return response.ok ? {blob: await response.blob(), name: carried.name} : {error: null};
+  } catch (error) {
+    return {error};
+  }
+}
+
+function editorImageSavable(source) {
+  return fileEditorImageCarriedList(source).length > 0;
+}
+
+// YOmux's own dialog, not window.prompt: a browser can silently suppress repeated prompts after the
+// user ticks "prevent this page from creating additional dialogs", which turned Save As into a no-op.
+async function finderSaveAsName(suggestion) {
+  const result = await showFieldsDialog({
+    title: t('dialog.newFileName'),
+    fields: [{name: 'name', label: t('dialog.newFileName'), value: suggestion}],
+    actions: [{id: 'cancel', label: t('common.cancel')}, {id: 'save', label: t('common.save'), primary: true}],
+    className: 'finder-save-as-dialog',
+  });
+  return result?.action === 'save' ? String(result.values.name || '') : '';
+}
+
+// One picture opens Save As. Several selected pictures keep their names and ask only when a name is taken,
+// as several files dropped in from the computer's file manager do.
+async function saveEditorImageIntoFinder(source, destination) {
+  const pictures = fileEditorImageSources(source).filter(picture => fileEditorImageCarried(picture));
+  const saved = [];
+  for (const picture of pictures) {
+    const bytes = await editorImageSaveBytes(picture);
+    if (!bytes.blob) {
+      statusErr(localizedHtml('status.newFileFailed', {error: userMessageText(bytes.error, t('common.requestFailed'))}));
+      continue;
+    }
+    const name = await saveBlobIntoFinder(bytes.blob, bytes.name, destination, {askName: pictures.length === 1});
+    if (name) saved.push(name);
+  }
+  if (saved.length) await finishFinderSave(destination, saved);
+  return saved.length > 0;
+}
+
+// Writes one blob into a Finder folder under an exact name; an existing file is never replaced.
+// With askName the user confirms the name first; otherwise only a taken name opens the dialog,
+// prefilled with the next free -2, -3 name. Returns the saved name, or '' when cancelled or failed.
+async function saveBlobIntoFinder(blob, originalName, destination, options = {}) {
+  const directory = normalizeDirectoryPath(destination);
+  let taken = await finderDirectoryNames(directory);
+  let suggestion = finderFreeFileName(originalName, taken);
+  let ask = Boolean(options.askName) || suggestion !== originalName;
+  for (;;) {
+    const name = ask ? await finderSaveAsName(suggestion) : suggestion;
+    const path = childNameToPath(directory, name);
+    if (!path) return '';
+    const formData = new FormData();
+    formData.append('files', blob, basenameOf(path));
+    try {
+      await apiFetchJson(`/api/upload?base_dir=${encodeURIComponent(directory)}&exact_name=1`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: formData,
+      });
+    } catch (error) {
+      if (error?.code !== 'target_exists' && Number(error?.status) !== 409) {
+        statusErr(localizedHtml('status.newFileFailed', {error}));
+        return '';
+      }
+      taken = await finderDirectoryNames(directory);
+      suggestion = finderFreeFileName(basenameOf(path), taken);
+      ask = true;
+      continue;
+    }
+    return basenameOf(path);
+  }
+}
+
+async function finishFinderSave(destination, names) {
+  showLayoutStatus(t('status.created', {name: names.join(', ')}));
+  invalidateFileExplorerRoots([normalizeDirectoryPath(destination)]);
+  await refreshFileExplorerTrees();
+}
+
+// Files dragged in from the computer's own file manager are copied into the Finder folder.
+// One file opens the Save As dialog like a dropped picture; several keep their names and ask
+// only on a clash. Folders are refused because a browser drop does not carry them reliably.
+async function saveDesktopFilesIntoFinder(dataTransfer, destination) {
+  const items = Array.from(dataTransfer?.items || []).filter(item => item.kind === 'file');
+  if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+    statusErr(t('finder.upload.foldersRejected'));
+    return false;
+  }
+  const files = Array.from(dataTransfer?.files || []);
+  if (!files.length) return false;
+  const saved = [];
+  for (const file of files) {
+    const name = await saveBlobIntoFinder(file, file.name, destination, {askName: files.length === 1});
+    if (name) saved.push(name);
+  }
+  if (saved.length) await finishFinderSave(destination, saved);
+  return saved.length > 0;
+}
+
+// A press on an editor picture may start a drag toward Finder. Focusing the editor would make a
+// following Finder re-root to the file's folder mid-gesture, so the folder under the pointer changed
+// before the drop. Reveals requested during that press wait for its release or the drag's end.
+const fileExplorerRevealGesture = {held: false, pending: new Map()};
+
+// Returns true when the call was postponed; the latest request per kind runs once the press ends.
+function deferFileExplorerRevealDuringPictureGesture(kind, run) {
+  if (!fileExplorerRevealGesture.held) return false;
+  fileExplorerRevealGesture.pending.set(kind, run);
+  return true;
+}
+
+function releaseFileExplorerRevealGesture() {
+  if (!fileExplorerRevealGesture.held) return;
+  fileExplorerRevealGesture.held = false;
+  const pending = [...fileExplorerRevealGesture.pending.values()];
+  fileExplorerRevealGesture.pending.clear();
+  for (const run of pending) run();
+}
+
+document.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.target?.closest?.('img')?.classList?.contains('prosemirror-image')) return;
+  fileExplorerRevealGesture.held = true;
+}, true);
+for (const type of ['pointerup', 'dragend']) document.addEventListener(type, releaseFileExplorerRevealGesture, true);
+
+// Pointer-driven drags (inline <svg> drawings) never fire HTML drag events, so the preview frame
+// reports their moves and release here.
+// The browser keeps a pressed pointer's events in the frame it started in, so callers may pass a
+// page point instead of a page event; the Finder target is whatever sits under that point.
+function finderImageSaveTargetAt(eventOrPoint) {
+  const point = eventOrPoint?.target?.closest ? eventOrPoint : {target: document.elementFromPoint(eventOrPoint.x, eventOrPoint.y)};
+  return point.target ? finderMoveDropTarget(point) : null;
+}
+
+function markFinderImageSaveTarget(event) {
+  clearFinderMoveDropPreview();
+  const target = finderImageSaveTargetAt(event);
+  if (target && !readOnlyMode) target.element.classList.add('finder-move-drop-target');
+  return Boolean(target);
+}
+
+function dropEditorImageOnFinder(event, id, source) {
+  clearFinderMoveDropPreview();
+  const target = finderImageSaveTargetAt(event);
+  if (!target) return false;
+  finishFileEditorImageMove(id);
+  if (!readOnlyMode && editorImageSavable(source)) {
+    saveEditorImageIntoFinder(source, target.destination).catch(error => statusErr(localizedHtml('status.newFileFailed', {error})));
+  }
+  return true;
+}
+
 for (const phase of ['dragover', 'drop']) {
   document.addEventListener(phase, event => {
     const target = finderMoveDropTarget(event);
     if (!target || hasYomuxDragData(event, 'session') || hasYomuxDragData(event, 'pane')) return;
+    const imageDrag = typeof fileEditorImageMovePayload === 'function' ? fileEditorImageMovePayload(event) : null;
+    if (imageDrag) {
+      // The editor's own document-level drop owner must not also treat this as a cancelled move.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      clearDropPreview();
+      clearFinderMoveDropPreview();
+      const allowed = !readOnlyMode && imageDrag.kind === 'internal' && editorImageSavable(imageDrag.source);
+      if (phase === 'dragover') {
+        event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+        if (allowed) target.element.classList.add('finder-move-drop-target');
+        if (typeof clearFileEditorImageDropCaret === 'function') clearFileEditorImageDropCaret();
+        return;
+      }
+      const source = imageDrag.source;
+      finishFileEditorImageMove(imageDrag.id);
+      cancelDragOperationState();
+      if (allowed) {
+        saveEditorImageIntoFinder(source, target.destination).catch(error => statusErr(localizedHtml('status.newFileFailed', {error})));
+      }
+      return;
+    }
     const types = Array.from(event.dataTransfer?.types || []);
     const payload = fileDragPayload(event);
     if (!payload && !types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
@@ -1563,12 +1773,18 @@ for (const phase of ['dragover', 'drop']) {
     clearDropPreview();
     clearFinderMoveDropPreview();
     if (phase === 'dragover') {
-      const allowed = !readOnlyMode && !fileTreeMovePending && !types.includes('Files');
-      event.dataTransfer.dropEffect = allowed ? 'move' : 'none';
+      const desktop = types.includes('Files');
+      const allowed = !readOnlyMode && !fileTreeMovePending;
+      event.dataTransfer.dropEffect = allowed ? (desktop ? 'copy' : 'move') : 'none';
       if (allowed) target.element.classList.add('finder-move-drop-target');
       return;
     }
     if (readOnlyMode || fileTreeMovePending) return;
+    if (types.includes('Files')) {
+      cancelDragOperationState();
+      saveDesktopFilesIntoFinder(event.dataTransfer, target.destination).catch(error => statusErr(localizedHtml('status.newFileFailed', {error})));
+      return;
+    }
     try {
       const paths = finderMoveSources(event.dataTransfer, payload);
       cancelDragOperationState();
@@ -1602,7 +1818,9 @@ async function refreshFileExplorerPanelTrees(options = {}) {
 }
 
 function fileExplorerQualifiedExpandedPaths(root, entriesByDir) {
-  return qualifyFileExplorerDirectoryPaths(root, fileExplorerEffectiveExpandedPaths(root), entriesByDir);
+  return qualifyFileExplorerDirectoryPaths(root, fileExplorerEffectiveExpandedPaths(root), entriesByDir, {
+    preserveActiveGeneration: fileExplorerRootMode !== 'sync',
+  });
 }
 
 async function fileExplorerEntriesByWatchedDirectory(root = currentFileExplorerRoot(), options = {}) {
@@ -1610,7 +1828,7 @@ async function fileExplorerEntriesByWatchedDirectory(root = currentFileExplorerR
   const expandedPaths = fileExplorerEffectiveExpandedPaths(normalizedRoot);
   return fetchFileExplorerSyncListings([normalizedRoot, ...expandedPaths], {
     ...options,
-    qualificationContext: {preserveActiveSync: true},
+    qualificationContext: {preserveActiveGeneration: true},
   });
 }
 
@@ -1899,7 +2117,7 @@ function filePayloadMtime(payload) {
   return Number(payload?.mtime_ns || payload?.mtime || 0);
 }
 
-// Keep this in sync with yomux_lib.filesystem.MTIME_NS_CONFLICT_TOLERANCE. The file watcher compares
+// Keep this in sync with tools.filesystem.MTIME_NS_CONFLICT_TOLERANCE. The file watcher compares
 // mtimes returned by /api/fs/read and /api/fs/list, then decides whether to mark an open editor as stale.
 // Current epoch nanosecond mtimes are larger than Number.MAX_SAFE_INTEGER, so the browser can round them;
 // remote/synced filesystems can also report tiny mtime drift for unchanged content. A 10 ms window covers
@@ -2156,7 +2374,7 @@ const FILE_TOO_LARGE_MESSAGE_KEY = 'fs.error.tooLarge';
 
 function payloadReportsFileTooLarge(error) {
   // Only the server SAYING the file is oversized counts. A genuine content oversize always carries
-  // this key (`FilesystemError.file_too_large`), so an unlabelled 413 is some other limit and must
+  // this key (the native Finder size-limit producer), so an unlabelled 413 is some other limit and must
   // not be relabelled as an oversized file: doing that produced "File is too large to preview" with
   // an empty size, because there was no file size to report for a limit that was not about size.
   const key = String(userMessageSnapshot(error)?.user_message?.key || '');
@@ -2266,7 +2484,7 @@ function openFileStatus(state) {
   if (state.externalError) return {message: `${t('dialog.unableLoadDisk')}: ${fileErrorText(state.externalError, 'editor.refreshFailed')}`, level: 'warn'};
   if (state.kind === 'text' && !fileEditorStateWritable(state)) return {message: state.writeReason || 'File is read-only', level: 'warn'};
   if (state.externalChanged) return {message: state.dirty ? t('dialog.staleStatus') : t('dialog.externalTitle'), level: 'warn'};
-  if (state._shareActive && state._sharePaused) return {message: `Shared saving paused: ${state._sharePaused}`, level: 'error'};
+  if (state._shareActive && state._sharePaused) return {message: t('sharing.savingPaused', {reason: state._sharePaused}), level: 'error'};
   if (state.dirty) return {message: t('state.modified'), level: ''};
   if (state.diffUnavailable) return {message: t('editor.diffUnavailable', {error: state.diffError || t('common.unknown')}), level: 'warn'};
   if (state.kind === 'text') {
@@ -3890,6 +4108,41 @@ function visibleFileEditorWatchFiles() {
     .sort();
 }
 
+function visibleFileEditorPreviewAssetWatchFiles() {
+  const paths = new Set();
+  const addResource = (source, documentPath) => {
+    const resourcePath = previewAssetPathFromSource(source, documentPath);
+    if (resourcePath.startsWith('/')) paths.add(normalizeDirectoryPath(resourcePath));
+  };
+  for (const item of activePaneItems()) {
+    if (!isFileEditorItem(item)) continue;
+    const path = fileItemPath(item);
+    const panel = panelNodes.get(item);
+    if (!path || !panel) continue;
+    const markdownRoot = panel._pmView?.dom || panel;
+    for (const image of markdownRoot.querySelectorAll('img.markdown-preview-image, .markdown-image-error[data-resolved-path]')) {
+      addResource(image.dataset.resolvedPath || image.dataset.originalSrc || image.getAttribute('src'), path);
+    }
+    const frame = typeof htmlEditorPreviewFrame === 'function' ? htmlEditorPreviewFrame(panel) : null;
+    const doc = frame?._htmlPreviewDocument;
+    if (!doc) continue;
+    for (const resource of doc.querySelectorAll('img[src], source[src], source[srcset], img[srcset], video[poster], use[href], use[xlink\\:href]')) {
+      for (const attribute of ['src', 'href', 'xlink:href', 'poster']) {
+        if (resource.hasAttribute(attribute)) addResource(resource.getAttribute(attribute), path);
+      }
+      for (const attribute of ['srcset']) {
+        if (!resource.hasAttribute(attribute)) continue;
+        for (const match of resource.getAttribute(attribute).matchAll(/(?:^|,)\\s*([^\\s,]+)/g)) addResource(match[1], path);
+      }
+    }
+  }
+  return Array.from(paths).sort();
+}
+
+function visibleFileEditorPreviewAssetWatchDirectories() {
+  return Array.from(new Set(visibleFileEditorPreviewAssetWatchFiles().map(dirnameOf))).sort();
+}
+
 function backgroundFileEditorWatchFiles() {
   const visible = new Set(visibleFileEditorWatchFiles());
   return Array.from(new Set(paneItems()
@@ -3899,11 +4152,12 @@ function backgroundFileEditorWatchFiles() {
     .sort();
 }
 
-const clientServerWatchRootSurfacesVersion = 1;
+const clientServerWatchRootSurfacesVersion = 2;
 const clientServerWatchRootSurfaceNames = new Set([
   'finder',
   'modified-files-parent',
   'modified-files-repository',
+  'preview-media',
 ]);
 
 function addClientServerWatchRootSurface(rootSurfaces, path, surface) {
@@ -3948,6 +4202,10 @@ function clientServerWatchRootDescriptor() {
       if (!path || path === '/' || repoRoots.some(root => pathIsInsideDirectory(path, root))) continue;
       addClientServerWatchRootSurface(rootSurfaces, dirnameOf(path), 'modified-files-parent');
     }
+  }
+  for (const directory of visibleFileEditorPreviewAssetWatchDirectories()) {
+    if (rootSurfaces.size >= 128 && !rootSurfaces.has(directory)) break;
+    addClientServerWatchRootSurface(rootSurfaces, directory, 'preview-media');
   }
   const rows = Array.from(rootSurfaces, ([path, surfaces]) => ({path, surfaces: Array.from(surfaces).sort()}))
     .sort((left, right) => left.path.localeCompare(right.path));

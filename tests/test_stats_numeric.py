@@ -6,7 +6,15 @@ import math
 
 import pytest
 
-from yomux_lib.stats_current import collectors, families, host_collectors, materializer, opencode, process_memory, protocol, storage, usage
+from tools.stats_current import collectors
+from tools.stats_current import families
+from tools.stats_current import host_collectors
+from tools.stats_current import materializer
+from tools.stats_current import opencode
+from tools.stats_current import process_memory
+from tools.stats_current import protocol
+from tools.stats_current import storage
+from tools.stats_current import usage
 
 
 @pytest.mark.parametrize("value", [10**1000, -(10**1000), math.inf, -math.inf, math.nan, True, "1"], ids=["huge", "negative_huge", "inf", "negative_inf", "nan", "boolean", "text"])

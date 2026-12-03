@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from yomux_lib.observability import pricing_catalog as pricing
+from tools.observability import pricing_catalog as pricing
 
 
 def catalog_payload():

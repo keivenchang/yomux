@@ -22,7 +22,17 @@ from tools.product_environment import product_env
 from tools.generate_go_version import generate_go_version_overlay
 
 
-GO_TEST_SERVER_BUILD_FLAGS = ("-buildvcs=false", "-tags=sqlite_fts5")
+GO_TEST_SERVER_BUILD_FLAGS = ("-buildvcs=false", "-trimpath", "-tags=sqlite_fts5")
+
+
+def _go_build_identity(command: list[str], *, source_root: Path, environment: dict[str, str]) -> str:
+    try:
+        return subprocess.check_output(command, cwd=source_root, env=environment, text=True, stderr=subprocess.PIPE).strip()
+    except OSError as exc:
+        raise RuntimeError(f"Go test-server fixture requires a working {command[0]!r} executable: {exc}") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.strip() if exc.stderr else str(exc)
+        raise RuntimeError(f"Go test-server fixture command {' '.join(command)!r} failed: {detail}") from exc
 
 
 def go_backend_binary_candidates(repo_root: Path, environment: Mapping[str, str]) -> list[Path]:
@@ -59,17 +69,17 @@ def go_test_server_binary(source_root: Path) -> Path:
     module_cache = environment.get("GOMODCACHE")
     if not module_cache:
         image_seed = Path("/opt/yomux-go-mod-cache")
-        module_cache = str(image_seed) if image_seed.is_dir() else subprocess.check_output(
-            ["go", "env", "GOMODCACHE"], cwd=source_root, env=environment, text=True).strip()
+        module_cache = str(image_seed) if image_seed.is_dir() else _go_build_identity(
+            ["go", "env", "GOMODCACHE"], source_root=source_root, environment=environment)
     environment.update({
         "GOMODCACHE": module_cache,
         "GOPROXY": "off",
         "GOSUMDB": "off",
         "GOWORK": "off",
     })
-    build_identity = subprocess.check_output(
+    build_identity = _go_build_identity(
         ["go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM64", "GOEXPERIMENT", "GOFLAGS", "CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS"],
-        cwd=source_root, env=environment, text=True,
+        source_root=source_root, environment=environment,
     )
     source_inputs = sorted(
         path
@@ -88,8 +98,17 @@ def go_test_server_binary(source_root: Path) -> Path:
             digest.update(path.read_bytes())
     # Test processes each get a private temporary directory. Cache under the shared test-run root so
     # every worker reuses one build instead of compiling the same server concurrently.
-    cache_parent = Path(product_env("TEST_ROOT", "").strip() or tempfile.gettempdir())
-    cache = cache_parent / "yomux-go-test-binaries" / digest.hexdigest()
+    persistent_cache = product_env("TEST_GO_CACHE", "").strip()
+    if persistent_cache:
+        cache_parent = Path(persistent_cache)
+        if not cache_parent.is_absolute() or not cache_parent.is_dir() or cache_parent.is_symlink():
+            raise ValueError("configured Go test cache must be an existing, absolute, non-symlink directory")
+        environment["GOCACHE"] = str(cache_parent / "build")
+        binary_cache_parent = cache_parent / "server-binaries"
+    else:
+        cache_parent = Path(product_env("TEST_ROOT", "").strip() or tempfile.gettempdir())
+        binary_cache_parent = cache_parent / "yomux-go-test-binaries"
+    cache = binary_cache_parent / digest.hexdigest()
     binary = cache / "yomux-go"
     cache.mkdir(parents=True, exist_ok=True)
     with (cache / "build.lock").open("a+b") as lock_file:
@@ -105,14 +124,17 @@ def go_test_server_binary(source_root: Path) -> Path:
             source_root / "cmd/yomux-go/product_version_generated.go",
         )
         temporary_binary = cache / "yomux-go.building"
-        completed = subprocess.run(
-            ["go", "build", *GO_TEST_SERVER_BUILD_FLAGS, "-overlay", str(overlay), "-o", str(temporary_binary), "./cmd/yomux-go"],
-            cwd=source_root,
-            env=environment,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        try:
+            completed = subprocess.run(
+                ["go", "build", *GO_TEST_SERVER_BUILD_FLAGS, "-overlay", str(overlay), "-o", str(temporary_binary), "./cmd/yomux-go"],
+                cwd=source_root,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        except OSError as exc:
+            raise RuntimeError(f"offline Go test-server fixture could not start 'go build': {exc}") from exc
         if completed.returncode != 0:
             raise RuntimeError(f"offline Go test-server build failed: {completed.stderr.strip() or completed.stdout.strip()}")
         os.replace(temporary_binary, binary)

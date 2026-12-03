@@ -4,6 +4,7 @@
 import ast
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 
@@ -15,6 +16,47 @@ from tools.go_binary import go_test_server_binary
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env_names
 from tools import go_binary
+
+
+@pytest.mark.parametrize("failure", [FileNotFoundError("go is missing"), subprocess.CalledProcessError(2, ["go", "env"], stderr="broken Go installation")])
+def test_go_fixture_names_unavailable_builder(tmp_path, monkeypatch, failure):
+    for name in product_env_names("GO_BINARY"):
+        monkeypatch.delenv(name, raising=False)
+
+    def unavailable(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(go_binary.subprocess, "check_output", unavailable)
+    with pytest.raises(RuntimeError, match="Go test-server fixture.*go") as error:
+        go_test_server_binary(tmp_path)
+    assert error.value.__cause__ is failure
+
+
+def test_pytest_python_only_collection_does_not_require_go(tmp_path, monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    git = shutil.which("git")
+    assert git is not None
+    subprocess.run([git, "init", "-q", str(tmp_path)], check=True)
+    git_wrapper = tmp_path / "git"
+    git_wrapper.write_bytes(("#!/bin/sh\nexec " + shlex.quote(git) + ' "$@"\n').encode())
+    git_wrapper.chmod(0o700)
+    (tmp_path / "tests").mkdir()
+    for source, destination in ((root / "conftest.py", tmp_path / "conftest.py"), (root / "tests/conftest.py", tmp_path / "tests/conftest.py")):
+        shutil.copyfile(source, destination)
+    fixture = tmp_path / "tests/test_selection.py"
+    fixture.write_bytes(b"from tools.go_binary import go_test_server_binary\ndef test_python_only():\n    assert 2 + 2 == 4\ndef test_go_backed():\n    go_test_server_binary(__import__('pathlib').Path.cwd())\n")
+    environment = synthetic_test_environment()
+    environment.update(PATH=str(tmp_path), PYTHONPATH=str(root), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", YOMUX_CHECK_CONTAINER="0")
+    for name in product_env_names("GO_BINARY"):
+        environment.pop(name, None)
+    collected = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", str(fixture)], env=environment, cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    assert "2 tests collected" in collected.stdout
+    selected = subprocess.run([sys.executable, "-m", "pytest", "-q", str(fixture), "-k", "python_only"], env=environment, cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert selected.returncode == 0, selected.stdout + selected.stderr
+    backed = subprocess.run([sys.executable, "-m", "pytest", "-q", str(fixture), "-k", "go_backed"], env=environment, cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert backed.returncode == 1
+    assert "Go test-server fixture requires a working 'go' executable" in backed.stdout
 
 
 def test_native_fixture_resolves_host_cache_with_every_go_command_offline(tmp_path, monkeypatch):
@@ -45,6 +87,79 @@ def test_native_fixture_resolves_host_cache_with_every_go_command_offline(tmp_pa
     monkeypatch.setattr(go_binary.subprocess, "run", build)
     assert go_test_server_binary(tmp_path).is_file()
     assert calls[0] == ["go", "env", "GOMODCACHE"]
+
+
+def test_native_fixture_names_go_build_launch_failure(tmp_path, monkeypatch):
+    for name in product_env_names("GO_BINARY") + product_env_names("TEST_GO_CACHE"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "version.yaml").write_bytes(b'version: "1.2.3"\n')
+    monkeypatch.setenv("YOMUX_TEST_ROOT", str(tmp_path / "run"))
+    monkeypatch.setenv("GOMODCACHE", str(tmp_path / "module-cache"))
+    monkeypatch.setattr(go_binary.subprocess, "check_output", lambda *_args, **_kwargs: '{"go":"fixture"}')
+    failure = FileNotFoundError(2, "No such file or directory", "go")
+
+    def fail_build(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(go_binary.subprocess, "run", fail_build)
+
+    with pytest.raises(RuntimeError, match="Go test-server fixture.*'go build'") as error:
+        go_test_server_binary(tmp_path)
+    assert error.value.__cause__ is failure
+
+
+def test_native_fixture_reuses_persistent_binary_and_go_build_caches_across_runs(tmp_path, monkeypatch):
+    for name in product_env_names("GO_BINARY"):
+        monkeypatch.delenv(name, raising=False)
+    cache_root = tmp_path / "test-only-go-cache"
+    cache_root.mkdir()
+    (tmp_path / "version.yaml").write_bytes(b'version: "1.2.3"\n')
+    monkeypatch.setenv("YOMUX_TEST_GO_CACHE", str(cache_root))
+    monkeypatch.setenv("GOMODCACHE", str(tmp_path / "module-cache"))
+    monkeypatch.setenv("GOPROXY", "https://network.invalid")
+    monkeypatch.setenv("GOTOOLCHAIN", "auto")
+    build_environments = []
+
+    monkeypatch.setattr(go_binary.subprocess, "check_output", lambda *_args, **_kwargs: "fixture toolchain")
+
+    def build(command, *, env, **_kwargs):
+        build_environments.append(env)
+        Path(command[command.index("-o") + 1]).write_bytes(b"fixture")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(go_binary.subprocess, "run", build)
+    monkeypatch.setenv("YOMUX_TEST_ROOT", str(tmp_path / "run-one"))
+    first = go_test_server_binary(tmp_path)
+    monkeypatch.setenv("YOMUX_TEST_ROOT", str(tmp_path / "run-two"))
+    second = go_test_server_binary(tmp_path)
+
+    assert first == second
+    assert first.is_file()
+    assert len(build_environments) == 1
+    assert build_environments[0]["GOCACHE"] == str(cache_root / "build")
+    assert str(first).startswith(str(cache_root / "server-binaries"))
+
+
+def test_native_fixture_keeps_per_run_binary_cache_fallback(tmp_path, monkeypatch):
+    for name in product_env_names("GO_BINARY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in product_env_names("TEST_GO_CACHE"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "version.yaml").write_bytes(b'version: "1.2.3"\n')
+    run_root = tmp_path / "one-run"
+    run_root.mkdir()
+    monkeypatch.setenv("YOMUX_TEST_ROOT", str(run_root))
+    monkeypatch.setenv("GOMODCACHE", str(tmp_path / "module-cache"))
+    monkeypatch.setattr(go_binary.subprocess, "check_output", lambda *_args, **_kwargs: "fixture toolchain")
+
+    def build(command, **_kwargs):
+        Path(command[command.index("-o") + 1]).write_bytes(b"fixture")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(go_binary.subprocess, "run", build)
+    binary = go_test_server_binary(tmp_path)
+    assert binary.is_file()
+    assert binary.is_relative_to(run_root / "yomux-go-test-binaries")
 
 
 @pytest.mark.parametrize("prefix", ["YOMUX", "YOLOMUX"])

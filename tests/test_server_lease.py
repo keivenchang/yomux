@@ -20,16 +20,16 @@ from tests.isolated_dev_server import start_isolated_dev_server
 from tests.isolated_dev_server import stop_and_reap_daemons
 from tests.tmux_runtime import start_isolated_tmux_runtime
 from tests.tmux_runtime import stop_isolated_tmux_runtime
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra.host_identity import LocalProcessReason
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.infra.root_paths import YomuxRoots
-from yomux_lib import server_lease as server_lease_module
-from yomux_lib.server_lease import acquire_server_port_lease
-from yomux_lib.server_lease import acquire_instance_and_port_leases
-from yomux_lib.server_lease import acquire_instance_root_lease
-from yomux_lib.server_lease import instance_root_is_available
-from yomux_lib.server_lease import InstanceLeaseError
+from tools.infra.host_identity import HostIdentity
+from tools.infra.host_identity import LocalProcessReason
+from tools.infra.host_identity import current_host_identity
+from tools.infra.root_paths import YomuxRoots
+from tools.infra import server_lease as server_lease_module
+from tools.infra.server_lease import acquire_server_port_lease
+from tools.infra.server_lease import acquire_instance_and_port_leases
+from tools.infra.server_lease import acquire_instance_root_lease
+from tools.infra.server_lease import instance_root_is_available
+from tools.infra.server_lease import InstanceLeaseError
 
 
 @pytest.mark.parametrize("filename,consumer,server_name", [
@@ -343,7 +343,7 @@ def test_instance_root_lease_force_stops_verified_owner(tmp_path):
     code = (
         "import time; "
         "from pathlib import Path; "
-        "from yomux_lib.server_lease import acquire_instance_root_lease; "
+        "from tools.infra.server_lease import acquire_instance_root_lease; "
         "lease = acquire_instance_root_lease(Path(__import__('sys').argv[1])); "
         "Path(__import__('sys').argv[2]).write_text('ready'); "
         "time.sleep(60)"
@@ -372,8 +372,8 @@ def test_combined_force_waits_for_owner_exit_after_early_lease_release(tmp_path)
     code = """import signal
 import time
 from pathlib import Path
-from yomux_lib.infra.root_paths import YomuxRoots
-from yomux_lib.server_lease import acquire_instance_and_port_leases
+from tools.infra.root_paths import YomuxRoots
+from tools.infra.server_lease import acquire_instance_and_port_leases
 
 a, b, c, d, e = map(Path, __import__('sys').argv[1:6])
 ready_path = Path(__import__('sys').argv[6])
@@ -517,8 +517,8 @@ def test_force_does_not_stop_root_owner_when_requested_port_is_foreign(tmp_path)
     code = (
         "import time; "
         "from pathlib import Path; "
-        "from yomux_lib.infra.root_paths import YomuxRoots; "
-        "from yomux_lib.server_lease import acquire_instance_root_lease; "
+        "from tools.infra.root_paths import YomuxRoots; "
+        "from tools.infra.server_lease import acquire_instance_root_lease; "
         "a,b,c,d,e=map(Path,__import__('sys').argv[1:6]); "
         "lease=acquire_instance_root_lease(YomuxRoots(config_dir=a,state_dir=b,cache_dir=c,codex_home=d,runtime_dir=e)); "
         "Path(__import__('sys').argv[6]).write_text('ready'); "

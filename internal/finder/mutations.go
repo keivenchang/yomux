@@ -2148,11 +2148,17 @@ func (s *Service) Upload(ctx context.Context, session, username, editorPath, bas
 		if err := ctx.Err(); err != nil {
 			return nil, cancelled(targetDir)
 		}
-		template := uploadLimits.FilenameTemplate
-		if template == "" {
-			template = productenv.Value("UPLOAD_FILENAME_TEMPLATE")
+		var savedName, altName string
+		var err error
+		if editorPath != "" && isEditorImageUpload(file.Name) {
+			savedName, altName, err = saveEditorImageUploadAt(ctx, target, file.Name, file.Data)
+		} else {
+			template := uploadLimits.FilenameTemplate
+			if template == "" {
+				template = productenv.Value("UPLOAD_FILENAME_TEMPLATE")
+			}
+			savedName, err = saveUploadAtWithTemplate(ctx, target, file.Name, file.Data, template)
 		}
-		savedName, err := saveUploadAtWithTemplate(ctx, target, file.Name, file.Data, template)
 		if err != nil {
 			return nil, filesystemError(filepath.Join(targetDir, sanitizeUploadFilename(file.Name)), err)
 		}
@@ -2161,7 +2167,11 @@ func (s *Service) Upload(ctx context.Context, session, username, editorPath, bas
 		if editorPath != "" {
 			relative = filepath.Base(targetDir) + "/" + savedName
 		}
-		saved = append(saved, map[string]any{"name": file.Name, "saved_name": savedName, "path": candidate, "relative_path": relative, "size": len(file.Data)})
+		entry := map[string]any{"name": file.Name, "saved_name": savedName, "path": candidate, "relative_path": relative, "size": len(file.Data)}
+		if altName != "" {
+			entry["alt_name"] = altName
+		}
+		saved = append(saved, entry)
 	}
 	resultBaseDir := baseDir
 	if resultBaseDir == "" && editorPath != "" {
@@ -2285,6 +2295,31 @@ func saveUploadAt(ctx context.Context, directory *os.File, original string, data
 	return saveUploadAtWithTemplate(ctx, directory, original, data, productenv.Value("UPLOAD_FILENAME_TEMPLATE"))
 }
 
+// UploadExact saves one file into baseDir under exactly its sanitized name (Save As from an editor
+// picture). It never replaces an existing entry: the caller chose the name and must choose again.
+func (s *Service) UploadExact(ctx context.Context, baseDir string, file UploadFile) (map[string]any, *Error) {
+	uploadLimits := s.currentUploadLimits()
+	if int64(len(file.Data)) > uploadLimits.MaxBytes {
+		return nil, tooLarge(file.Name, int64(len(file.Data)), uploadLimits.MaxBytes)
+	}
+	name := sanitizeUploadFilename(file.Name)
+	base, baseRequested, _, baseErr := s.open(strings.TrimSpace(baseDir), true)
+	if baseErr != nil {
+		return nil, baseErr
+	}
+	defer base.Close()
+	target := filepath.Join(baseRequested, name)
+	if err := writeUploadAt(ctx, base, name, file.Data); err != nil {
+		if errors.Is(err, syscall.EEXIST) {
+			return nil, targetExists(target)
+		}
+		return nil, filesystemError(target, err)
+	}
+	s.recordChange([]string{baseRequested, target}, "upload")
+	entry := map[string]any{"name": file.Name, "saved_name": name, "path": target, "relative_path": name, "size": len(file.Data)}
+	return map[string]any{"files": []any{entry}, "target_dir": baseRequested}, nil
+}
+
 func saveUploadAtWithTemplate(ctx context.Context, directory *os.File, original string, data []byte, template string) (string, error) {
 	safeName := sanitizeUploadFilename(original)
 	template = strings.TrimSpace(template)
@@ -2307,50 +2342,167 @@ func saveUploadAtWithTemplate(ctx context.Context, directory *os.File, original 
 			candidate = strings.ReplaceAll(candidate, "{ext}", extension)
 			candidate = sanitizeUploadFilename(candidate)
 		}
-		file, err := openAt(directory, candidate, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		err := writeUploadAt(ctx, directory, candidate, data)
 		if errors.Is(err, syscall.EEXIST) {
 			continue
 		}
 		if err != nil {
 			return "", err
 		}
-		for offset := 0; offset < len(data) && err == nil; {
-			if contextErr := ctx.Err(); contextErr != nil {
-				err = contextErr
-				break
-			}
-			end := offset + 64*1024
-			if end > len(data) {
-				end = len(data)
-			}
-			var count int
-			count, err = file.Write(data[offset:end])
-			offset += count
-			if err == nil && count == 0 {
-				err = io.ErrShortWrite
-			}
-		}
-		if err == nil {
-			if contextErr := ctx.Err(); contextErr != nil {
-				err = contextErr
-			} else {
-				err = file.Sync()
-			}
-		}
-		if err == nil {
-			err = ctx.Err()
-		}
-		closeErr := file.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			_ = unlinkAt(directory, candidate, false)
-			return "", err
-		}
 		return candidate, nil
 	}
 	return "", errors.New("unable to reserve upload filename")
+}
+
+func writeUploadAt(ctx context.Context, directory *os.File, name string, data []byte) error {
+	file, err := openAt(directory, name, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	for offset := 0; offset < len(data) && err == nil; {
+		if contextErr := ctx.Err(); contextErr != nil {
+			err = contextErr
+			break
+		}
+		end := offset + 64*1024
+		if end > len(data) {
+			end = len(data)
+		}
+		var count int
+		count, err = file.Write(data[offset:end])
+		offset += count
+		if err == nil && count == 0 {
+			err = io.ErrShortWrite
+		}
+	}
+	if err == nil {
+		if contextErr := ctx.Err(); contextErr != nil {
+			err = contextErr
+		} else {
+			err = file.Sync()
+		}
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	closeErr := file.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return errors.Join(err, unlinkAt(directory, name, false))
+	}
+	return nil
+}
+
+func saveEditorImageUploadAt(ctx context.Context, directory *os.File, original string, data []byte) (string, string, error) {
+	safeName := sanitizeUploadFilename(original)
+	base := strings.TrimSuffix(safeName, filepath.Ext(safeName))
+	extension := filepath.Ext(safeName)
+	if isGenericEditorImageName(safeName) {
+		return saveEditorIndexedImageAt(ctx, directory, extension, data)
+	}
+	for sequence := 1; sequence < 1000; sequence++ {
+		candidate := safeName
+		if sequence > 1 {
+			candidate = fmt.Sprintf("%s-%d%s", base, sequence, extension)
+		}
+		err := writeUploadAt(ctx, directory, candidate, data)
+		if errors.Is(err, syscall.EEXIST) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		return candidate, base, nil
+	}
+	return "", "", errors.New("unable to reserve editor image filename")
+}
+
+func isEditorImageUpload(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif", ".heic", ".heif":
+		return true
+	default:
+		return false
+	}
+}
+
+func isGenericEditorImageName(name string) bool {
+	stem := strings.TrimSuffix(strings.ToLower(filepath.Base(name)), strings.ToLower(filepath.Ext(name)))
+	if stem == "" || stem == "blob" || stem == "upload" || stem == "clipboard" || stem == "clipboard image" || stem == "upload image" {
+		return true
+	}
+	for _, prefix := range []string{"image", "pasted image", "pasted-image", "clipboard-image"} {
+		if stem == prefix {
+			return true
+		}
+		rest := strings.TrimPrefix(stem, prefix)
+		if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '-' || rest[0] == '_') {
+			digits := strings.TrimLeft(rest[1:], "0123456789")
+			if digits == "" && rest[1:] != "" {
+				return true
+			}
+		}
+	}
+	return strings.EqualFold(name, "upload.bin")
+}
+
+func saveEditorIndexedImageAt(ctx context.Context, directory *os.File, extension string, data []byte) (string, string, error) {
+	lock, err := openAt(directory, ".yomux-editor-image-index.lock", syscall.O_RDWR|syscall.O_CREAT|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return "", "", err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return "", "", errors.Join(err, lock.Close())
+	}
+	defer func() {
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		_ = lock.Close()
+	}()
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	entriesDir, err := openAt(directory, ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", "", err
+	}
+	entries, readErr := entriesDir.ReadDir(-1)
+	closeErr := entriesDir.Close()
+	if readErr != nil || closeErr != nil {
+		return "", "", errors.Join(readErr, closeErr)
+	}
+	next := 1
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(strings.ToLower(name), "img") {
+			continue
+		}
+		dot := strings.IndexByte(name, '.')
+		if dot < 4 {
+			continue
+		}
+		index, parseErr := strconv.Atoi(name[3:dot])
+		if parseErr == nil && index >= next {
+			next = index + 1
+		}
+	}
+	for attempt := 0; attempt < 10_000; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", "", err
+		}
+		candidate := fmt.Sprintf("img%d%s", next, extension)
+		err := writeUploadAt(ctx, directory, candidate, data)
+		if errors.Is(err, syscall.EEXIST) {
+			next++
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		return candidate, fmt.Sprintf("img%d", next), nil
+	}
+	return "", "", errors.New("unable to reserve editor image index")
 }
 
 func parsePasteUploadName(name string) (string, int, string, bool) {

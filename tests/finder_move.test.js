@@ -102,7 +102,7 @@ const transfer = text => ({types: ['text/plain'], files: [], getData: type => ty
   for (const text of ['relative', 'https://example.com/a', 'file://other-host/a', 'file:///a#b', '']) assert.throws(() => context.moveSources(transfer(text)));
   assert.throws(() => context.moveSources({types: ['Files'], files: [{name: 'a'}]}));
   ({context, calls} = setup({action: 'stop'}));
-  const destination = '/home/keivenc/dev/yomux/deleteme';
+  const destination = '/home/tester/dev/yomux/deleteme';
   const target = `${destination}/dangling-link`;
   context.apiFetchJson = async (url, options) => {
     calls.push(['request', url, JSON.parse(options.body)]);

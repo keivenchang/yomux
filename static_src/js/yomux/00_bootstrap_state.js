@@ -668,7 +668,7 @@ const LEGACY_PREFERENCE_SECTION_IDS_BY_ENGLISH_TITLE = Object.freeze({
   Finder: PREFERENCE_SECTION_IDS.fileExplorer,
   'Uploads/Downloads': PREFERENCE_SECTION_IDS.uploads,
   GitHub: PREFERENCE_SECTION_IDS.github,
-  'YO!agent': PREFERENCE_SECTION_IDS.yoagent,
+  'YO!Agent': PREFERENCE_SECTION_IDS.yoagent,
   'YO!chat': PREFERENCE_SECTION_IDS.chat,
   YOLO: PREFERENCE_SECTION_IDS.yolo,
 });
@@ -904,7 +904,7 @@ const pasteLockStorageKey = 'yomux.pasteUploadLock.v1';
 const tabMetaStorageKey = 'yomux.showTabMeta.v1';
 const pinnedTabsStorageKey = 'yomux.pinnedTabs.v1';
 const startupHelperIndexStorageKey = 'yomux.startupHelper.index.v1';
-// Legacy merged-pane sub-tab compatibility only. YO!info and YO!agent now have separate virtual tabs.
+// Legacy merged-pane sub-tab compatibility only. YO!info and YO!Agent now have separate virtual tabs.
 const infoSubTabStorageKey = 'yomux.infoPanel.activeSubTab.v1';
 const infoLookbackHoursStorageKey = 'yomux.infoPanel.lookbackHours.v1';
 const transcriptPreviewMessages = 200;
@@ -1020,7 +1020,7 @@ const legacyYosupItemId = '__yosup__';
 function yoagentTabLabel() { return t('brand.tab.agent'); }
 const chatItemId = '__chat__';
 function chatTabLabel() { return t('brand.tab.chat'); }
-// Legacy share/deeplink compatibility only. YO!info and YO!agent are separate tabs.
+// Legacy share/deeplink compatibility only. YO!info and YO!Agent are separate tabs.
 let infoPanelSubTab = readStoredInfoSubTab();
 const finderItemId = '__finder__';
 const differItemId = '__differ__';
@@ -1477,8 +1477,8 @@ function filePanelTabType({key, prefix, prefixes = null, shortLabel, terminalTit
 }
 const TAB_TYPES = [
   virtualPanelTabType({
-    // YO!info and YO!agent are independent virtual tabs. Legacy yoagent/yosup aliases
-    // resolve to the standalone YO!agent item below.
+    // YO!info and YO!Agent are independent virtual tabs. Legacy yoagent/yosup aliases
+    // resolve to the standalone YO!Agent item below.
     key: 'info',
     id: infoItemId,
     aliases: ['info', 'info2', 'yo-info2', 'yoinfo2', infoItemId, '__info2__'],
@@ -2387,4 +2387,5 @@ const fileExplorerSyncState = {
   renderTransaction: null,
   appliedPlanKey: '',
   generation: 0,
+  activeReveal: null,
 };

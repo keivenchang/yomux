@@ -100,16 +100,16 @@ from tests.browser_helpers.webdriver_lease import process_start_key
 from tools import docker_image
 from tools import bazel_execution_contract
 from tools import static_build
-from yomux_lib.infra.atomic_file import atomic_write_text
-from yomux_lib.background_scheduler import pid_is_alive
+from tools.infra.atomic_file import atomic_write_text
+from tools.infra.background_scheduler import pid_is_alive
 # Reuse the repo's existing ANSI owner rather than growing a second copy in the
 # gate. It sits here, below `validate_product_root_environment`, because that
 # gate is what establishes the environment; importing the product/TUI chain
 # above it would claim safety before the check that is meant to prove it.
-from yomux_lib.tmux.agent_tui import strip_ansi_sgr
-from yomux_lib.filesystem.io_ops import read_json_file
-from yomux_lib.version import YOMUX_VERSION
-from yomux_lib.infra import worktree_writer
+from tools.tmux.agent_tui import strip_ansi_sgr
+from tools.filesystem.io_ops import read_json_file
+from tools.product_version import YOMUX_VERSION
+from tools.infra import worktree_writer
 from tools.test_catalog import MOCK_TRANSCRIPT_FILES  # noqa: F401 - check-runner compatibility export
 from tools.test_catalog import NODE_LAYOUT_FILES
 from tools.test_catalog import PYTEST_PHASE_FILES  # noqa: F401 - check-runner compatibility export
@@ -119,14 +119,16 @@ from tools.test_plan import CHECK_LANE_ENV
 from tools.test_plan import BAZEL_GO_BROWSER_TESTS
 from tools.test_plan import STEP_PHASES
 from tools.test_plan import StepId
+from tools.test_plan import HOST_ONLY_STEPS
+from tools.python_sources import developer_python_files
 from tools.test_plan import resolved_lane_step_ids
 from tools.test_plan import lane_spec
 from tools.test_plan import validate_lane_specs
 from tools.tool_guard import TOOL_LOCK_OWNER_ENV
 from tools.tool_guard import tool_lock_owner_marker
 from tools.tool_guard import terminate_process_group
-from yomux_lib.infra.inotify_capacity import InotifyCapacityVerdict
-from yomux_lib.infra.inotify_capacity import inotify_capacity_verdict
+from tools.infra.inotify_capacity import InotifyCapacityVerdict
+from tools.infra.inotify_capacity import inotify_capacity_verdict
 TOOL_GUARD_STATE_STALE_SECONDS = 30.0
 EXPENSIVE_TOOL_LANES = frozenset({"node-layout", "bazel-go", "pytest", "pytest-boot", "pytest-browser", "pytest-e2e", "pytest-gate-serial"})
 
@@ -300,7 +302,7 @@ def py_compile_files() -> list[str]:
         "tools/tmux_wall.py",
         "tools/auto_approve_tmux.py",
         "tools/yostats_active_browser_window.py",
-        *sorted(str(path.relative_to(REPO_ROOT)) for path in (REPO_ROOT / "yomux_lib").rglob("*.py")),
+        *(str(path.relative_to(REPO_ROOT)) for path in developer_python_files(REPO_ROOT)),
     ]
 
 
@@ -361,13 +363,23 @@ def schedulable_memory_bytes() -> int:
     return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
 
 
-def concurrent_test_worker_slots(*, serial: bool = False, cpu_percent: int | None = None) -> int:
-    """Count workers plus two possible one-worker phases sharing memory in parallel."""
+def concurrent_test_worker_slots(*, serial: bool = False, cpu_percent: int | None = None, phase: str | None = None) -> int:
+    """Count the maximum concurrent worker/memory slots for one scheduling phase."""
 
     if serial:
         return 1
-    pytest_workers = pytest_worker_counts(cpu_percent=cpu_percent)
-    return int(bazel_job_count(cpu_percent=cpu_percent)) + sum(map(int, pytest_workers)) + 2
+    nonbrowser_workers, _browser_workers, e2e_workers = map(int, pytest_worker_counts(cpu_percent=cpu_percent))
+    phase_one = int(bazel_job_count(cpu_percent=cpu_percent)) + nonbrowser_workers + e2e_workers + 1
+    browser_phase = int(pytest_browser_phase_worker_count(cpu_percent=cpu_percent)) + 2
+    if phase == "phase-one":
+        return phase_one
+    if phase == "browser":
+        return browser_phase
+    if phase == "browser-serial":
+        return 1
+    if phase is not None:
+        raise ValueError(f"unknown check worker phase: {phase}")
+    return max(phase_one, browser_phase)
 
 
 def bazel_memory_limit_mb(*, serial: bool = False, cpu_percent: int | None = None) -> str:
@@ -380,11 +392,11 @@ def bazel_memory_limit_mb(*, serial: bool = False, cpu_percent: int | None = Non
         return override
     bazel_jobs = int(bazel_job_count(serial=serial, cpu_percent=cpu_percent))
     memory_budget = schedulable_memory_bytes() * 80 // 100
-    total_slots = concurrent_test_worker_slots(serial=serial, cpu_percent=cpu_percent)
+    total_slots = concurrent_test_worker_slots(serial=serial, cpu_percent=cpu_percent, phase="phase-one")
     return str(max(1024, memory_budget * min(total_slots, bazel_jobs) // total_slots // (1024 * 1024)))
 
 
-def pytest_memory_limit_mb(workers: int, *, serial: bool = False, cpu_percent: int | None = None) -> str:
+def pytest_memory_limit_mb(workers: int, *, serial: bool = False, cpu_percent: int | None = None, phase: str | None = None) -> str:
     """Give one pytest container its CPU-proportional share of the memory budget."""
 
     override = product_env('TEST_MEMORY_MB', "", environ=os.environ).strip()
@@ -393,7 +405,7 @@ def pytest_memory_limit_mb(workers: int, *, serial: bool = False, cpu_percent: i
             raise ValueError("YOMUX_TEST_MEMORY_MB must be an integer of at least 1024")
         return override
     memory_budget = schedulable_memory_bytes() * 80 // 100
-    total_slots = concurrent_test_worker_slots(serial=serial, cpu_percent=cpu_percent)
+    total_slots = concurrent_test_worker_slots(serial=serial, cpu_percent=cpu_percent, phase=phase)
     return str(max(1024, memory_budget * min(total_slots, max(1, workers)) // total_slots // (1024 * 1024)))
 
 
@@ -441,19 +453,19 @@ def bazel_jobs_override() -> str | None:
 
 
 def default_pytest_cpu_budget(total_budget: int, *, bazel_jobs: str | None = None) -> int:
-    """Split the default budget, while preserving all explicit worker overrides.
+    """Split phase-one capacity, while preserving all explicit worker overrides.
 
-    The three pytest xdist pools each retain at least one worker. If an explicit
-    Bazel override leaves fewer CPUs than the minimum three pools require, it wins
-    and the resulting workload may exceed the default aggregate budget.
+    The non-browser and E2E pools plus the boot smoke retain at least one worker.
+    If an explicit Bazel override leaves fewer CPUs than those phase-one minima
+    require, it wins and the resulting workload may exceed the default budget.
     """
 
     if bazel_jobs is not None:
         remaining = total_budget - int(bazel_jobs)
         budget = max(3, remaining)
-        # Browser and E2E workers each own a browser plus a fixture server, so
-        # the remaining CPU count is not the pytest worker count.
-        while budget > 3 and sum(map(int, pytest_cpu_limits(split_pytest_worker_budget(budget)))) > remaining:
+        # Browser workers run after Bazel retires. Phase one contains non-browser,
+        # E2E, and the boot smoke's browser/fixture-server pair.
+        while budget > 3 and phase_one_pytest_cpu_quota(split_pytest_worker_budget(budget)) > remaining:
             budget -= 1
         return budget
     return max(3, total_budget // 2)
@@ -472,6 +484,47 @@ def pytest_worker_counts(*, serial: bool = False, cpu_percent: int | None = None
     # These pools run concurrently. Keep the established 1/2, 1/3, remainder
     # split inside pytest's share so every phase retains workers.
     return split_pytest_worker_budget(budget)
+
+
+def phase_one_pytest_cpu_quota(workers: tuple[str, str, str]) -> int:
+    """CPU quota for the concurrently scheduled Python pools and boot smoke."""
+
+    nonbrowser, _browser, e2e = map(int, workers)
+    return nonbrowser + 2 * e2e + 2
+
+
+def pytest_browser_phase_worker_count(*, serial: bool = False, cpu_percent: int | None = None) -> str:
+    """Allocate browser workers after phase-one lanes have retired."""
+
+    if serial:
+        return "1"
+    override = pytest_worker_override()
+    if override is not None:
+        cpu_workers = int(override[1])
+    else:
+        # The URL and golden phases each keep one browser plus fixture-server
+        # pair. They run beside the main browser suite, leaving other CPUs to xdist.
+        cpu_workers = max(1, (concurrent_test_cpu_budget(cpu_percent) - 4) // 2)
+    memory_slots = schedulable_memory_bytes() * 80 // 100 // (1024 * 1024 * 1024)
+    available_workers = memory_slots - 2 if memory_slots >= 3 else memory_slots
+    return str(max(1, min(cpu_workers, available_workers)))
+
+
+def browser_phase_has_minimum_memory() -> bool:
+    """Whether one browser container can fit its enforced 1-GiB minimum."""
+
+    memory_budget_mb = schedulable_memory_bytes() * 80 // 100 // (1024 * 1024)
+    return memory_budget_mb >= 1024
+
+
+def browser_phase_parallel_memory_fits(memory_limits_mb: tuple[str, ...]) -> bool:
+    """Whether the three browser containers fit within their aggregate 80% memory budget."""
+
+    if not browser_phase_has_minimum_memory() or len(memory_limits_mb) != 3:
+        return False
+    limits_mb = tuple(map(int, memory_limits_mb))
+    budget_mb = schedulable_memory_bytes() * 80 // 100 // (1024 * 1024)
+    return min(limits_mb) >= 1024 and sum(limits_mb) <= budget_mb
 
 
 def pytest_xdist_args(workers: str, *, serial: bool = False, worksteal: bool = False) -> list[str]:
@@ -495,7 +548,7 @@ def bazel_job_count(*, serial: bool = False, cpu_percent: int | None = None) -> 
     pytest_workers = pytest_worker_counts(cpu_percent=cpu_percent)
     # Browser and E2E workers own Chromium plus a fixture server; reserve two
     # CPUs per worker before assigning the remaining capacity to Bazel actions.
-    pytest_cpu_budget = sum(map(int, pytest_cpu_limits(pytest_workers)))
+    pytest_cpu_budget = phase_one_pytest_cpu_quota(pytest_workers)
     return str(max(1, total_budget - pytest_cpu_budget))
 
 
@@ -508,12 +561,14 @@ def whitespace_revision(repo_root: Path = REPO_ROOT) -> str:
 
 def step_catalog(*, serial: bool = False, cpu_percent: int | None = None, whitespace_base: str = "HEAD") -> dict[StepId, Step]:
     nonbrowser_workers, browser_workers, e2e_workers = pytest_worker_counts(serial=serial, cpu_percent=cpu_percent)
+    browser_phase_workers = pytest_browser_phase_worker_count(serial=serial, cpu_percent=cpu_percent)
     bazel_jobs = bazel_job_count(serial=serial, cpu_percent=cpu_percent)
     bazel_memory = bazel_memory_limit_mb(serial=serial, cpu_percent=cpu_percent)
-    nonbrowser_memory = pytest_memory_limit_mb(int(nonbrowser_workers), serial=serial, cpu_percent=cpu_percent)
-    browser_memory = pytest_memory_limit_mb(int(browser_workers), serial=serial, cpu_percent=cpu_percent)
-    e2e_memory = pytest_memory_limit_mb(int(e2e_workers), serial=serial, cpu_percent=cpu_percent)
-    parallel_single_worker_memory = pytest_memory_limit_mb(1, serial=serial, cpu_percent=cpu_percent)
+    nonbrowser_memory = pytest_memory_limit_mb(int(nonbrowser_workers), serial=serial, cpu_percent=cpu_percent, phase="phase-one")
+    browser_memory = pytest_memory_limit_mb(int(browser_phase_workers), serial=serial, cpu_percent=cpu_percent, phase="browser")
+    e2e_memory = pytest_memory_limit_mb(int(e2e_workers), serial=serial, cpu_percent=cpu_percent, phase="phase-one")
+    phase_one_single_worker_memory = pytest_memory_limit_mb(1, serial=serial, cpu_percent=cpu_percent, phase="phase-one")
+    browser_single_worker_memory = pytest_memory_limit_mb(1, serial=serial, cpu_percent=cpu_percent, phase="browser")
     final_serial_memory = pytest_memory_limit_mb(1, serial=True, cpu_percent=cpu_percent)
     # Worker counts do not cap their subprocesses; enforce the same CPU shares in each container.
     nonbrowser_cpu_limit, browser_cpu_limit, e2e_cpu_limit = pytest_cpu_limits(
@@ -524,6 +579,7 @@ def step_catalog(*, serial: bool = False, cpu_percent: int | None = None, whites
     catalog = {
         StepId.PY_COMPILE: Step("py_compile", ["python3", "-m", "py_compile", *py_compile_files()]),
         StepId.STATIC_BUILD: Step("static_build --check", ["python3", "tools/static_build.py", "--check"]),
+        StepId.PUBLIC_REFERENCES: Step("public reference guard", ["python3", "tools/public_reference_guard.py"]),
         StepId.TEXTSHAPE: Step("textshape_assertion_guard", ["python3", "tools/textshape_assertion_guard.py"]),
         StepId.ARCHITECTURE_BUDGETS: Step("architecture budgets", ["python3", "tools/architecture_budgets.py"]),
         StepId.LOCAL_SERVICE_TYPES: Step("local-service type gate", ["python3", "tools/check_local_service_types.py"]),
@@ -533,10 +589,10 @@ def step_catalog(*, serial: bool = False, cpu_percent: int | None = None, whites
         StepId.BAZEL_GO: Step(lane_spec("bazel-go").label, ["tools/run_bazel_tests.sh", "--jobs", bazel_jobs, "--memory-mb", bazel_memory]),
         StepId.PYTEST_NONBROWSER: Step("pytest non-browser", ["python3", "-m", "pytest", *pytest_files("nonbrowser"), *pytest_xdist_args(nonbrowser_workers, serial=serial), "-m", "not node_bridge and not gate_serial and not e2e and not browser", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), nonbrowser_cpu_limit), (product_env_name('TEST_MEMORY_MB'), nonbrowser_memory))),
         StepId.PYTEST_GATE_SERIAL: Step("pytest timing-sensitive serial", ["python3", "-m", "pytest", *pytest_files("gate_serial"), "-m", "gate_serial", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), single_cpu_limit), (product_env_name('TEST_MEMORY_MB'), final_serial_memory))),
-        StepId.PYTEST_BOOT: Step("pytest boot smoke", ["python3", "-m", "pytest", *pytest_files("boot"), "-m", "boot", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), parallel_single_worker_memory))),
-        StepId.PYTEST_BROWSER: Step("pytest browser", ["python3", "-m", "pytest", *pytest_files("browser"), *pytest_xdist_args(browser_workers, serial=serial, worksteal=True), "-m", "browser and not e2e and not boot and not visual_golden and not real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_cpu_limit), (product_env_name('TEST_MEMORY_MB'), browser_memory))),
-        StepId.PYTEST_REAL_AGENT_URLS: Step("pytest real Codex and Claude URL menus", ["python3", "-m", "pytest", *pytest_files("real_agent_urls"), "-m", "real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_BROWSER_BLOCK_EXTERNAL_DNS", "1"), ("YOMUX_URL_WIDTHS", "75"), ("YOMUX_URL_RANDOM", "0"), ("YOMUX_URL_NEGATIVE_CONTROL", "0"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), parallel_single_worker_memory))),
-        StepId.PYTEST_BROWSER_GOLDEN: Step("pytest browser visual goldens", ["python3", "-m", "pytest", *pytest_files("golden"), "-m", "visual_golden", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), parallel_single_worker_memory))),
+        StepId.PYTEST_BOOT: Step("pytest boot smoke", ["python3", "-m", "pytest", *pytest_files("boot"), "-m", "boot", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), phase_one_single_worker_memory))),
+        StepId.PYTEST_BROWSER: Step("pytest browser", ["python3", "-m", "pytest", *pytest_files("browser"), *pytest_xdist_args(browser_phase_workers, serial=serial, worksteal=True), "-m", "browser and not e2e and not boot and not visual_golden and not real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), pytest_cpu_limit(int(browser_phase_workers), per_worker=2)), (product_env_name('TEST_MEMORY_MB'), browser_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
+        StepId.PYTEST_REAL_AGENT_URLS: Step("pytest real Codex and Claude URL menus", ["python3", "-m", "pytest", *pytest_files("real_agent_urls"), "-m", "real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_BROWSER_BLOCK_EXTERNAL_DNS", "1"), ("YOMUX_URL_WIDTHS", "75"), ("YOMUX_URL_RANDOM", "0"), ("YOMUX_URL_NEGATIVE_CONTROL", "0"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), browser_single_worker_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
+        StepId.PYTEST_BROWSER_GOLDEN: Step("pytest browser visual goldens", ["python3", "-m", "pytest", *pytest_files("golden"), "-m", "visual_golden", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), browser_single_worker_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
         StepId.PYTEST_E2E: Step("pytest e2e", ["python3", "-m", "pytest", *pytest_files("e2e"), *pytest_xdist_args(e2e_workers, serial=serial), "-m", "e2e", *[arg for nodeid in BAZEL_GO_BROWSER_TESTS for arg in ("--deselect", nodeid)], "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), e2e_cpu_limit), (product_env_name('TEST_MEMORY_MB'), e2e_memory))),
         StepId.WHITESPACE: Step("git diff --check", ["git", "-c", f"safe.directory={REPO_ROOT}", "diff", "--check", whitespace_base, "--"]),
     }
@@ -948,23 +1004,24 @@ def run_lane(lane: Lane, *, output_root: Path | None = None) -> LaneResult:
     ok = True
     session_path = os.environ.get(product_env_name("NATIVE_GATE_SESSION"))
     requests = native_lane_steps(lane) if session_path else []
-    if requests and len(requests) != len(lane.steps):
-        raise ValueError("native lanes must separate host-only orchestration")
-    steps = (native_lane_step(lane, session_path, requests),) if requests else lane.steps
+    native_originals = tuple(step for step in lane.steps if step.args[:1] == ["tools/run_bazel_tests.sh"])
+    host_steps = tuple(step for step in lane.steps if step.args[:1] != ["tools/run_bazel_tests.sh"])
+    native_step = native_lane_step(lane, session_path, requests) if requests else None
+    steps = (*host_steps, native_step) if requests else lane.steps
     for step in steps:
         chunks.append(f"$ {command_text(step.args)}\n")
         step_started = time.monotonic()
         environment = {**os.environ, **dict(step.env)}
         apply_yomux_environment_assignments(environment, {CHECK_LANE_ENV: lane.name})
-        if requests:
+        if step is native_step:
             result = run_lane_step(step, environment=environment, timeout_seconds=LANE_STEP_TIMEOUT_SECONDS * (len(requests) + 2))
         else:
             result = run_lane_step(step, environment=environment)
-        if requests:
+        if step is native_step:
             records = [json.loads(line.removeprefix("YOMUX_NATIVE_STEP ")) for line in result.stdout.splitlines() if line.startswith("YOMUX_NATIVE_STEP ")]
             if result.returncode == 0 and [record["index"] for record in records] != list(range(len(requests))):
                 result = subprocess.CompletedProcess(result.args, 1, result.stdout, "native lane omitted required step results\n")
-            for original, record in zip(lane.steps, records):
+            for original, record in zip(native_originals, records):
                 step_results.append(StepResult(original.label, command_text(original.args), record["seconds"], record["returncode"], ()))
             if result.returncode and (not records or records[-1]["returncode"] == 0):
                 step_results.append(StepResult(step.label, command_text(step.args), time.monotonic() - step_started, result.returncode, ()))
@@ -1339,7 +1396,7 @@ def qualified_coverage_complete(available: list[Lane], results: list[LaneResult]
             return False
         steps = resolved_lane_step_ids(lane_spec(result.name))
         expected = {"//:go_tests" if step == StepId.BAZEL_GO else "//:qualified_" + str(step).replace("-", "_")
-                    for step in steps if step != StepId.WHITESPACE}
+                    for step in steps if step not in HOST_ONLY_STEPS}
         admitted = {record.get("coverage_scope") for record in execution_evidence(result.output)
                     if record.get("effective") == "qualified-native" and record.get("admission") == "passed"
                     and isinstance(record.get("isolation"), dict)
@@ -1351,6 +1408,22 @@ def qualified_coverage_complete(available: list[Lane], results: list[LaneResult]
     return True
 
 
+def qualified_lane(lane: Lane, *, serial: bool = False, cpu_percent: int | None = None) -> Lane:
+    steps = []
+    for step_id, step in zip(resolved_lane_step_ids(lane_spec(lane.name)), lane.steps, strict=True):
+        if step_id in HOST_ONLY_STEPS:
+            steps.append(step)
+        elif step.args[:1] == ["tools/run_bazel_tests.sh"]:
+            steps.append(replace(step, args=bazel_execution_arguments(step.args, "qualified-native")))
+        else:
+            target = "//:qualified_" + str(step_id).replace("-", "_")
+            descriptor = json.dumps({"args": step.args, "env": step.env}, separators=(",", ":"))
+            steps.append(replace(step, args=["tools/run_bazel_tests.sh", "--execution", "qualified-native", "--target", target,
+                                            "--jobs", bazel_job_count(serial=serial, cpu_percent=cpu_percent),
+                                            "--", "--test_arg=" + descriptor]))
+    return replace(lane, steps=tuple(steps))
+
+
 def bazel_execution_arguments(arguments, execution):
     boundary = arguments.index("--") if "--" in arguments else len(arguments)
     return [*arguments[:boundary], "--execution", execution, *arguments[boundary:]]
@@ -1359,7 +1432,12 @@ def bazel_execution_arguments(arguments, execution):
 def performance_report_payload(*, selected: list[Lane], results: list[LaneResult], serial: bool, elapsed: float, child_usage: dict[str, float | int | str], interrupted: bool = False, cpu_percent: int | None = None, certification: dict[str, object] | None = None, serial_lanes: bool = False) -> dict[str, object]:
     """Create stable opt-in machine output without adding noise to normal checks."""
 
-    worker_counts = dict(zip(("nonbrowser", "browser", "e2e"), pytest_worker_counts(serial=serial, cpu_percent=cpu_percent), strict=True))
+    nonbrowser_workers, _browser_workers, e2e_workers = pytest_worker_counts(serial=serial, cpu_percent=cpu_percent)
+    worker_counts = {
+        "nonbrowser": nonbrowser_workers,
+        "browser": pytest_browser_phase_worker_count(serial=serial, cpu_percent=cpu_percent),
+        "e2e": e2e_workers,
+    }
     return {
         "schema": 5,
         "certification": certification,
@@ -1466,13 +1544,97 @@ def run_serial(selected: list[Lane], *, output_root: Path | None = None) -> list
 def run_functional_lanes(
     selected: list[Lane], *, serial: bool, output_root: Path | None = None
 ) -> list[LaneResult]:
-    """Run declared final lanes serially after every parallel functional lane retires."""
+    """Run pytest browser steps in a separate resource phase after phase one retires."""
 
     if serial:
         return run_serial(selected, output_root=output_root)
-    parallel_lanes = [lane for lane in selected if not lane.run_last]
+
+    browser_lane = next((lane for lane in selected if lane.name == "pytest-browser"), None)
+    if browser_lane is None:
+        parallel_lanes = [lane for lane in selected if not lane.run_last]
+        final_lanes = [lane for lane in selected if lane.run_last]
+        results = run_parallel(parallel_lanes, output_root=output_root) if parallel_lanes else []
+        if final_lanes:
+            print(
+                "Running final serial lane(s): " + ", ".join(lane.name for lane in final_lanes),
+                flush=True,
+            )
+            results.extend(run_serial(final_lanes, output_root=output_root))
+        return results
+
+    # pytest-browser resolves the boot prerequisite into its first step. Run that
+    # smoke in phase one with the other non-browser work, then let the remaining
+    # three isolated browser consumers use the available browser CPU quota together.
+    browser_steps = list(browser_lane.steps)
+    if not browser_steps or browser_steps[0].label != "pytest boot smoke":
+        raise ValueError("pytest-browser must begin with its pytest boot prerequisite")
+    boot_step = browser_steps.pop(0)
+    boot_lane = Lane("pytest-browser-boot", "pytest browser boot smoke", (boot_step,))
+    parallel_lanes = [lane for lane in selected if lane.name != browser_lane.name and not lane.run_last]
+    if not any(lane.name == "pytest-boot" for lane in selected):
+        parallel_lanes.append(boot_lane)
     final_lanes = [lane for lane in selected if lane.run_last]
     results = run_parallel(parallel_lanes, output_root=output_root) if parallel_lanes else []
+
+    step_names = {
+        "pytest real Codex and Claude URL menus": "pytest-browser-real-agent-urls",
+        "pytest browser": "pytest-browser-suite",
+        "pytest browser visual goldens": "pytest-browser-golden",
+    }
+    browser_phases = [
+        Lane(step_names.get(step.label, f"pytest-browser-step-{index}"), step.label, (step,))
+        for index, step in enumerate(browser_steps, start=1)
+    ]
+    boot_result_name = "pytest-boot" if any(lane.name == "pytest-boot" for lane in selected) else boot_lane.name
+    boot_result = next(result for result in results if result.name == boot_result_name)
+    if boot_result_name == boot_lane.name:
+        results = [result for result in results if result.name != boot_lane.name]
+    phase_results: list[LaneResult] = []
+    if browser_phases and boot_result.ok:
+        browser_memory_limits = tuple(
+            dict(lane.steps[0].env)[product_env_name("TEST_MEMORY_MB")]
+            for lane in browser_phases
+        )
+        if browser_phase_parallel_memory_fits(browser_memory_limits):
+            phase_results = run_parallel(browser_phases)
+        else:
+            if not browser_phase_has_minimum_memory():
+                raise ValueError("browser tests need at least 1024 MiB within the 80% memory budget")
+            print("Browser phase memory is limited; running browser containers one at a time", flush=True)
+            serial_browser_phases = []
+            for lane in browser_phases:
+                step = lane.steps[0]
+                workers = step.args[step.args.index("-n") + 1] if "-n" in step.args else "1"
+                memory_limit = pytest_memory_limit_mb(int(workers), phase="browser-serial")
+                environment = tuple(
+                    (name, memory_limit if name == product_env_name("TEST_MEMORY_MB") else value)
+                    for name, value in step.env
+                )
+                serial_browser_phases.append(replace(lane, steps=(replace(step, env=environment),)))
+            phase_results = run_serial(serial_browser_phases)
+    phase_results_by_name = {result.name: result for result in phase_results}
+    phase_results = [phase_results_by_name[lane.name] for lane in browser_phases if lane.name in phase_results_by_name]
+    phase_output = boot_result.output + "".join(result.output for result in phase_results)
+    phase_steps = (*boot_result.steps, *(step for result in phase_results for step in result.steps))
+    browser_ok = boot_result.ok and all(result.ok for result in phase_results)
+    browser_result = LaneResult(
+        browser_lane.name,
+        browser_lane.label,
+        browser_ok,
+        boot_result.seconds + max((result.seconds for result in phase_results), default=0.0),
+        phase_output,
+        phase_steps,
+        failed_nodes=lane_failed_nodes(browser_lane, browser_ok, phase_output),
+    )
+    if output_root is not None:
+        try:
+            browser_result = replace(
+                browser_result,
+                output_artifact=retain_lane_output(output_root, browser_lane.name, phase_output),
+            )
+        except LaneOutputRetentionError as error:
+            browser_result = replace(browser_result, output_retention_failure=error.failure)
+    results.append(browser_result)
     if final_lanes:
         print(
             "Running final serial lane(s): " + ", ".join(lane.name for lane in final_lanes),
@@ -2096,22 +2258,7 @@ def main(argv: list[str] | None = None) -> int:
     selected_names = set() if args.certification_only else set(args.lane or [lane.name for lane in available if lane.default])
     selected = slowest_first([lane for lane in available if lane.name in selected_names])
     if args.execution == "qualified-native":
-        qualified = []
-        for lane in selected:
-            steps = []
-            for step_id, step in zip(resolved_lane_step_ids(lane_spec(lane.name)), lane.steps, strict=True):
-                if step.args[:1] == ["git"]:
-                    steps.append(step)
-                elif step.args[:1] == ["tools/run_bazel_tests.sh"]:
-                    steps.append(replace(step, args=bazel_execution_arguments(step.args, "qualified-native")))
-                else:
-                    target = "//:qualified_" + str(step_id).replace("-", "_")
-                    descriptor = json.dumps({"args": step.args, "env": step.env}, separators=(",", ":"))
-                    steps.append(replace(step, args=["tools/run_bazel_tests.sh", "--execution", "qualified-native", "--target", target,
-                                                    "--jobs", bazel_job_count(serial=args.serial, cpu_percent=args.cpu_percent),
-                                                    "--", "--test_arg=" + descriptor]))
-            qualified.append(replace(lane, steps=tuple(steps)))
-        selected = qualified
+        selected = [qualified_lane(lane, serial=args.serial, cpu_percent=args.cpu_percent) for lane in selected]
     elif args.execution in {"native", "docker"}:
         selected = [replace(lane, steps=tuple(
             replace(step, args=bazel_execution_arguments(step.args, args.execution))
@@ -2182,6 +2329,16 @@ def main(argv: list[str] | None = None) -> int:
                 functional_diagnostics = measure_functional_host(selected, evidence_dir=evidence_dir)
                 if functional_diagnostics is not None:
                     print("Functional host diagnostics (not admission): " + json.dumps(functional_diagnostics, sort_keys=True), flush=True)
+                if selected_needs_browser(selected) and not browser_phase_has_minimum_memory():
+                    detail = "browser tests need at least 1024 MiB within the 80% memory budget"
+                    print(f"CHECK REFUSED: {detail}", file=sys.stderr, flush=True)
+                    elapsed = time.monotonic() - started
+                    payload = performance_report_payload(selected=selected, results=[], serial=args.serial, serial_lanes=args.serial_lanes, elapsed=elapsed, child_usage=child_usage_delta(usage_before, child_usage_snapshot()), cpu_percent=args.cpu_percent)
+                    payload["preflight"] = {"available": False, "component": "memory", "detail": detail}
+                    payload["ok"] = False
+                    write_performance_report(report_path, payload)
+                    print(f"Test runtime report: {report_path}", flush=True)
+                    return EXIT_LANE_FAILED
                 if selected_needs_browser(selected) and args.execution != "qualified-native":
                     browser_capability = browser_capability_preflight(args.execution)
                     if not browser_capability.available:

@@ -265,7 +265,7 @@ function preferencesStatusPulseExampleMarkerHtml(state, group) {
   const tabBall = group === 'tab';
   const acknowledging = group === 'acknowledgement';
   const subwindow = !tabBall;
-  const label = t(acknowledging ? 'pref.performance.statusSample.acknowledged' : 'pref.performance.statusSample.pulse');
+  const label = state === 'attention' ? AGENT_WINDOW_ASK_LABEL : t(acknowledging ? 'pref.performance.statusSample.acknowledged' : 'pref.performance.statusSample.pulse');
   const sampleOptions = {surface: subwindow ? 'subwindow' : 'tab', pulse: !acknowledging, acknowledging, label};
   const item = agentWindowStatusSampleItem(state, sampleOptions);
   const activityClasses = [
@@ -287,10 +287,13 @@ function preferencesStatusPulseExampleMarkerHtml(state, group) {
   return `<span class="${surfaceClass} preferences-status-pulse-marker" data-status-pulse-example-group="${esc(group)}" data-status-pulse-example-state="${esc(state)}" aria-hidden="true">${activityHtml}</span>`;
 }
 
+// Each distinct status mark appears once, in reading order: working spinner, done dot, needs-input
+// pause, and the red unavailable dot. Attention and blocked share the pause, so only one is shown.
+const PREFERENCES_STATUS_PULSE_EXAMPLE_STATES = Object.freeze([STATE_KEY.working, 'cooldown', 'attention', 'unavailable']);
+
 function preferencesStatusPulseExampleHtml() {
-  const states = AGENT_WINDOW_VISIBLE_TONES;
-  const groupHtml = group => `<span class="preferences-status-pulse-example-group" data-status-pulse-example="${esc(group)}">${states.map(state => preferencesStatusPulseExampleMarkerHtml(state, group)).join('')}</span>`;
-  return `<span class="preferences-status-pulse-example">${groupHtml('tab')}${groupHtml('subwindow')}${groupHtml('acknowledgement')}</span>`;
+  const markers = PREFERENCES_STATUS_PULSE_EXAMPLE_STATES.map(state => preferencesStatusPulseExampleMarkerHtml(state, 'tab')).join('');
+  return `<span class="preferences-status-pulse-example"><span class="preferences-status-pulse-example-group" data-status-pulse-example="tab">${markers}</span></span>`;
 }
 
 function orderedPreferenceSections(sections) {
@@ -557,10 +560,15 @@ function settingsLoadedAgeText(nowMs = Date.now()) {
 
 function preferencesPathRowsHtml() {
   const settingsPath = settingsConfigPath();
+  const authPath = authConfigPath();
   return `
     <div class="preferences-path-row">
-      <span class="preferences-path-label">${esc(t('pref.path.settings'))}</span><span class="preferences-path-value">${esc(settingsPath)} ${esc(settingsLoadedAgeText())}</span>${pathCopyButtonHtml(settingsPath, {className: 'preferences-path-copy', title: t('pref.path.copySettings')})}
-    </div>`;
+      <span class="preferences-path-label">settings.yaml</span><span class="preferences-path-value">${esc(settingsPath)} ${esc(settingsLoadedAgeText())}</span>${pathCopyButtonHtml(settingsPath, {className: 'preferences-path-copy', title: t('pref.path.copySettings')})}
+    </div>
+    <div class="preferences-path-row">
+      <span class="preferences-path-label">auth.yaml</span><span class="preferences-path-value">${esc(authPath)}</span>${pathCopyButtonHtml(authPath, {className: 'preferences-path-copy', title: t('contextmenu.copyPath')})}
+    </div>
+    <div class="preferences-path-help" role="note"><span>${esc(t('auth.passwordChangeHelp'))} <code>yomux passwd</code>.</span></div>`;
 }
 
 function preferencesYoloRulesPathHtml() {

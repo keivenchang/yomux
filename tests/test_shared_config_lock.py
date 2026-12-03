@@ -5,8 +5,8 @@ from pathlib import Path
 
 import yaml
 
-from yomux_lib.infra.host_identity import HostIdentity
-from yomux_lib.infra import shared_config_lock
+from tools.infra.host_identity import HostIdentity
+from tools.infra import shared_config_lock
 
 
 def _hold_lock(path_text, entered, release):

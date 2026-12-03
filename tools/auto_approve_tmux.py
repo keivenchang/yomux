@@ -53,14 +53,14 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.tmux_paths import short_temp_base, short_temp_prefix
-from yomux_lib.tmux.agent_tui import AgentPaneState
-from yomux_lib.tmux.agent_tui import AgentTuiSendResult
-from yomux_lib.tmux.agent_tui import classify_agent_pane
-from yomux_lib.tmux.agent_tui import send_prompt
-from yomux_lib.approval.approvals import blank_prompt_state
-from yomux_lib.approval.approvals import hybrid_approval_prompt_state
-from yomux_lib.approval.approvals import transcript_approval_prompt_state
-from yomux_lib.approval.prompt_detector import (
+from tools.tmux.agent_tui import AgentPaneState
+from tools.tmux.agent_tui import AgentTuiSendResult
+from tools.tmux.agent_tui import classify_agent_pane
+from tools.tmux.agent_tui import send_prompt
+from tools.approval.approvals import blank_prompt_state
+from tools.approval.approvals import hybrid_approval_prompt_state
+from tools.approval.approvals import transcript_approval_prompt_state
+from tools.approval.prompt_detector import (
     _find_full_path,
     action_for_bash_prompt,
     action_for_prompt,
@@ -79,14 +79,14 @@ from yomux_lib.approval.prompt_detector import (
     visible_choice_prompt_text,
     yes_is_selected,
 )
-from yomux_lib.approval import yolo_rules
-from yomux_lib.tmux.tmux_utils import tmux_capture_pane
-from yomux_lib.tmux.tmux_utils import tmux_has_session
-from yomux_lib.tmux.tmux_utils import tmux_list_sessions
-from yomux_lib.tmux.tmux_utils import tmux_send_option
-from yomux_lib.tmux.tmux_utils import tmux_exact_target_from_sessions  # noqa: F401 - CLI compatibility export
-from yomux_lib.tmux.tmux_utils import tmux_session_names
-from yomux_lib.tmux.tmux_utils import use_machine_tmux_for_operator_launch
+from tools.approval import yolo_rules
+from tools.tmux.tmux_utils import tmux_capture_pane
+from tools.tmux.tmux_utils import tmux_has_session
+from tools.tmux.tmux_utils import tmux_list_sessions
+from tools.tmux.tmux_utils import tmux_send_option
+from tools.tmux.tmux_utils import tmux_exact_target_from_sessions  # noqa: F401 - CLI compatibility export
+from tools.tmux.tmux_utils import tmux_session_names
+from tools.tmux.tmux_utils import use_machine_tmux_for_operator_launch
 
 _DETECTOR_REEXPORTS = (
     blank_prompt_state,
@@ -112,15 +112,15 @@ _DETECTOR_REEXPORTS = (
 
 log = logging.getLogger("auto_approve")
 
-# The approval-prompt detection pipeline now lives in yomux_lib.approval.approvals (one shared library home,
+# The approval-prompt detection pipeline now lives in tools.approval.approvals (one shared library home,
 # so app.py / the worker no longer reach detection through this CLI script). Re-exported here so this
 # script's own CLI keeps the same module-level names.
-from yomux_lib.approval.approvals import DEFAULT_PROMPT_SOURCE
-from yomux_lib.approval.approvals import PROMPT_RETRY_SECONDS
-from yomux_lib.approval.approvals import PROMPT_SOURCE_CHOICES
+from tools.approval.approvals import DEFAULT_PROMPT_SOURCE
+from tools.approval.approvals import PROMPT_RETRY_SECONDS
+from tools.approval.approvals import PROMPT_SOURCE_CHOICES
 from tools.product_environment import product_env_name
 
-# Re-export detector helpers from yomux_lib.approval.prompt_detector so existing
+# Re-export detector helpers from tools.approval.prompt_detector so existing
 # callers can keep importing them from this script.
 
 

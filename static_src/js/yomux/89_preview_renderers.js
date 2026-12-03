@@ -2289,7 +2289,7 @@ function htmlViewEditProblemLines(panel) {
 // The debug capture in 10_core_utils records the error first, since it registered earlier.
 for (const type of ['error', 'unhandledrejection']) {
   window.addEventListener(type, () => {
-    for (const panel of document.querySelectorAll('.file-editor-panel')) syncHtmlViewEditProblems(panel);
+    for (const panel of document.querySelectorAll('.file-editor-panel')) syncHtmlViewEditProblems(fileEditorPanelPreviewPane(panel));
   });
 }
 
@@ -2455,11 +2455,14 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
       frame.removeAttribute('tabindex');
     }
     frame._disposeHtmlViewEdit?.();
+    frame._disposeHtmlViewEditDrop?.();
+    frame._disposeHtmlPreviewImageDrop?.();
     frame._disposeHtmlPreviewScroll?.();
     container._htmlPreviewLinks?.();
     container._htmlPreviewLinks = null;
-    restorePreviewEmbeddedScrollPosition(container, frame, embeddedScrollPosition);
+    if (restorePreviewEmbeddedScrollPosition(container, frame, embeddedScrollPosition)) embeddedScrollPosition = null;
     frame._htmlPreviewDocument = frameDocument;
+    if (panel && frameDocument) installHtmlPreviewImageDrop(panel, frame, frameDocument);
     const receivesEvents = frame._htmlPreviewDocument && htmlPreviewReceivesEvents(frameDocument);
     traceHtmlViewEdit(panel, 'page loaded', {length: frame._htmlPreviewSource.length, receivesEvents, linked: Boolean(frame._htmlSourceSnapshot)});
     if (frame._htmlPreviewDocument && !receivesEvents) {
@@ -2490,7 +2493,7 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
       scheduleSplitEditorCaret(panel);
     }
   });
-  frame.srcdoc = String(text ?? '');
+  frame.srcdoc = htmlPreviewSourceForFrame(path, text);
   traceHtmlViewEdit(panel, 'page render', {staged: stage, length: frame._htmlPreviewSource.length, linked: Boolean(sourceView)});
   if (stage) {
     frame.classList.add('html-preview-staged-frame');
@@ -2502,6 +2505,130 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
   syncHtmlViewEditStatus(container);
 }
 
+function htmlPreviewSourceForFrame(path, text) {
+  const source = String(text ?? '');
+  const preview = new DOMParser().parseFromString(source, 'text/html');
+  for (const image of preview.querySelectorAll('img[src], source[src]')) {
+    image.setAttribute('src', htmlPreviewResourceUrl(image.getAttribute('src'), path));
+  }
+  for (const use of preview.querySelectorAll('use[href], use[xlink\\:href]')) {
+    for (const attribute of ['href', 'xlink:href']) {
+      if (use.hasAttribute(attribute)) use.setAttribute(attribute, htmlPreviewResourceUrl(use.getAttribute(attribute), path));
+    }
+  }
+  for (const media of preview.querySelectorAll('img[srcset], source[srcset]')) {
+    media.setAttribute('srcset', htmlPreviewSourceSet(media.getAttribute('srcset'), path));
+  }
+  for (const video of preview.querySelectorAll('video[poster]')) {
+    video.setAttribute('poster', htmlPreviewResourceUrl(video.getAttribute('poster'), path));
+  }
+  const doctype = preview.doctype
+    ? `<!DOCTYPE ${preview.doctype.name}${preview.doctype.publicId ? ` PUBLIC "${preview.doctype.publicId}" "${preview.doctype.systemId}"` : preview.doctype.systemId ? ` SYSTEM "${preview.doctype.systemId}"` : ''}>`
+    : '';
+  return `${doctype}${preview.documentElement.outerHTML}`;
+}
+
+function htmlPreviewResourceUrl(source, path) {
+  const target = markdownPreviewImageTarget(source, path);
+  const suffix = splitMarkdownResourceUrl(source).suffix;
+  return target && !target.external ? `${target.src}${suffix}` : source;
+}
+
+function htmlPreviewRefreshResourceUrl(source, documentPath, assetPath) {
+  if (previewAssetPathFromSource(source, documentPath) !== assetPath) return source;
+  try {
+    const url = new URL(source, window.location.href);
+    url.searchParams.set('_yomux_refresh', String(Date.now()));
+    return url.href;
+  } catch (_error) {
+    return source;
+  }
+}
+
+function htmlPreviewRefreshSourceSet(source, documentPath, assetPath) {
+  const input = String(source || '');
+  return input.replace(/(^|,)\s*([^\s,]+)([^,]*)(?=,|$)/g, (match, comma, url, descriptor) => {
+    const refreshed = htmlPreviewRefreshResourceUrl(url, documentPath, assetPath);
+    return `${comma}${comma ? ' ' : ''}${refreshed}${descriptor}`;
+  });
+}
+
+function htmlPreviewRefreshAssetPath(doc, documentPath, assetPath) {
+  if (!doc?.documentElement || !documentPath || !assetPath) return false;
+  let refreshed = false;
+  for (const element of doc.querySelectorAll('img[src], source[src], video[poster], use[href], use[xlink\\:href]')) {
+    for (const attribute of ['src', 'href', 'xlink:href', 'poster']) {
+      if (!element.hasAttribute(attribute)) continue;
+      const source = element.getAttribute(attribute);
+      const updated = htmlPreviewRefreshResourceUrl(source, documentPath, assetPath);
+      if (updated !== source) {
+        element.setAttribute(attribute, updated);
+        refreshed = true;
+      }
+    }
+  }
+  for (const element of doc.querySelectorAll('img[srcset], source[srcset]')) {
+    const source = element.getAttribute('srcset');
+    const updated = htmlPreviewRefreshSourceSet(source, documentPath, assetPath);
+    if (updated !== source) {
+      element.setAttribute('srcset', updated);
+      refreshed = true;
+    }
+  }
+  return refreshed;
+}
+
+function htmlPreviewSourceSet(source, path) {
+  const input = String(source || ''), candidates = [];
+  let index = 0;
+  while (index < input.length) {
+    while (index < input.length && /[\s,]/.test(input[index])) index++;
+    if (index >= input.length) break;
+    const start = index;
+    while (index < input.length && !/\s/.test(input[index])) index++;
+    let url = input.slice(start, index);
+    const trailingCommas = url.match(/,+$/)?.[0] || '';
+    if (trailingCommas) {
+      url = url.slice(0, -trailingCommas.length);
+      candidates.push(htmlPreviewResourceUrl(url, path));
+      continue;
+    }
+    while (index < input.length && /\s/.test(input[index])) index++;
+    const descriptorStart = index;
+    while (index < input.length && input[index] !== ',') index++;
+    const descriptor = input.slice(descriptorStart, index).trim();
+    candidates.push(`${htmlPreviewResourceUrl(url, path)}${descriptor ? ` ${descriptor}` : ''}`);
+    if (input[index] === ',') index++;
+  }
+  return candidates.join(', ');
+}
+
+function installHtmlPreviewImageDrop(panel, frame, doc) {
+  frame._disposeHtmlPreviewImageDrop?.();
+  const events = new AbortController();
+  const options = {signal: events.signal};
+  const targetFor = event => fileEditorImageDropTarget(event, {
+    panel, frame, dropX: event.clientX, dropY: event.clientY,
+  });
+  doc.addEventListener('dragover', event => {
+    window.handleFileEditorImageDragOver?.(event, targetFor(event));
+  }, options);
+  doc.addEventListener('dragleave', event => {
+    if (!doc.documentElement.contains(event.relatedTarget)) {
+      panel.classList.remove(CLS.fileDragOver);
+      window.clearFileEditorImageDropCaret?.(panel);
+    }
+  }, options);
+  doc.addEventListener('drop', event => {
+    window.handleFileEditorImageDrop?.(event, targetFor(event));
+  }, options);
+  frame._disposeHtmlPreviewImageDrop = () => {
+    events.abort();
+    window.clearFileEditorImageDropCaret?.(panel);
+    delete frame._disposeHtmlPreviewImageDrop;
+  };
+}
+
 // Safari can leave part of a srcdoc frame unpainted after it is shown, scrolled, or edited, until
 // the frame is resized or scrolled. A one-pixel resize alone does not always repaint a scrolled
 // page, so also scroll it by one pixel, then put both back on the next frame. Requests made while
@@ -2509,17 +2636,27 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
 function repaintWebKitHtmlPreview(frame) {
   if (frame._webKitRepaintPending) return;
   frame._webKitRepaintPending = true;
+  // A pending split scroll reflection snapshots this scroller and drops itself if the position
+  // differs, so a repaint nudge landing between its schedule and its frame would otherwise read
+  // as a user scroll and cancel the reflection. The nudge is ours, so re-base that snapshot.
+  const writeNudge = (scroller, top) => {
+    writeOwnedElementScroll(scroller, {top}, 'webkit-html-repaint');
+    const pending = frame.closest('.file-editor-panel')?._splitScrollDeferredOwner;
+    if (pending?.expected.has(scroller) && !pending.superseded.has(scroller)) {
+      pending.expected.set(scroller, deferredElementScrollExpectation(scroller));
+    }
+  };
   requestAnimationFrame(() => {
     if (!frame.isConnected) { frame._webKitRepaintPending = false; return; }
     const scroller = previewEmbeddedScrollElement(frame);
     const top = scroller ? scroller.scrollTop : 0;
     const nudged = scroller ? (top > 0 ? top - 1 : top + 1) : top;
     frame.style.setProperty('width', 'calc(100% - 1px)');
-    if (scroller) writeOwnedElementScroll(scroller, {top: nudged}, 'webkit-html-repaint');
+    if (scroller) writeNudge(scroller, nudged);
     requestAnimationFrame(() => {
       frame.style.removeProperty('width');
       // A user scroll in between wins.
-      if (scroller && scroller.scrollTop === nudged) writeOwnedElementScroll(scroller, {top}, 'webkit-html-repaint');
+      if (scroller && scroller.scrollTop === nudged) writeNudge(scroller, top);
       frame._webKitRepaintPending = false;
     });
   });
@@ -2710,8 +2847,9 @@ function htmlPreviewSourceSnapshot(frame, state) {
 
 function mapHtmlPreviewSources(panel, transaction) {
   for (const frame of fileEditorPanelPreviewPane(panel)?.querySelectorAll('.file-editor-html-preview') || []) {
-    const snapshot = frame._htmlSourceSnapshot;
-    if (snapshot?.doc !== transaction.startState.doc) continue;
+    // The first source edit can arrive before a caret paint initializes the loaded page's link.
+    const snapshot = htmlPreviewSourceSnapshot(frame, transaction.startState);
+    if (!snapshot) continue;
     snapshot.changes = snapshot.changes ? snapshot.changes.compose(transaction.changes) : transaction.changes;
     snapshot.doc = transaction.newDoc;
     // Text that returns to the rendered source maps one to one again, even after a whole-document replace.
@@ -2962,7 +3100,10 @@ function paintHtmlSplitCaret(panel, frame, reveal = false) {
   let marker = container.querySelector('.html-split-caret.split-editor-caret');
   if (marker) marker.hidden = true;
   const view = panel._cmView;
-  const map = panel.isConnected && view?.hasFocus ? htmlSplitSourceMap(panel, frame) : null;
+  // A reveal answers a caret move and is consumed by this paint, so it gets the input parse budget.
+  // A loaded host can overrun the paint budget, and the follow-up paints no longer carry the reveal.
+  const map = panel.isConnected && view?.hasFocus
+    ? htmlSplitSourceMap(panel, frame, reveal ? htmlSourceMapInputBudgetMs : htmlSourceMapPaintBudgetMs) : null;
   const selection = map ? view.state.selection.main : null;
   const head = selection && map.toSnapshot(selection.head);
   const caret = selection && (selection.empty || reveal) ? htmlSplitCaretGeometry(frame, map, head) : null;
@@ -3110,12 +3251,24 @@ function htmlViewEditPatch(target, from, to, value, preformatted) {
   const sourceTo = target.offsets ? target.offsets[to] : to;
   if (!Number.isInteger(sourceFrom) || !Number.isInteger(sourceTo)) return null;
   const text = value.replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd');
-  let insert = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  let insert = htmlViewEditEscapeText(text);
   const structural = target.wrap || (!preformatted && text.includes('\n'));
   if (!preformatted) insert = insert.replaceAll('\n', '<br>');
   const caret = target.from + sourceFrom + insert.length + (target.wrap ? 3 : 0);
   if (target.wrap) insert = `<p>${insert}</p>`;
   return {changes: {from: target.from + sourceFrom, to: target.from + sourceTo, insert}, caret, structural, text};
+}
+
+function htmlViewEditEscapeText(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function htmlViewEditElementSourceRange(map, view, element) {
+  const record = map?.records.find(entry => entry.element === element && entry.exact);
+  if (!record || !view) return null;
+  const from = map.toCurrent(record.from, 1), to = map.toCurrent(record.to);
+  return Number.isInteger(from) && Number.isInteger(to) && from <= to && to <= view.state.doc.length
+    ? {from, to, doc: view.state.doc} : null;
 }
 
 function htmlViewEditDeletionBoundary(text, offset, backward, sourceOffsets) {
@@ -3155,6 +3308,143 @@ function htmlPreviewReceivesEvents(doc) {
   return received;
 }
 
+// Parse the source markup instead of pattern-matching it: quoted spaces and data-src must not leak in.
+// A Save As name for an inline drawing: its id, else its first class, else "image".
+// Replace an <img> that shows a .svg file with the file's own <svg> markup, if the source is unchanged.
+async function embedHtmlSvgImage(view, range, markup, svgPath) {
+  const bytes = await fetchRawFileBlob(svgPath);
+  if (!bytes.ok) {
+    statusErr(esc(userMessageText(bytes.error, t('common.requestFailed'))));
+    return false;
+  }
+  const svg = (await bytes.blob.text()).replace(/^\s*<\?xml[^>]*>\s*/i, '').replace(/^\s*<!DOCTYPE[^>]*>\s*/i, '').trim();
+  if (!/^<svg[\s>]/i.test(svg)) return false;
+  const doc = view.state.doc;
+  if (range.to > doc.length || doc.sliceString(range.from, range.to) !== markup) return false;
+  view.dispatch({changes: {from: range.from, to: range.to, insert: svg}});
+  return true;
+}
+
+// Set attributes on the first <tagName> opening tag in markup; value null removes one. A changed
+// attribute keeps its place, a new one goes at the end, and everything else stays byte for byte.
+function htmlMarkupWithTagAttributes(markup, tagName, changes) {
+  const start = markup.search(new RegExp(`<${tagName}(?=[\\s/>])`, 'i'));
+  if (start < 0) return null;
+  const attribute = /(\s+)([^\s"'>\/=]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/y;
+  const pending = new Map(Object.entries(changes).map(([name, value]) => [name.toLowerCase(), {name, value}]));
+  const written = value => (value === null ? '' : `="${esc(value)}"`);
+  let index = start + 1 + tagName.length, attributes = '';
+  for (let match = null; (attribute.lastIndex = index, match = attribute.exec(markup)); index = attribute.lastIndex) {
+    const change = pending.get(match[2].toLowerCase());
+    pending.delete(match[2].toLowerCase());
+    if (!change) attributes += match[0];
+    else if (change.value !== null) attributes += `${match[1]}${match[2]}${written(change.value)}`;
+  }
+  const close = /\s*\/?>/y;
+  close.lastIndex = index;
+  if (!close.exec(markup)) return null;
+  for (const {name, value} of pending.values()) if (value !== null) attributes += ` ${name}${written(value)}`;
+  return `${markup.slice(0, start + 1 + tagName.length)}${attributes}${markup.slice(index)}`;
+}
+
+const HTML_PICTURE_SIZE_STYLE_PROPERTIES = new Set(['width', 'height', 'max-width', 'max-height']);
+
+function htmlPictureSizeStyle(style, size) {
+  const kept = String(style).split(';').map(part => part.trim()).filter(part => {
+    const property = part.split(':')[0]?.trim().toLowerCase();
+    return part && !HTML_PICTURE_SIZE_STYLE_PROPERTIES.has(property);
+  });
+  // A percentage stays a percentage: it is the share of the container the page lays the picture in.
+  const dimension = value => (/^\d+(\.\d+)?%$/.test(String(value ?? '')) ? String(value) : /^\d+(\.\d+)?$/.test(String(value ?? '')) ? `${value}px` : '');
+  const width = dimension(size.width), height = dimension(size.height);
+  if (width || height) {
+    kept.push(`width: ${width || 'auto'}`, `height: ${height || 'auto'}`, 'max-width: none', 'max-height: none');
+  }
+  return kept.join('; ');
+}
+
+// Write the picture size on its own tag: the <img> (inside a <picture> too) or the inline <svg>, which
+// stays inline. Original size takes an inline drawing back to its viewBox size, since an <svg> without
+// width and height fills its container rather than returning to a natural size.
+function resizeHtmlPicture(view, range, markup, graphic, size, originals = new Map()) {
+  const doc = view.state.doc;
+  if (range.to > doc.length || doc.sliceString(range.from, range.to) !== markup) return false;
+  const insert = htmlPictureResizeInsert(markup, graphic, size, originals);
+  if (insert === null) return false;
+  view.dispatch({changes: {from: range.from, to: range.to, insert}});
+  return true;
+}
+
+// One size for every selected picture, written as a single edit (one undo step). entries: [{range, markup, graphic}].
+function resizeHtmlPictures(view, entries, size, originals = new Map()) {
+  const doc = view.state.doc, drafted = new Map(originals), changes = [];
+  for (const {range, markup, graphic} of entries) {
+    if (range.to > doc.length || doc.sliceString(range.from, range.to) !== markup) return false;
+    const insert = htmlPictureResizeInsert(markup, graphic, size, drafted);
+    if (insert === null) return false;
+    changes.push({from: range.from, to: range.to, insert});
+  }
+  originals.clear();
+  for (const [markup, original] of drafted) originals.set(markup, original);
+  view.dispatch({changes, annotations: window.YOmuxCodeMirror.isolateHistory.of('full')});
+  return true;
+}
+
+// The markup a picture has after Resize, or null when its tag cannot take the size. The first resize
+// remembers the picture's exact markup for this editor session; Original size puts that markup back
+// verbatim, including a viewBox the resize had to add.
+function htmlPictureResizeInsert(markup, graphic, size, originals) {
+  const reset = !size.width && !size.height;
+  if (reset && originals.has(markup)) {
+    const original = originals.get(markup);
+    originals.delete(markup);
+    return original;
+  }
+  const svg = graphic.matches('svg'), box = svg && graphic.viewBox?.baseVal;
+  // A drawing without a viewBox only grows its canvas when resized; give it one from its current size
+  // so the drawing itself scales.
+  let viewBox = {};
+  if (svg && !reset && !(box?.width > 0)) {
+    // A written percentage is not a pixel size; the drawn size stands in for it.
+    const attribute = name => (/%\s*$/.test(graphic.getAttribute(name) || '') ? 0 : Number.parseFloat(graphic.getAttribute(name) || ''));
+    const rect = graphic.getBoundingClientRect();
+    const width = attribute('width') > 0 ? attribute('width') : Math.round(rect.width);
+    const height = attribute('height') > 0 ? attribute('height') : Math.round(rect.height);
+    if (width > 0 && height > 0) viewBox = {viewBox: `0 0 ${width} ${height}`};
+  }
+  const changes = svg && !size.width && !size.height && box?.width > 0
+    ? {width: String(box.width), height: String(box.height)}
+    : size;
+  // Page CSS (for example `width: 100%; max-height: 280px`) outranks width/height attributes, so
+  // a chosen size is also written as the element's own style, which outranks the page. Original
+  // size removes those declarations again and leaves every other style declaration alone.
+  const style = htmlPictureSizeStyle(graphic.getAttribute('style') || '', size.width || size.height ? changes : {});
+  const next = htmlMarkupWithTagAttributes(markup, svg ? 'svg' : 'img', {...changes, ...viewBox, style: style || null});
+  if (next === null) return null;
+  if (!reset) originals.set(next, originals.get(markup) ?? markup);
+  originals.delete(markup);
+  return next;
+}
+
+
+function htmlViewEditPagePoint(frame, event) {
+  const rect = frame.getBoundingClientRect();
+  return {x: rect.left + event.clientX, y: rect.top + event.clientY};
+}
+
+// '' when the drawing has no id or class to name it; the picture then gets the dated name.
+function htmlInlineSvgFileName(graphic) {
+  const label = graphic?.id || String(graphic?.getAttribute?.('class') || '').trim().split(/\s+/)[0] || '';
+  const stem = label.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '');
+  return stem ? `${stem}.svg` : '';
+}
+
+function htmlMarkupImageSource(markup) {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  return template.content.querySelector('img')?.getAttribute('src') || '';
+}
+
 function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   const doc = frame._htmlPreviewDocument, pane = frame.parentElement;
   // WebKit suppresses callbacks in script-disabled documents, even for listeners installed
@@ -3162,9 +3452,209 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   const input = receivesEvents ? null : document.createElement('span');
   const inputSurface = input || doc;
   const inputDocument = inputSurface.ownerDocument || doc;
+  const dropEvents = new AbortController();
+  const dropOptions = {signal: dropEvents.signal};
+  const editorDropTarget = event => {
+    const bounds = input ? frame.getBoundingClientRect() : null;
+    return fileEditorImageDropTarget(event, {
+      panel, frame,
+      dropX: input ? event.clientX - bounds.left : event.clientX,
+      dropY: input ? event.clientY - bounds.top : event.clientY,
+    });
+  };
+  inputSurface.addEventListener('dragover', event => {
+    window.handleFileEditorImageDragOver?.(event, editorDropTarget(event));
+  }, dropOptions);
+  inputSurface.addEventListener('dragleave', event => {
+    if (!doc.documentElement.contains(event.relatedTarget)) {
+      panel.classList.remove(CLS.fileDragOver);
+      window.clearFileEditorImageDropCaret?.(panel);
+    }
+  }, dropOptions);
+  inputSurface.addEventListener('drop', event => {
+    if (window.handleFileEditorImageDrop?.(event, editorDropTarget(event))) return;
+    if (ownsInput(event)) event.preventDefault();
+  }, dropOptions);
+  inputSurface.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    window.cancelFileEditorImageMove?.();
+    window.clearFileEditorImageDropCaret?.(panel);
+  }, dropOptions);
+  let pointerSvgDrag = null;
+  for (const graphic of doc.querySelectorAll(htmlViewEditGraphic)) graphic.draggable = graphic.matches('img');
+  // An <svg> element has no draggable attribute, but Chromium and WebKit make any element a native
+  // drag source with -webkit-user-drag, so a drawing drags like an <img>: the browser can hand it to
+  // the operating system (DownloadURL), which a pointer-driven drag can never do. A browser without
+  // the property keeps the pointer-driven drag below, which works inside YOmux only.
+  const nativeSvgDrag = () => Boolean(doc.defaultView?.CSS?.supports?.('-webkit-user-drag', 'element'));
+  if (nativeSvgDrag() && doc.head) {
+    const style = doc.createElement('style');
+    style.dataset.yomuxSvgDrag = '';
+    doc.head.append(style);
+    // Nested <svg> elements belong to their outermost drawing, which is the one picture.
+    style.sheet?.insertRule('svg:not(svg svg){-webkit-user-drag:element}');
+  }
+  // The drag source of one picture; grabbing one of several selected pictures carries them all (`group`),
+  // grabbing any other picture carries only it.
+  const pictureMoveSource = (view, map, target) => {
+    const range = map && htmlViewEditElementSourceRange(map, view, target.closest('picture') || target);
+    if (!range) return null;
+    const src = htmlMarkupImageSource(range.doc.sliceString(range.from, range.to));
+    return {
+      panel, path, surface: 'html-viewedit', frame, view, from: range.from, to: range.to,
+      sourceDoc: range.doc, imagePath: (src && markdownPreviewImageTarget(src, path)?.path) || '',
+      imageSrc: src || '', imageAlt: target.getAttribute?.('alt') || '',
+      ...(target.matches('svg') ? {inlineSvgName: htmlInlineSvgFileName(target)} : {}),
+    };
+  };
+  const pictureDragSource = graphic => {
+    const view = documentView(), map = view && inputSourceMap();
+    if (!view) return null;
+    const selected = selectedGraphics.map(entry => entry.element);
+    const members = selected.length > 1 && selected.includes(graphic) ? selected : [graphic];
+    const sources = members.map(member => pictureMoveSource(view, map, member));
+    const source = sources[members.indexOf(graphic)];
+    if (!source || sources.some(entry => !entry)) return null;
+    if (sources.length > 1) source.group = sources.map(entry => (entry === source ? {...source} : entry));
+    else if (selected.length && !selected.includes(graphic)) clearSelectedGraphic();
+    return source;
+  };
+  doc.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || nativeSvgDrag()) return;
+    const graphic = event.target.closest?.('svg');
+    if (!graphic) return;
+    const source = pictureDragSource(graphic);
+    if (!source) return;
+    pointerSvgDrag = {source, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, id: null};
+  }, {...dropOptions, capture: true});
+  // A pressed SVG is a move source; native text selection would highlight and autoscroll under it.
+  doc.addEventListener('selectstart', event => {
+    if (pointerSvgDrag) event.preventDefault();
+  }, {...dropOptions, capture: true});
+  doc.addEventListener('pointermove', event => {
+    if (!pointerSvgDrag || pointerSvgDrag.pointerId !== event.pointerId) return;
+    if (!pointerSvgDrag.id) {
+      if (Math.hypot(event.clientX - pointerSvgDrag.startX, event.clientY - pointerSvgDrag.startY) < 5) return;
+      pointerSvgDrag.id = window.beginFileEditorImagePointerMove?.(pointerSvgDrag.source) || null;
+    }
+    if (!pointerSvgDrag.id) return;
+    event.preventDefault();
+    const target = editorDropTarget(event);
+    const page = htmlViewEditPagePoint(frame, event);
+    // A pointer-driven drag gets no native drag cursor, and the frame that started it keeps the
+    // pointer, so its document shows the copy cursor while a Finder folder would take the drawing.
+    const overFinder = Boolean(window.markFinderImageSaveTarget?.(page));
+    doc.documentElement.style.cursor = overFinder ? 'copy' : '';
+    if (overFinder) return;
+    const payload = {kind: 'internal', id: pointerSvgDrag.id, source: pointerSvgDrag.source};
+    const outside = window.fileEditorImageDropTargetAtPoint?.(page, frame);
+    if (outside) {
+      window.clearFileEditorImageDropCaret?.(panel);
+      window.handleFileEditorImagePointerDragOver?.(outside.event, outside.target, payload);
+      return;
+    }
+    window.handleFileEditorImagePointerDragOver?.(event, target, payload);
+  }, {...dropOptions, capture: true});
+  doc.addEventListener('pointerup', event => {
+    if (!pointerSvgDrag || pointerSvgDrag.pointerId !== event.pointerId) return;
+    const drag = pointerSvgDrag;
+    pointerSvgDrag = null;
+    doc.documentElement.style.cursor = '';
+    if (!drag.id) return;
+    const page = htmlViewEditPagePoint(frame, event);
+    if (window.dropEditorImageOnFinder?.(page, drag.id, drag.source)) return;
+    const payload = {kind: 'internal', id: drag.id, source: drag.source};
+    const outside = window.fileEditorImageDropTargetAtPoint?.(page, frame);
+    if (outside) {
+      window.handleFileEditorImagePointerDrop?.(outside.event, outside.target, payload);
+      return;
+    }
+    window.handleFileEditorImagePointerDrop?.(event, editorDropTarget(event), payload);
+  }, {...dropOptions, capture: true});
+  // Right-click on a drawing: an inline <svg> downloads its own markup; an <img> gets the shared
+  // picture menu, plus Embed SVG when it shows a local .svg file.
+  doc.addEventListener('contextmenu', event => {
+    const graphic = event.target.closest?.(htmlViewEditGraphic);
+    if (!graphic) return;
+    const element = graphic.closest('picture') || graphic;
+    const view = documentView(), map = view && inputSourceMap();
+    const range = map && htmlViewEditElementSourceRange(map, view, element);
+    const markup = range ? range.doc.sliceString(range.from, range.to) : '';
+    const point = htmlViewEditPagePoint(frame, event);
+    event.preventDefault();
+    event.stopPropagation();
+    const writable = !readOnlyMode && fileEditorStateWritable(fileEditorPanelState(panel));
+    const originals = panel._htmlPictureOriginals ||= new Map();
+    if (selectedGraphics.length > 1 && selectedGraphics.some(entry => entry.element === graphic)) {
+      showSelectedGraphicsMenu(graphic, point, writable && view, originals);
+      return;
+    }
+    const resize = writable && range
+      ? size => fileEditorStateWritable(fileEditorPanelState(panel)) && resizeHtmlPicture(view, range, markup, graphic, size, originals)
+      : null;
+    if (resize) {
+      resize.hasOriginal = originals.has(markup);
+      resize.percent = true;
+    }
+    if (graphic.matches('svg')) {
+      window.showInlineSvgContextMenu?.(htmlInlineSvgFileName(graphic), markup || graphic.outerHTML, point.x, point.y, {graphic, resize});
+      return;
+    }
+    const src = markup && htmlMarkupImageSource(markup);
+    const imagePath = (src && markdownPreviewImageTarget(src, path)?.path) || '';
+    window.showImageContextMenu?.(graphic, point.x, point.y, {
+      path: imagePath,
+      embedSvg: writable && range && /\.svg$/i.test(imagePath) ? () => embedHtmlSvgImage(view, range, markup, imagePath) : null,
+      resize,
+    });
+  }, {...dropOptions, capture: true});
+  doc.addEventListener('pointercancel', event => {
+    if (!pointerSvgDrag || pointerSvgDrag.pointerId !== event.pointerId) return;
+    doc.documentElement.style.cursor = '';
+    window.clearFinderMoveDropPreview?.();
+    if (pointerSvgDrag.id) window.finishFileEditorImageMove?.(pointerSvgDrag.id);
+    pointerSvgDrag = null;
+  }, {...dropOptions, capture: true});
+  // Outside the preview frame the drag can land on a Finder folder, which saves the drawing as a file.
+  document.addEventListener('pointermove', event => {
+    if (!pointerSvgDrag?.id || event.target === frame) return;
+    window.markFinderImageSaveTarget?.(event);
+  }, {...dropOptions, capture: true});
+  document.addEventListener('pointerup', event => {
+    if (!pointerSvgDrag?.id || event.target === frame) return;
+    const drag = pointerSvgDrag;
+    pointerSvgDrag = null;
+    if (window.dropEditorImageOnFinder?.(event, drag.id, drag.source)) return;
+    window.handleFileEditorImagePointerDrop?.(event, null, {kind: 'internal', id: drag.id, source: drag.source});
+  }, {...dropOptions, capture: true});
+  doc.addEventListener('dragstart', event => {
+    const graphic = event.target.closest?.(htmlViewEditGraphic);
+    if (!graphic) return;
+    const source = pictureDragSource(graphic);
+    const id = source && window.beginFileEditorImageMove?.(event, source);
+    if (!id) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+  }, dropOptions);
+  doc.addEventListener('dragend', event => window.finishFileEditorImageMove?.(), dropOptions);
+  frame._disposeHtmlViewEditDrop = () => {
+    dropEvents.abort();
+    clearSelectedGraphic();
+    objectKeyboardEnabled = false;
+    window.clearFileEditorImageDropCaret?.(panel);
+    delete frame._htmlViewEditDropSourcePosition;
+    delete frame._htmlViewEditPrepareDrop;
+    delete frame._disposeHtmlViewEditDrop;
+  };
   let caret = null;
   const inputSourceMap = () => htmlSplitSourceMap(panel, frame, htmlSourceMapInputBudgetMs);
   let active = null, composition = null, applyingOwnEdit = false;
+  // The selected pictures, in document order. `selectedGraphic` is the anchor: the one a plain click chose, or
+  // the last one added; Shift-click extends a range from it and Cmd/Ctrl-click adds or removes a picture.
+  let selectedGraphic = null, objectKeyboardEnabled = false;
+  const selectedGraphics = [];
   let verticalCaretX = null;
   const documentView = () => {
     const state = fileEditorPanelState(panel), mode = fileEditorPanelMode(panel);
@@ -3177,6 +3667,46 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
         (view.state.selection.main.anchor !== from || view.state.selection.main.head !== to)) {
       view.dispatch({selection: {anchor: from, head: to}});
     }
+  };
+  const unpaintGraphic = ({element, outline, outlinePriority, outlineOffset, outlineOffsetPriority}) => {
+    if (!element.isConnected) return;
+    if (outline) element.style.setProperty('outline', outline, outlinePriority);
+    else element.style.removeProperty('outline');
+    if (outlineOffset) element.style.setProperty('outline-offset', outlineOffset, outlineOffsetPriority);
+    else element.style.removeProperty('outline-offset');
+    element.removeAttribute('data-picture-selected');
+  };
+  const clearSelectedGraphic = () => {
+    for (const entry of selectedGraphics.splice(0)) unpaintGraphic(entry);
+    selectedGraphic = null;
+  };
+  const selectGraphicEntry = (graphic, element, range) => {
+    const entry = {element: graphic, sourceElement: element, from: range?.from, to: range?.to, doc: range?.doc || null,
+      outline: graphic.style.getPropertyValue('outline'),
+      outlinePriority: graphic.style.getPropertyPriority('outline'),
+      outlineOffset: graphic.style.getPropertyValue('outline-offset'),
+      outlineOffsetPriority: graphic.style.getPropertyPriority('outline-offset')};
+    const activeAccent = getComputedStyle(panel).getPropertyValue('--active-accent').trim();
+    graphic.style.setProperty('outline', `2px solid ${activeAccent}`, 'important');
+    graphic.style.setProperty('outline-offset', '2px', 'important');
+    graphic.setAttribute('data-picture-selected', '');
+    selectedGraphics.push(entry);
+    selectedGraphics.sort((left, right) => (left.element.compareDocumentPosition(right.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return entry;
+  };
+  const dropSelectedGraphic = entry => {
+    selectedGraphics.splice(selectedGraphics.indexOf(entry), 1);
+    unpaintGraphic(entry);
+  };
+  // The source range of each selected picture, in document order; null when the source changed since they were selected.
+  const selectedGraphicRanges = view => {
+    const map = inputSourceMap(), ranges = [];
+    for (const entry of selectedGraphics) {
+      const range = map && htmlViewEditElementSourceRange(map, view, entry.sourceElement);
+      if (!range || entry.doc !== view.state.doc) return null;
+      ranges.push({entry, range, markup: range.doc.sliceString(range.from, range.to)});
+    }
+    return ranges.sort((left, right) => left.range.from - right.range.from);
   };
   const dissolve = () => {
     if (!active) return;
@@ -3310,9 +3840,29 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   };
   const logicalCaret = (x, y) => {
     const point = doc.caretPositionFromPoint?.(x, y);
-    if (point) return {node: point.offsetNode, offset: point.offset};
+    if (point) {
+      const range = doc.createRange();
+      range.setStart(point.offsetNode, point.offset);
+      range.collapse(true);
+      return {node: point.offsetNode, offset: point.offset, rect: range.getBoundingClientRect()};
+    }
     const range = doc.caretRangeFromPoint?.(x, y);
-    return range && {node: range.startContainer, offset: range.startOffset};
+    return range && {node: range.startContainer, offset: range.startOffset, rect: range.getBoundingClientRect()};
+  };
+  frame._htmlViewEditDropSourcePosition = (x, y) => {
+    const view = documentView(), map = view && inputSourceMap(), point = logicalCaret(x, y);
+    const target = map && point && htmlViewEditTextTargets(frame, map, active?.host).get(point.node);
+    if (!view || !target) return null;
+    const limit = target.offsets ? target.offsets.length - 1 : target.raw.length;
+    const offset = Math.max(0, Math.min(limit, Number(point.offset) || 0));
+    const snapshotPosition = sourceOffset(target, offset);
+    if (!Number.isInteger(snapshotPosition)) return null;
+    const from = map.toCurrent(snapshotPosition, 1);
+    if (!Number.isInteger(from) || from < 0 || from > view.state.doc.length) return null;
+    return {from, to: from, doc: view.state.doc, caretRect: point.rect};
+  };
+  frame._htmlViewEditPrepareDrop = sourceDoc => {
+    if (active?.sourceDoc === sourceDoc) dissolve();
   };
   const activate = (rendered, offset, view, head = offset) => {
     // Map targets carry rendered-snapshot offsets. Unchanged runs stay editable while a newer frame loads.
@@ -3370,6 +3920,7 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   const render = (view, caret) => {
     const source = view.state.doc.toString();
     rememberHtmlViewEditRestore(panel, path, source, {anchor: caret, head: caret});
+    clearSelectedGraphic();
     dissolve();
     renderFileEditorPreviewSurface(panel, pane, path, source, {force: true, context: fileEditorPanelMode(panel), state: fileEditorPanelState(panel)});
   };
@@ -3498,10 +4049,120 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   };
   const history = redo => {
     const view = documentView();
-    if (!view || view.state.doc !== active?.sourceDoc) return;
+    if (!view || (active && view.state.doc !== active.sourceDoc)) return false;
     const binding = panel._cmApi.historyKeymap.find(item => item.key === (redo ? 'Mod-y' : 'Mod-z'));
-    if (binding?.run(view)) render(view, view.state.selection.main.head);
+    if (!binding?.run(view)) return false;
+    render(view, view.state.selection.main.head);
+    return true;
   };
+  // Replaces every selected picture with `insert` (written where the first one was) as one edit, one undo step.
+  const replaceSelectedGraphics = (view, insert, userEvent) => {
+    const ranges = selectedGraphicRanges(view);
+    if (!ranges?.length) return false;
+    const caret = ranges[0].range.from + insert.length;
+    const changes = ranges.map(({range}, index) => ({from: range.from, to: range.to, insert: index ? '' : insert}));
+    clearSelectedGraphic();
+    view.dispatch({changes: changes.length > 1 ? changes : changes[0], selection: {anchor: caret}, userEvent,
+      ...(changes.length > 1 ? {annotations: window.YOmuxCodeMirror.isolateHistory.of('full')} : {})});
+    render(view, caret);
+    view.focus();
+    return true;
+  };
+  const moveFromSelectedGraphic = (view, key) => {
+    const before = key === 'ArrowLeft' || key === 'ArrowUp';
+    const image = (before ? selectedGraphics[0] : selectedGraphics.at(-1)).element, map = inputSourceMap();
+    const targets = map && [...htmlViewEditTextTargets(frame, map).values()]
+      .filter(target => target.node.data.trim());
+    if (!targets?.length) return false;
+    const candidates = targets.filter(target => {
+      const relation = target.node.compareDocumentPosition(image);
+      return before ? relation & Node.DOCUMENT_POSITION_FOLLOWING : relation & Node.DOCUMENT_POSITION_PRECEDING;
+    });
+    const target = before ? candidates.at(-1) : candidates[0];
+    if (!target) return false;
+    clearSelectedGraphic();
+    objectKeyboardEnabled = false;
+    activate(target, before ? target.node.length : 0, view);
+    return true;
+  };
+  const handleSelectedGraphicKeydown = event => {
+    if (!selectedGraphic && !objectKeyboardEnabled) return false;
+    const view = documentView();
+    // A read-only file keeps its pictures selectable; anything that would change them says so.
+    if (!view && selectedGraphic && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.key === 'Escape') {
+        clearSelectedGraphic();
+        objectKeyboardEnabled = false;
+        return true;
+      }
+      if (['Backspace', 'Delete'].includes(event.key) || event.key.length === 1) {
+        event.preventDefault();
+        statusErr(esc(t('common.readOnly')));
+        return true;
+      }
+    }
+    if (!view || event.isComposing) return false;
+    const key = event.key;
+    if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(key.toLowerCase())) {
+      event.preventDefault();
+      history(key.toLowerCase() === 'y' || event.shiftKey);
+      return true;
+    }
+    if (!selectedGraphic) {
+      objectKeyboardEnabled = false;
+      return false;
+    }
+    if (selectedGraphics.some(entry => entry.doc !== view.state.doc)) {
+      clearSelectedGraphic();
+      objectKeyboardEnabled = false;
+      return false;
+    }
+    if (key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      clearSelectedGraphic();
+      objectKeyboardEnabled = false;
+      return true;
+    }
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) {
+      event.preventDefault();
+      if (!moveFromSelectedGraphic(view, key)) {
+        const image = (key === 'ArrowLeft' || key === 'ArrowUp' ? selectedGraphics[0] : selectedGraphics.at(-1)).sourceElement;
+        const range = htmlViewEditElementSourceRange(inputSourceMap(), view, image);
+        if (range) {
+          clearSelectedGraphic();
+          objectKeyboardEnabled = false;
+          selectSource(view, range.from, range.from);
+        }
+      }
+      return true;
+    }
+    if (key === 'Backspace' || key === 'Delete') {
+      event.preventDefault();
+      replaceSelectedGraphics(view, '', `delete.${key === 'Backspace' ? 'backward' : 'forward'}`);
+      return true;
+    }
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && key.length === 1) {
+      event.preventDefault();
+      replaceSelectedGraphics(view, htmlViewEditEscapeText(key), 'input.type');
+      return true;
+    }
+    return false;
+  };
+  document.addEventListener('keydown', event => {
+    const focused = document.activeElement;
+    if (selectedGraphic && (focused === frame || input && focused === input) ||
+        objectKeyboardEnabled && (focused === frame || focused === input || focused === document.body)) {
+      handleSelectedGraphicKeydown(event);
+    }
+  }, {capture: true, signal: dropEvents.signal});
+  panel.addEventListener('pointerdown', event => {
+    if (event.target !== frame) {
+      clearSelectedGraphic();
+      objectKeyboardEnabled = false;
+    }
+  }, {capture: true, signal: dropEvents.signal});
+  frame._htmlViewEditHistory = history;
+  refreshMarkdownFormattingToolbar(panel);
   const moveAcrossTextRuns = (view, key) => {
     const range = selection();
     if (!range || range.from !== range.to || view.state.doc !== active.sourceDoc) return false;
@@ -3602,16 +4263,138 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
   const activateSelectedText = event => {
     if (event.button === 0 && !event.ctrlKey && !event.metaKey) activateSelection(false);
   };
-  const revealGraphic = graphic => {
-    if (htmlSplitPreviewFrame(panel) !== frame || panel._cmPath !== path) return false;
+  // mode: 'replace' selects only this picture; 'toggle' adds or removes it; 'range' selects the pictures between
+  // the anchor and this one (and 'rangeAdd' keeps the others too).
+  const revealGraphic = (graphic, mode = 'replace') => {
+    // A read-only ViewEdit may have no source editor at all; its pictures still select, from the page alone.
+    const readOnly = Boolean(htmlViewEditRestriction(panel, path, fileEditorPanelState(panel)));
+    if (htmlEditorPreviewFrame(panel) !== frame || (panel._cmPath !== path && !readOnly)) return false;
     const element = graphic.closest('picture') || graphic;
     const map = inputSourceMap();
     const record = map?.records.find(entry => entry.element === element && entry.exact);
-    if (!record) return false;
+    if (!record && !(readOnly && !map)) return false;
     dissolve();
-    revealSplitEditorSourceSelection(panel, map.toCurrent(record.from, 1), map.toCurrent(record.to));
+    // A read-only file has no source editor to map into; its pictures still select.
+    const view = documentView(), range = view && htmlViewEditElementSourceRange(map, view, element);
+    if (view && !range) return false;
+    if (range && mode === 'replace') {
+      revealSplitEditorSourceSelection(panel, range.from, range.to,
+        frame.getBoundingClientRect().top + graphic.getBoundingClientRect().top);
+    }
+    if (!graphic.matches(htmlViewEditGraphic)) return true;
+    const entryFor = (target, targetElement) => selectGraphicEntry(target, targetElement,
+      view && htmlViewEditElementSourceRange(map, view, targetElement));
+    const selectable = () => [...doc.querySelectorAll(htmlViewEditGraphic)].filter(target => !target.parentElement?.closest('svg') &&
+      (!map || map.records.some(entry => entry.element === (target.closest('picture') || target) && entry.exact)));
+    const owned = target => selectedGraphics.find(entry => entry.element === target);
+    const anchor = selectedGraphic;
+    if (mode === 'toggle' && owned(graphic)) {
+      const removed = owned(graphic);
+      dropSelectedGraphic(removed);
+      if (selectedGraphic === removed) selectedGraphic = selectedGraphics.at(-1) || null;
+    } else if ((mode === 'range' || mode === 'rangeAdd') && anchor?.element.isConnected) {
+      const all = selectable(), from = all.indexOf(anchor.element), to = all.indexOf(graphic);
+      if (from < 0 || to < 0) return false;
+      for (const entry of selectedGraphics.slice()) if (mode === 'range' && entry !== anchor) dropSelectedGraphic(entry);
+      for (const target of all.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+        if (!owned(target)) entryFor(target, target.closest('picture') || target);
+      }
+    } else {
+      if (mode === 'replace' || mode === 'range' || mode === 'rangeAdd') clearSelectedGraphic();
+      selectedGraphic = entryFor(graphic, element);
+    }
+    if (mode === 'toggle' && !selectedGraphic) objectKeyboardEnabled = false;
+    else objectKeyboardEnabled = true;
+    if (input) {
+      input.replaceChildren(inputDocument.createTextNode(''));
+      input.hidden = false;
+      input.focus({preventScroll: true});
+    }
     return true;
   };
+  // Right-click on one of several selected pictures: Download all, Resize all and Delete all.
+  const showSelectedGraphicsMenu = (graphic, point, view, originals) => {
+    const ranges = view && selectedGraphicRanges(view);
+    const entries = selectedGraphics.slice();
+    const markupOf = index => ranges?.[index] ? ranges[index].markup : entries[index].sourceElement.outerHTML;
+    const downloads = entries.map((entry, index) => () => {
+      const element = entry.element;
+      if (element.matches('svg')) {
+        downloadInlineSvg(htmlInlineSvgFileName(element), markupOf(index));
+        return;
+      }
+      const src = htmlMarkupImageSource(markupOf(index));
+      const imagePath = (src && markdownPreviewImageTarget(src, path)?.path) || '';
+      const carried = fileEditorImageCarried({imagePath, imageSrc: src || '', imageAlt: element.getAttribute('alt') || ''});
+      const url = element.currentSrc || element.src || '';
+      if (url) downloadContextMenuUrl(url, imagePath || src || url, carried?.name);
+    });
+    const resize = ranges ? size => {
+      const current = documentView();
+      const live = current && selectedGraphicRanges(current);
+      return Boolean(live) && resizeHtmlPictures(current, live.map(({entry, range, markup}) => ({range, markup, graphic: entry.element})), size, originals);
+    } : null;
+    if (resize) resize.percent = true;
+    const remove = ranges ? () => {
+      const current = documentView();
+      return Boolean(current) && replaceSelectedGraphics(current, '', 'delete.cut');
+    } : null;
+    window.showPictureSelectionContextMenu?.(point.x, point.y, {count: entries.length, graphic, downloads, resize, remove});
+  };
+  // Copy and Cut take every selected picture, in order; Cut deletes them as one edit. Read-only files can copy.
+  const copySelectedGraphics = (event, cut) => {
+    if (!selectedGraphics.length || !event.clipboardData) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const view = documentView();
+    if (cut && !view) {
+      statusErr(esc(t('common.readOnly')));
+      return;
+    }
+    const ranges = view && selectedGraphicRanges(view);
+    if (view && !ranges) return;
+    const entries = ranges ? ranges.map(({entry, markup}) => ({entry, markup}))
+      : selectedGraphics.map(entry => ({entry, markup: entry.sourceElement.outerHTML}));
+    const sources = entries.map(({entry, markup}) => {
+      const src = htmlMarkupImageSource(markup);
+      return {imagePath: (src && markdownPreviewImageTarget(src, path)?.path) || '', imageSrc: src || '',
+        imageAlt: entry.element.getAttribute('alt') || '',
+        ...(entry.element.matches('svg') ? {inlineSvgName: htmlInlineSvgFileName(entry.element),
+          sourceDoc: {sliceString: () => markup}, from: 0, to: markup.length} : {})};
+    });
+    if (!writeFileEditorPicturesClipboard(event.clipboardData, sources, entries.map(({markup}) => markup).join(''))) return;
+    if (cut) replaceSelectedGraphics(view, '', 'delete.cut');
+  };
+  // Pictures copied inside YOmux land at the caret, or after the selected pictures.
+  const pasteGraphics = event => {
+    const pictures = readFileEditorPicturesClipboard(event.clipboardData);
+    if (!pictures || (!selectedGraphics.length && !active)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const view = documentView();
+    if (!view) {
+      statusErr(esc(t('common.readOnly')));
+      return;
+    }
+    let at = null;
+    if (selectedGraphics.length) {
+      const ranges = selectedGraphicRanges(view);
+      at = ranges?.at(-1).range.to ?? null;
+      clearSelectedGraphic();
+      objectKeyboardEnabled = false;
+    } else if (view.state.doc === active.sourceDoc) {
+      const range = selection();
+      at = range ? sourceOffset(active.target, range.head) : null;
+    }
+    if (!Number.isInteger(at)) return;
+    dissolve();
+    const insertion = {panel, path, item: fileEditorPanelItem(panel), state: fileEditorPanelState(panel), surface: 'html-viewedit',
+      view, frame, frameDocument: doc, sourceDoc: view.state.doc, selection: {from: at, to: at}};
+    if (!insertFileEditorCarriedImages(insertion, pictures)) statusErr(localizedHtml('status.selectPaneForImagePaste'));
+  };
+  inputSurface.addEventListener('copy', event => copySelectedGraphics(event, false));
+  inputSurface.addEventListener('cut', event => copySelectedGraphics(event, true));
+  inputSurface.addEventListener('paste', pasteGraphics);
   const activateEmptyBlock = (target, view, map = inputSourceMap()) => {
     const element = target?.closest(htmlViewEditElements);
     if (!element || element.closest(htmlViewEditProtected)) return false;
@@ -3625,13 +4408,27 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     return true;
   };
   let pendingClick = null;
+  const pictureSelectionMode = event => {
+    if (event.button !== 0 || event.altKey) return '';
+    const toggle = appModifier(event);
+    return event.shiftKey ? (toggle ? 'rangeAdd' : 'range') : toggle ? 'toggle' : '';
+  };
   const clickPreview = (event, savedPoint = null) => {
     pendingClick = null;
     const clicked = {target: htmlViewEditNodeLabel(event.target), x: Math.round(event.clientX), y: Math.round(event.clientY)};
     if (active?.host.contains(event.target)) return traceHtmlViewEdit(panel, 'click inside the editing text', clicked);
+    // Shift-click and Cmd/Ctrl-click on a picture act on the picture selection; on text they keep their native meaning.
+    const pictureMode = pictureSelectionMode(event);
+    const modified = pictureMode && event.target.closest?.(htmlViewEditGraphic);
+    if (modified && revealGraphic(modified, pictureMode)) {
+      (input || frame).focus({preventScroll: true});
+      return traceHtmlViewEdit(panel, 'modified click on graphic', clicked);
+    }
     if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
     const graphic = event.target.closest?.(htmlViewEditGraphic);
     if (graphic && revealGraphic(graphic)) return traceHtmlViewEdit(panel, 'click on graphic', clicked);
+    clearSelectedGraphic();
+    objectKeyboardEnabled = false;
     if (event.target.closest?.(htmlViewEditProtected) || !doc.getSelection()?.isCollapsed) {
       return traceHtmlViewEdit(panel, 'click skipped: protected element or text selection', clicked);
     }
@@ -3703,6 +4500,10 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     }, true);
     doc.addEventListener('mouseup', activateSelectedText);
     doc.addEventListener('dblclick', activateSelectedText);
+    // A modified press on a picture must not move the text selection or the caret; the click selects the picture.
+    doc.addEventListener('mousedown', event => {
+      if (pictureSelectionMode(event) && event.target.closest?.(htmlViewEditGraphic)) event.preventDefault();
+    }, true);
     doc.addEventListener('click', clickPreview, true);
     doc.defaultView.addEventListener('blur', () => scheduleSplitEditorCaret(panel));
     doc.defaultView.addEventListener('focus', () => {
@@ -3719,6 +4520,20 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     if (/^delete(?:Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(type)) {
       const prior = {...range};
       if (range.from === range.to) {
+        const view = documentView();
+        const adjacent = type === 'deleteContentBackward' && range.from === 0 ? active.host.previousSibling
+          : type === 'deleteContentForward' && range.from === active.text.length ? active.host.nextSibling : null;
+        if (adjacent?.matches?.('br')) {
+          const map = inputSourceMap(), elementRange = htmlViewEditElementSourceRange(map, view, adjacent);
+          if (elementRange && elementRange.doc === active.sourceDoc) {
+            view.dispatch({changes: {from: elementRange.from, to: elementRange.to, insert: ''},
+              selection: {anchor: elementRange.from}, userEvent: `delete.${type.endsWith('Backward') ? 'backward' : 'forward'}`});
+            objectKeyboardEnabled = false;
+            render(view, elementRange.from);
+            view.focus();
+            return;
+          }
+        }
         const target = event?.getTargetRanges?.()[0];
         if (type === 'deleteContentBackward') {
           range.from = htmlViewEditDeletionBoundary(active.text, range.from, true, active.target.offsets);
@@ -3775,9 +4590,6 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     event.clipboardData.setData('text/plain', active.text.slice(range.from, range.to));
     apply(range, '', 'delete.cut');
   });
-  inputSurface.addEventListener('drop', event => {
-    if (ownsInput(event)) event.preventDefault();
-  });
   const handleKeydown = event => {
     const view = documentView(), key = event.key.toLowerCase();
     if (!view) { event.preventDefault(); dissolve(); return; }
@@ -3804,6 +4616,7 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     if (key === 'escape') { event.preventDefault(); dissolve(); }
   };
   inputSurface.addEventListener('keydown', event => {
+    if (handleSelectedGraphicKeydown(event)) return;
     if (ownsInput(event) && !event.isComposing) handleKeydown(event);
   });
   frame._htmlViewEditMobileKey = (action, key, shiftKey) => {
@@ -3884,33 +4697,54 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     caret.setAttribute('aria-hidden', 'true');
     pane.append(input, caret);
     let pending = 0;
-    let pressedTarget = null, lastSelection = [];
+    let pointerDown = false, pressedTarget = null, lastSelection = [];
     const activeTarget = () => Array.from(doc.querySelectorAll(':active')).at(-1);
     const schedule = () => {
       if (!pending) pending = requestAnimationFrame(checkFocus);
     };
+    // A frame that already owns focus emits no new parent focus transition for another click.
+    doc.addEventListener('pointerdown', event => {
+      pointerDown = true;
+      pressedTarget = event.target;
+      lastSelection = [];
+      traceHtmlViewEdit(panel, 'parent-input pointerdown', {target: htmlViewEditNodeLabel(event.target)});
+      schedule();
+    }, options);
+    const finishPointer = event => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      traceHtmlViewEdit(panel, 'parent-input pointerup', {outsideFrame: event?.view !== doc.defaultView});
+      schedule();
+    };
+    doc.addEventListener('pointerup', finishPointer, options);
+    doc.addEventListener('pointercancel', finishPointer, options);
+    // Pointer release outside the iframe is delivered to the parent document only.
+    document.addEventListener('pointerup', finishPointer, options);
+    document.addEventListener('pointercancel', finishPointer, options);
     frame._wakeHtmlViewEditInput = schedule;
     const checkFocus = () => {
       pending = 0;
       if (!frame.isConnected || frame.contentDocument !== doc || !document.hasFocus()) return;
       if (document.activeElement === frame) {
         // The browser still tracks :active while sandboxed pointer callbacks are suppressed.
-        if (doc.documentElement.matches(':active')) {
+        if (pointerDown || doc.documentElement.matches(':active')) {
           clearHtmlViewEditRestore(panel);
           pressedTarget ||= activeTarget();
           schedule();
           return;
         }
         const selected = doc.getSelection();
-        const leftControl = doc.activeElement === doc.body && lastSelection[0]?.closest(htmlViewEditProtected);
-        const target = pressedTarget?.matches(':hover') ? pressedTarget
-          : leftControl ? Array.from(doc.querySelectorAll(':hover')).at(-1) : null;
+        const target = Array.from(doc.querySelectorAll(':hover')).at(-1) ||
+          (pressedTarget?.matches(':hover') ? pressedTarget : null);
         pressedTarget = null;
         const graphic = target?.closest(htmlViewEditGraphic);
+        if (graphic) traceHtmlViewEdit(panel, 'parent-input graphic handoff', {target: htmlViewEditNodeLabel(target)});
         if (graphic && revealGraphic(graphic)) {
           frame.blur();
           return;
         }
+        clearSelectedGraphic();
+        objectKeyboardEnabled = false;
         const view = documentView();
         if (target && view && activateEmptyBlock(target, view)) return;
         const snapshot = [doc.activeElement, selected?.anchorNode, selected?.anchorOffset,
@@ -3943,12 +4777,14 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
     document.addEventListener('selectionchange', alignSelection, options);
     frame._disposeHtmlViewEdit = () => {
       events.abort();
+      frame._disposeHtmlViewEditDrop?.();
       cancelAnimationFrame(pending);
       input.remove();
       caret.remove();
       delete frame._htmlSplitViewGuide;
       delete frame._wakeHtmlViewEditInput;
       delete frame._htmlViewEditMobileKey;
+      delete frame._htmlViewEditHistory;
       delete frame._focusHtmlViewEditMobile;
       delete frame._disposeHtmlViewEdit;
     };
@@ -3966,8 +4802,9 @@ function installHtmlViewEdit(panel, path, frame, receivesEvents) {
       clearHtmlViewEditRestore(panel, restore);
       // The restore offsets belong to this frame's source. The caret helper expects current offsets.
       if (activateSourceCaret(view, map, map.toCurrent(restore.head), false, map.toCurrent(restore.anchor))) return;
-      const leaf = map.records.find(record => record.exact && record.element.matches('br') && record.to === restore.head);
-      if (leaf) activate({sibling: leaf.element, from: leaf.to, raw: ''}, 0, view);
+      const leaf = map.records.find(record => record.exact && record.to === restore.head
+        && (record.element.matches('br') || !record.element.children.length && !record.element.matches(htmlViewEditProtected)));
+      if (leaf) activate({sibling: leaf.element, from: leaf.to, raw: '', offsets: [0]}, 0, view);
     };
     requestAnimationFrame(restoreCaret);
   }
@@ -4006,6 +4843,8 @@ function releasePreviewSurfaceResources(container, {retainPdf = false} = {}) {
   retireStagedHtmlPreview(container);
   const frame = container?.querySelector?.('.file-editor-html-preview');
   frame?._disposeHtmlViewEdit?.();
+  frame?._disposeHtmlViewEditDrop?.();
+  frame?._disposeHtmlPreviewImageDrop?.();
   frame?._disposeHtmlPreviewScroll?.();
   container?._htmlPreviewLinks?.();
   if (container) container._htmlPreviewLinks = null;

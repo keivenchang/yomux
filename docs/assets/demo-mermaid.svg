@@ -1,0 +1,322 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="350" viewBox="0 0 720 350" role="img" aria-labelledby="title desc">
+  <title id="title">An agent edits a Mermaid diagram and the preview updates</title>
+  <desc id="desc">In a Claude session on the left, a prompt typed in the input box at the bottom asks to add a matcha option for the focused mood in drinks.mmd. Claude works, edits the file, and finishes. drinks.mmd on the right first shows its Mermaid source in TextEdit; ViewEdit is clicked to split source and diagram. The diagram shows a simple drink choice: a Mood? decision that leads to Coffee when sleepy or Tea when calm, then Enjoy. After the edit, Claude's two new lines flow from the terminal into the source, then on into the diagram, and a highlighted Matcha step for the focused mood pops in between them and its arrows draw in, and then TextEdit is clicked off, leaving only the diagram.</desc>
+  <style>
+    svg { --cycle: 17.7s; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .mono { font-family: ui-monospace, monospace; }
+    .typed1, .typed2 { clip-path: inset(-4px 100% -4px 0); }
+    .working, .before { opacity: 1; }
+    .tool, .done, .after { opacity: 0; }
+    .caret-typed1, .caret-typed2, .sent { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .caret-typed1 { animation: caret-typed1 var(--cycle) steps(23, end) infinite; }
+      .caret-typed2 { animation: caret-typed2 var(--cycle) steps(26, end) infinite; }
+      .sent { animation: sent var(--cycle) step-end infinite; }
+      .unsent { animation: unsent var(--cycle) step-end infinite; }
+      .typed1 { animation: type1 var(--cycle) steps(23, end) infinite; }
+      .typed2 { animation: type2 var(--cycle) steps(26, end) infinite; }
+      .working { animation: working var(--cycle) step-end infinite; }
+      .spin { animation: spin 1s linear infinite; transform-origin: 34px 240px; }
+      .tool { animation: tool var(--cycle) step-end infinite; }
+      .done { animation: done var(--cycle) step-end infinite; }
+      .before { animation: before var(--cycle) step-end infinite; }
+      .after { animation: after var(--cycle) step-end infinite; }
+      .pop { animation: pop var(--cycle) ease-out infinite; transform-box: fill-box; transform-origin: center; }
+      .draw { stroke-dasharray: 45; animation: draw var(--cycle) ease-out infinite; }
+      .glow { animation: glow 1.6s ease-in-out infinite; }
+      .twinkle { animation: twinkle 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      .blink { animation: blink 1.2s step-end infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .typed1, .typed2 { clip-path: none; }
+      .sent { opacity: 1; } .unsent { opacity: 0; }
+      .working, .before { opacity: 0; }
+      .tool, .done, .after { opacity: 1; }
+    }
+    /* Drag the divider 0.3-1.3s so drinks.mmd grows from 1/3 to 3/5; click ViewEdit (1.9s); typing 4.2-6.5s, Claude works and edits at 9.2s, its lines flow into drinks.mmd 9.7-10.2s, then into the graph 10.2-10.7s and fade as Matcha pops in at 10.7s, TextEdit is clicked off at 13.3s. */
+    @keyframes type1 { 0%, 23.55% { clip-path: inset(-4px 100% -4px 0); } 29.07%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes type2 { 0%, 29.07% { clip-path: inset(-4px 100% -4px 0); } 35.37%, 100% { clip-path: inset(-4px 0 -4px 0); } }
+    @keyframes working { 0% { opacity: 0; } 35.37% { opacity: 1; } 60.59%, 100% { opacity: 0; } }
+    @keyframes tool { 0% { opacity: 0; } 51.92%, 100% { opacity: 1; } }
+    @keyframes done { 0% { opacity: 0; } 60.59%, 100% { opacity: 1; } }
+    @keyframes before { 0% { opacity: 1; } 60.59%, 100% { opacity: 0; } }
+    @keyframes after { 0% { opacity: 0; } 60.59%, 100% { opacity: 1; } }
+    @keyframes pop { 0%, 60.59% { transform: scale(0.2); opacity: 0; } 66.11% { transform: scale(1.12); opacity: 1; } 70.05%, 100% { transform: scale(1); opacity: 1; } }
+    @keyframes draw { 0%, 66.11% { stroke-dashoffset: 45; } 72.42%, 100% { stroke-dashoffset: 0; } }
+    @keyframes glow { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.7; } }
+    @keyframes twinkle { 0%, 100% { opacity: 0.2; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1.1); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes blink { 50% { opacity: 0; } }
+    /* Typed in the bottom input box until 26.2%, then sent into the transcript. */
+    @keyframes sent { 0% { opacity: 0; } 35.37%, 100% { opacity: 1; } }
+    @keyframes unsent { 0% { opacity: 1; } 35.37%, 100% { opacity: 0; } }
+    @keyframes caret-typed1 { 0%, 23.54% { opacity: 0; transform: translateX(0); } 23.55% { opacity: 1; transform: translateX(0); } 29.07% { opacity: 1; transform: translateX(166.2px); } 29.08%, 100% { opacity: 0; transform: translateX(166.2px); } }
+    @keyframes caret-typed2 { 0%, 29.06% { opacity: 0; transform: translateX(0); } 29.07% { opacity: 1; transform: translateX(0); } 35.37% { opacity: 1; transform: translateX(187.8px); } 35.38%, 100% { opacity: 0; transform: translateX(187.8px); } }
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
+
+    .act-a { opacity: 1; } .act-b { opacity: 0; }
+    .drag-pointer, .sep-drag { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .rcol { animation: rcol var(--cycle) ease-in-out infinite; }
+      .dscale { animation: dscale var(--cycle) ease-in-out infinite; transform-origin: 0 0; }
+      .lborder { animation: lborder var(--cycle) step-end infinite; }
+      .drag-pointer { animation: drag-pointer var(--cycle) ease-in-out infinite; }
+      .sep-drag { animation: sep-drag var(--cycle) step-end infinite; }
+    }
+    /* The divider starts with drinks.mmd 1/3 wide and is dragged until it is 3/5 wide. */
+    @keyframes rcol { 0%, 1.75% { transform: translateX(182px); } 7.01%, 100% { transform: translateX(0); } }
+    /* The diagram shrinks to fit the narrow pane and grows with it while the divider moves. */
+    @keyframes dscale { 0%, 1.75% { transform: translate(140.8px, 76.95px) scale(0.55); } 7.01%, 100% { transform: translate(0, 0) scale(1); } }
+    /* Like the app: the divider thickens to 5px and brightens while hovered and dragged. */
+    @keyframes sep-drag { 0% { opacity: 0; } 1.58% { opacity: 1; } 7.44%, 100% { opacity: 0; } }
+    @keyframes lborder { 0% { opacity: 0; } 7.01%, 100% { opacity: 1; } }
+    @keyframes drag-pointer {
+      0% { opacity: 0; transform: translate(420px, 250px); }
+      0.88% { opacity: 1; transform: translate(420px, 250px); }
+      1.75% { opacity: 1; transform: translate(474px, 172px); }
+      7.01% { opacity: 1; transform: translate(292px, 172px); }
+      7.44%, 100% { opacity: 0; transform: translate(292px, 172px); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .act-a { animation: act-a var(--cycle) step-end infinite; }
+      .act-b { animation: act-b var(--cycle) step-end infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) { .act-a { opacity: 0; } .act-b { opacity: 1; } }
+    /* Focus is on drinks.mmd while you flip TextEdit/ViewEdit, then on the Claude pane while you type and Claude works, then moves to the preview when Matcha lands at 50%. */
+    @keyframes act-a { 0% { opacity: 0; } 21.75% { opacity: 1; } 60.62%, 100% { opacity: 0; } }
+    @keyframes act-b { 0% { opacity: 0; } 7.91% { opacity: 1; } 21.75% { opacity: 0; } 60.62%, 100% { opacity: 1; } }
+    /* While drinks.mmd is narrow, its pane and canvas are narrower, and the toolbar sits at the right edge with icons only (no room for labels). */
+    .tb-icons { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .tbctr { animation: tbctr var(--cycle) ease-in-out infinite; }
+      .pgrow { animation: pgrow var(--cycle) ease-in-out infinite; }
+      .cgrow { animation: cgrow var(--cycle) ease-in-out infinite; }
+      .tb-icons { animation: tb-icons var(--cycle) step-end infinite; }
+      .tb-full { animation: tb-full var(--cycle) step-end infinite; }
+    }
+    @keyframes tbctr { 0%, 1.75% { transform: translateX(-182px); } 7.01%, 100% { transform: translateX(0); } }
+    @keyframes pgrow { 0%, 1.75% { width: 220px; } 7.01%, 100% { width: 402px; } }
+    @keyframes cgrow { 0%, 1.75% { width: 202px; } 7.01%, 100% { width: 384px; } }
+    @keyframes tb-icons { 0% { opacity: 1; } 4.82%, 100% { opacity: 0; } }
+    @keyframes tb-full { 0% { opacity: 0; } 4.82%, 100% { opacity: 1; } }
+    /* drinks.mmd opens in TextEdit (source). Click ViewEdit at 1.9s: source and preview split 50/50. Click TextEdit at 13.3s, after Claude's edit lands: preview only. */
+    .te-on, .src, .click-ptr, .flow { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .te-on { animation: te-on var(--cycle) step-end infinite; }
+      .ve-on { animation: ve-on var(--cycle) step-end infinite; }
+      .src { animation: src var(--cycle) step-end infinite; }
+      .srcw { animation: srcw var(--cycle) ease-in-out infinite; }
+      .vsplit { animation: vsplit var(--cycle) ease-in-out infinite; }
+      .click-ptr { animation: click-ptr var(--cycle) ease-in-out infinite; }
+      .click-ring { animation: click-ring var(--cycle) ease-out infinite; transform-box: fill-box; transform-origin: center; }
+      .flow { animation: flow var(--cycle) ease-in-out infinite; transform-box: fill-box; transform-origin: left top; }
+    }
+    @keyframes te-on { 0% { opacity: 1; } 75.14%, 100% { opacity: 0; } }
+    @keyframes ve-on { 0% { opacity: 0; } 10.73%, 100% { opacity: 1; } }
+    @keyframes src { 0% { opacity: 1; } 75.14%, 100% { opacity: 0; } }
+    @keyframes srcw { 0%, 1.75% { width: 202px; } 7.01% { width: 384px; } 10.68% { width: 384px; } 10.73%, 100% { width: 190px; } }
+    @keyframes vsplit { 0%, 10.68% { opacity: 0; transform: translate(348px, 85.5px) scale(0.5); } 10.73% { opacity: 1; transform: translate(348px, 85.5px) scale(0.5); } 75.14% { opacity: 1; transform: translate(348px, 85.5px) scale(0.5); } 79.66%, 100% { opacity: 1; transform: translate(0, 0) scale(1); } }
+    @keyframes click-ptr { 0%, 7.29% { opacity: 0; transform: translate(292px, 172px); } 7.34% { opacity: 1; transform: translate(292px, 172px); } 10.17% { opacity: 1; transform: translate(636px, 49px); } 12.43% { opacity: 1; transform: translate(636px, 49px); } 17.51% { opacity: 1; transform: translate(330px, 220px); } 21.19% { opacity: 1; transform: translate(150px, 305px); } 23.45% { opacity: 1; transform: translate(150px, 305px); } 25.42% { opacity: 0; transform: translate(170px, 320px); } 70.62% { opacity: 0; transform: translate(600px, 250px); } 71.19% { opacity: 1; transform: translate(600px, 250px); } 74.58% { opacity: 1; transform: translate(530px, 49px); } 77.40% { opacity: 1; transform: translate(530px, 49px); } 78.53%, 100% { opacity: 0; transform: translate(530px, 49px); } }
+    @keyframes click-ring { 0%, 10.45% { opacity: 0; transform: translate(640px, 51px) scale(0.3); } 10.73% { opacity: 0.9; transform: translate(640px, 51px) scale(0.6); } 12.43% { opacity: 0; transform: translate(640px, 51px) scale(1.4); } 21.47% { opacity: 0; transform: translate(150px, 305px) scale(0.3); } 21.75% { opacity: 0.9; transform: translate(150px, 305px) scale(0.6); } 23.45% { opacity: 0; transform: translate(150px, 305px) scale(1.4); } 74.86% { opacity: 0; transform: translate(534px, 51px) scale(0.3); } 75.14% { opacity: 0.9; transform: translate(534px, 51px) scale(0.6); } 76.84%, 100% { opacity: 0; transform: translate(534px, 51px) scale(1.4); } }
+    /* Claude's two new lines flow from its diff into drinks.mmd (9.7-10.2s), then on into the graph (10.2-10.7s), and fade out while Matcha pops in. */
+    @keyframes flow { 0%, 54.75% { opacity: 0; transform: translate(0, 0) scale(1); } 54.80% { opacity: 0.95; transform: translate(0, 0) scale(1); } 57.63% { opacity: 0.95; transform: translate(281px, -11px) scale(0.83); } 60.59% { opacity: 0.9; transform: translate(517px, 7px) scale(0.45); } 62.71%, 100% { opacity: 0; transform: translate(517px, 7px) scale(0.45); } }
+    @keyframes src-new { 0% { opacity: 0; } 57.63%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: no-preference) { .src-new { animation: src-new var(--cycle) step-end infinite; } }
+    @media (prefers-reduced-motion: reduce) { .src, .te-on { opacity: 0; } .ve-on { opacity: 1; } }
+    /* While split, the preview sits on one white half; its own full-size canvas only shows once TextEdit is off. */
+    @media (prefers-reduced-motion: no-preference) { .canvas-full { animation: canvas-full var(--cycle) step-end infinite; } }
+    @keyframes canvas-full { 0% { opacity: 0; } 75.14%, 100% { opacity: 1; } }
+    /* While Claude works, its blue ring spins; before and after, a green done dot. */
+    .after-run { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .before-run { animation: before-run var(--cycle) step-end infinite; }
+      .after-run { animation: after-run var(--cycle) step-end infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) { .before-run { opacity: 0; } .after-run { opacity: 1; } }
+    @keyframes before-run { 0% { opacity: 1; } 35.37%, 100% { opacity: 0; } }
+    @keyframes after-run { 0% { opacity: 0; } 60.59%, 100% { opacity: 1; } }
+    .cspin, .ctick { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .cspin { animation: cspin 1.2s step-end infinite; }
+      .ctick0 { animation: ctick0 var(--cycle) step-end infinite; }
+      .ctick1 { animation: ctick1 var(--cycle) step-end infinite; }
+      .ctick2 { animation: ctick2 var(--cycle) step-end infinite; }
+      .ctick3 { animation: ctick3 var(--cycle) step-end infinite; }
+    }
+    @keyframes cspin { 0% { opacity: 1; } 10%, 100% { opacity: 0; } }
+    @keyframes ctick0 { 0% { opacity: 0; } 35.37% { opacity: 1; } 41.02%, 100% { opacity: 0; } }
+    @keyframes ctick1 { 0% { opacity: 0; } 41.02% { opacity: 1; } 46.67%, 100% { opacity: 0; } }
+    @keyframes ctick2 { 0% { opacity: 0; } 46.67% { opacity: 1; } 52.32%, 100% { opacity: 0; } }
+    @keyframes ctick3 { 0% { opacity: 0; } 52.32%, 100% { opacity: 1; } }
+    /* Agent status marks follow the app: working is a blue ring with a rotating arc, done is a solid green dot. */
+    .st-spin { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) { .st-spin { animation: st-spin 0.9s linear infinite; } }
+    @keyframes st-spin { to { transform: rotate(360deg); } }
+  </style>
+  <defs>
+    <filter id="sep-glow" filterUnits="userSpaceOnUse" x="270" y="0" width="52" height="350"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <clipPath id="rclip" clipPathUnits="userSpaceOnUse"><rect width="720" height="350" rx="12"/></clipPath>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5b6778"/>
+    </marker>
+    <marker id="arrow-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3d7a00"/>
+    </marker>
+    <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#1b222d" flood-opacity="0.18"/>
+    </filter>
+    <radialGradient id="canvas" cx="50%" cy="0%" r="100%">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef2f8"/>
+    </radialGradient>
+  </defs>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="350" rx="12" fill="url(#yc-bg)"/>
+  <!-- Claude terminal column -->
+  <path class="yc-tab-active" d="M14 36V19a7 7 0 0 1 7 -7h115a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="24" y="28">Claude/tmux</text><path class="yc-ctl" stroke="#40551d" d="M111 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect x="14" y="36" width="456" height="302" rx="8" fill="#181e27" stroke="#354150"/>
+  <g class="before-run"><circle cx="30.5" cy="50" r="4.5" fill="#52d273" aria-label="Done"/></g><g class="working"><g class="st-spin" aria-label="Working"><circle cx="30.5" cy="50" r="4" fill="none" stroke="#4da3ff" stroke-opacity=".32" stroke-width="2"/><path d="M27.67 52.83A4 4 0 0 1 33.33 47.17" fill="none" stroke="#4da3ff" stroke-width="2"/></g></g><g class="after-run"><circle cx="30.5" cy="50" r="4.5" fill="#52d273" aria-label="Done"/></g><text x="42" y="54" font-size="12.5" font-weight="700" fill="#f0d0bd">Claude</text><path d="M14 64h456" stroke="#354150"/>
+  <g transform="translate(2 24)">
+  <g class="mono" font-size="12">
+    <text x="24" y="74" fill="#8998ad">~/cafe</text>
+    <g class="sent">
+      <text x="24" y="104" fill="#d97757">&gt;</text>
+      <text x="40" y="104" fill="#edf1f7">Add a matcha option for</text>
+      <text x="40" y="122" fill="#edf1f7">focused mood in drinks.mmd</text>
+    </g>
+    <g class="tool">
+      <text x="24" y="156" fill="#a8e312">●</text>
+      <text x="40" y="156" fill="#cad6e6">Update(docs/drinks.mmd)</text>
+      <text x="40" y="174" fill="#bde991">+   Mood --&gt;|focused| Matcha</text>
+      <text x="40" y="192" fill="#bde991">+   Matcha --&gt; Enjoy</text>
+          </g>
+    <g class="done">
+      <text x="24" y="244" fill="#a8e312">●</text>
+      <text x="40" y="244" fill="#edf1f7">Added Matcha for the</text>
+      <text x="40" y="262" fill="#edf1f7">focused mood.</text>
+    </g>
+  </g>
+  <!-- Claude Code's status while it works: its spinner glyphs, elapsed seconds, and streamed tokens. -->
+  <g class="working mono" font-size="12"><text class="cspin" style="animation-delay: -1.20s" x="24" y="244" fill="#d97757">·</text><text class="cspin" style="animation-delay: -1.08s" x="24" y="244" fill="#d97757">✢</text><text class="cspin" style="animation-delay: -0.96s" x="24" y="244" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.84s" x="24" y="244" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.72s" x="24" y="244" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.60s" x="24" y="244" fill="#d97757">✽</text><text class="cspin" style="animation-delay: -0.48s" x="24" y="244" fill="#d97757">✻</text><text class="cspin" style="animation-delay: -0.36s" x="24" y="244" fill="#d97757">✶</text><text class="cspin" style="animation-delay: -0.24s" x="24" y="244" fill="#d97757">✳</text><text class="cspin" style="animation-delay: -0.12s" x="24" y="244" fill="#d97757">✢</text><text class="ctick ctick0" x="40" y="244" fill="#edf1f7"><tspan fill="#d97757">Thinking…</tspan> (1s · ↓ 96 tokens)</text><text class="ctick ctick1" x="40" y="244" fill="#edf1f7"><tspan fill="#d97757">Thinking…</tspan> (2s · ↓ 241 tokens)</text><text class="ctick ctick2" x="40" y="244" fill="#edf1f7"><tspan fill="#d97757">Thinking…</tspan> (3s · ↓ 418 tokens)</text><text class="ctick ctick3" x="40" y="244" fill="#edf1f7"><tspan fill="#d97757">Thinking…</tspan> (4s · ↓ 675 tokens)</text></g>
+  <!-- The prompt is typed in the input box at the bottom, then moves up into the transcript when sent. -->
+  <g class="unsent mono" font-size="12">
+    <rect x="24" y="262" width="252" height="38" rx="4" fill="#1b222d"/>
+    <text x="32" y="276" fill="#8998ad">&gt;</text>
+    <text x="44" y="276" fill="#edf1f7" class="typed1">Add a matcha option for</text>
+    <rect class="caret-typed1" x="44" y="265" width="2" height="14" fill="#edf1f7"/>
+    <text x="44" y="294" fill="#edf1f7" class="typed2">focused mood in drinks.mmd</text>
+    <rect class="caret-typed2" x="44" y="283" width="2" height="14" fill="#edf1f7"/>
+  </g>
+  <g class="sent">
+    <rect x="24" y="280" width="252" height="20" rx="4" fill="#1b222d"/>
+    <text x="32" y="294" font-size="12" fill="#8998ad" class="mono">&gt;</text>
+    <rect class="blink" x="44" y="284" width="2" height="13" fill="#edf1f7"/>
+  </g>
+  </g>
+  <rect class="lborder" x="14" y="36" width="274" height="302" rx="8" fill="none" stroke="#354150"/>
+  <g clip-path="url(#rclip)"><g class="rcol">
+  <rect x="290" y="0" width="430" height="350" fill="url(#yc-bg)"/>
+  <path class="yc-sep" d="M296 14V338"/><path class="sep-drag" d="M296 14V338" stroke="#ffe14d" stroke-opacity="0.96" stroke-width="5" filter="url(#sep-glow)"/>
+  <!-- drinks.mmd in ViewEdit: the Mermaid preview -->
+  <path class="yc-tab-active" d="M304 36V19a7 7 0 0 1 7 -7h108a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="314" y="28">drinks.mmd</text><path class="yc-ctl" stroke="#40551d" d="M394 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect class="pgrow" x="304" y="36" width="402" height="302" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="316" y="54" font-size="12" font-weight="700" fill="#cad6e6">drinks.mmd</text>
+  <g class="tbctr">
+  <g class="tb-icons">
+    <rect x="656" y="41" width="40" height="20" rx="3" fill="#11161d" stroke="#354150"/>
+    <path d="M659 41H676V61H659a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <rect x="675.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(159.7 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/>
+    <g transform="translate(76 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#8998ad" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#8998ad"/></g>
+  </g>
+  <g class="tb-full" font-size="10.5" font-weight="700">
+    <rect x="556" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <rect x="623.5" y="41" width="1" height="20" fill="#354150"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#8998ad" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#8998ad">TextEdit</text>
+    <g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#8998ad" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#8998ad"/></g><text x="645" y="55" fill="#8998ad">ViewEdit</text>
+    <g class="te-on"><path d="M559 41H624V61H559a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/><path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#11161d">TextEdit</text></g>
+    <g class="ve-on"><path d="M624 41H693a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H624z" fill="#a8e312"/><g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="645" y="55" fill="#11161d">ViewEdit</text></g>
+    <rect x="623.5" y="41" width="1" height="20" fill="#11161d"/>
+    <rect x="556.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
+  </g>
+  </g>
+  <rect class="pgrow" x="304" y="63.5" width="402" height="1" fill="#354150"/>
+  <g transform="translate(1 26)">
+  <g class="src">
+    <rect class="ve-on" x="506" y="44" width="190" height="254" rx="6" fill="url(#canvas)"/>
+    <rect class="srcw" x="312" y="44" width="384" height="254" rx="6" fill="#11161d"/>
+    <g class="mono" font-size="10" fill="#cad6e6">
+      <text x="320" y="62" fill="#c99bf0">flowchart TD</text>
+      <text x="334" y="78">Mood{Mood?}</text>
+      <text x="334" y="94">Mood --&gt;|sleepy| Coffee</text>
+      <text x="334" y="110">Mood --&gt;|calm| Tea</text>
+      <text x="334" y="126">Coffee --&gt; Enjoy([Enjoy!])</text>
+      <text x="334" y="142">Tea --&gt; Enjoy</text>
+      <g class="src-new" fill="#a8e312" font-weight="700" opacity="0">
+        <text x="334" y="158">Mood --&gt;|focused| Matcha</text>
+        <text x="334" y="174">Matcha --&gt; Enjoy</text>
+      </g>
+    </g>
+  </g>
+  <g class="vsplit">
+  <g class="canvas-full"><rect class="cgrow" x="312" y="44" width="384" height="254" rx="6" fill="url(#canvas)"/></g>
+  <g class="dscale">
+  <g transform="translate(504 171) scale(1.25) translate(-544 -207)">
+  <g stroke="#5b6778" stroke-width="1.8" fill="none" marker-end="url(#arrow)">
+    <path d="M510 144 H456 V198"/>
+    <path d="M578 144 H632 V198"/>
+    <path d="M456 225 C456 248 512 254 520 265"/>
+    <path d="M632 225 C632 248 576 254 568 265"/>
+  </g>
+  <!-- Arrows through the new Matcha option -->
+  <g class="after" stroke="#3d7a00" stroke-width="2" fill="none" marker-end="url(#arrow-new)">
+    <path class="draw" d="M544 164 V198"/>
+    <path class="draw" d="M544 225 V265"/>
+  </g>
+  <g font-size="11.5" font-weight="700" text-anchor="middle" fill="#1b222d" filter="url(#shadow)">
+    <path d="M544 124 L578 144 L544 164 L510 144 Z" fill="#efe4fd" stroke="#7b3fa8" stroke-width="1.5"/><text x="544" y="148">Mood?</text>
+    <rect x="418" y="199" width="76" height="26" rx="7" fill="#f1e0cf" stroke="#7a4a24" stroke-width="1.5"/><text x="456" y="216">Coffee</text>
+    <rect x="594" y="199" width="76" height="26" rx="7" fill="#fff3c4" stroke="#a06a00" stroke-width="1.5"/><text x="632" y="216">Tea</text>
+    <rect x="499" y="266" width="90" height="24" rx="12" fill="#d7f3f0" stroke="#00796b" stroke-width="1.5"/><text x="544" y="282">Enjoy!</text>
+  </g>
+  <!-- Edge labels -->
+  <g font-size="9.5" font-weight="700" text-anchor="middle">
+    <rect x="464" y="137" width="40" height="14" rx="7" fill="#ffffff" stroke="#c3ccd9"/><text x="484" y="147" fill="#7a4a24">sleepy</text>
+    <rect x="588" y="137" width="32" height="14" rx="7" fill="#ffffff" stroke="#c3ccd9"/><text x="604" y="147" fill="#a06a00">calm</text>
+  </g>
+  <!-- New option -->
+  <g class="after">
+    <g class="pop">
+      <rect class="glow" x="500" y="193" width="88" height="38" rx="11" fill="#b9e88a"/>
+      <rect x="506" y="199" width="76" height="26" rx="7" fill="#e5f5cf" stroke="#3d7a00" stroke-width="2.5"/>
+      <text x="544" y="216" font-size="11.5" font-weight="700" fill="#1b222d" text-anchor="middle">Matcha</text>
+    </g>
+    <rect x="548" y="172" width="46" height="14" rx="7" fill="#ffffff" stroke="#3d7a00"/>
+    <text x="571" y="182" font-size="9.5" font-weight="700" fill="#3d7a00" text-anchor="middle">focused</text>
+    <g fill="#f2b400">
+    </g>
+  </g>
+  </g>
+  </g>
+  </g>
+  </g>
+  </g></g>
+  <!-- Claude's new lines flow from its diff into the graph -->
+  <g class="flow mono" font-size="12" font-weight="700" fill="#6fb51f">
+    <text x="42" y="198">+   Mood --&gt;|focused| Matcha</text>
+    <text x="42" y="216">+   Matcha --&gt; Enjoy</text>
+  </g>
+  <path class="drag-pointer" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
+  <circle class="click-ring" cx="0" cy="0" r="10" fill="none" stroke="#ffe14d" stroke-width="2"/>
+  <path class="click-ptr" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
+  <!-- Focus outline: the column you are working in -->
+  <g class="act-a"><rect class="yc-active-pane" x="11" y="9" width="280" height="332" rx="10"/></g>
+  <g class="act-b"><rect class="yc-active-pane" x="301" y="9" width="408" height="332" rx="10"/></g>
+</svg>

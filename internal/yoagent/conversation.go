@@ -34,7 +34,7 @@ const (
 	ActionsLimit        = 8
 )
 
-// ManagedBackends is the single Go owner of YO!agent's resumable CLI backends.
+// ManagedBackends is the single Go owner of YO!Agent's resumable CLI backends.
 func ManagedBackends() []string { return []string{"codex", "claude"} }
 
 type Message = map[string]any
@@ -206,7 +206,7 @@ func redactedActionText(value string, limit int) string {
 func PublicJob(value map[string]any) (map[string]any, error) {
 	copyValue, err := clone(value)
 	if err != nil {
-		return nil, fmt.Errorf("copy YO!agent job for response: %w", err)
+		return nil, fmt.Errorf("copy YO!Agent job for response: %w", err)
 	}
 	job := object(copyValue)
 	if prompt := text(job["prompt"]); prompt != "" {

@@ -37,10 +37,10 @@ from tests.helpers.browser_contracts import clean_browser_receipt_barrier
 from tools.tool_guard import hold_host_tool_flock
 from tools.tool_guard import run_reaped_container_command
 from tools.tool_guard import TOOL_LOCK_OWNER_ENV
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.infra.worktree_writer import acquire_worktree_writer
-from yomux_lib.infra.worktree_writer import inspect_worktree_writer
-from yomux_lib.infra.worktree_writer import WRITER_TOKEN_ENV
+from tools.infra.host_identity import current_host_identity
+from tools.infra.worktree_writer import acquire_worktree_writer
+from tools.infra.worktree_writer import inspect_worktree_writer
+from tools.infra.worktree_writer import WRITER_TOKEN_ENV
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

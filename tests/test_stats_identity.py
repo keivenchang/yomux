@@ -5,7 +5,9 @@ import json
 
 import pytest
 
-from yomux_lib.stats_current import identity, migration, storage
+from tools.stats_current import identity
+from tools.stats_current import migration
+from tools.stats_current import storage
 
 
 @pytest.mark.parametrize("escaped", [r'"\ud800"', r'"\udfff"'])

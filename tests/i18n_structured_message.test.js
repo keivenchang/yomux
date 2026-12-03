@@ -168,7 +168,7 @@ assert.equal(api.structuredMessageText({
 }, 'message'), 'second-locale event 2', 'cached Search & Runs descriptors resolve again after a locale switch');
 
 const persistedSearchEvent = {
-  title: 'YO!agent job failed: target session s9 is missing',
+  title: 'YO!Agent job failed: target session s9 is missing',
   title_key: 'yoagent.job.notification.failed',
   title_params: {
     id: 'yj_9',
@@ -195,7 +195,7 @@ assert.equal(
   'one persisted Search & Runs descriptor re-resolves in a second catalog without refetching',
 );
 assert.equal(persistedSearchEvent.details.diagnostic, 'tmux target s9 disappeared', 'locale changes retain raw diagnostics in event details');
-assert.equal(persistedSearchEvent.title, 'YO!agent job failed: target session s9 is missing', 'locale changes retain the raw persisted title fallback');
+assert.equal(persistedSearchEvent.title, 'YO!Agent job failed: target session s9 is missing', 'locale changes retain the raw persisted title fallback');
 
 Object.assign(catalog, {
   'brand.tab.agent': 'first-locale agent',
@@ -271,7 +271,7 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(localizedCachedState())), {
 }, 'cached file errors and the notification brand resolve again after a locale switch');
 assert.match(editorSource, /function renderErrorEditor[\s\S]*fileErrorText\(state\.error/);
 assert.doesNotMatch(terminalSource, /userMessageSnapshot\(error,\s*t\(/);
-assert.doesNotMatch(terminalSource, /notification\.title \|\| 'YO!agent'/);
+assert.doesNotMatch(terminalSource, /notification\.title \|\| 'YO!Agent'/);
 assert.match(panelSource, /function searchHistoryPanelErrors\(\)[\s\S]*runHistoryState.payload\?\.errors[\s\S]*searchHistoryErrorText/);
 assert.match(terminalSource, /function refreshActivePanelHeaders\(\)[\s\S]*relocalizeTranscriptPanelStatus\(session\)/);
 assert.doesNotMatch(terminalSource, /transcriptMetadataState\.error = String\(error\)/);

@@ -45,18 +45,18 @@ from tools.browser_runtime import resolve_chrome as find_chrome
 if __name__ == "__main__":
     apply_early_instance_environment(sys.argv[1:])
 
-from yomux_lib.auth import AUTH_CONFIG_PATH
-from yomux_lib.auth import AUTH_COOKIE_NAME
-from yomux_lib.auth import AuthUser
-from yomux_lib.auth import auth_cookie_value
-from yomux_lib.auth import read_auth_users
-from yomux_lib.common import RUNTIME_DIR
-from yomux_lib.common import STATE_DIR
-from yomux_lib.filesystem.io_ops import read_json_file
-from yomux_lib.infra.listener_census import unique_listener_pid
-from yomux_lib.local_services.registry import bounded_process_table
-from yomux_lib.local_services.registry import tracked_local_service_groups
-from yomux_lib.local_services.watchdog import GroupOverloadWatchdog
+from tools.auth import AUTH_CONFIG_PATH
+from tools.auth import AUTH_COOKIE_NAME
+from tools.auth import AuthUser
+from tools.auth import auth_cookie_value
+from tools.auth import read_auth_users
+from tools.infra.common import RUNTIME_DIR
+from tools.infra.common import STATE_DIR
+from tools.filesystem.io_ops import read_json_file
+from tools.infra.listener_census import unique_listener_pid
+from tools.local_services.registry import bounded_process_table
+from tools.local_services.registry import tracked_local_service_groups
+from tools.local_services.watchdog import GroupOverloadWatchdog
 from tests.browser_helpers.browser_console import assert_browser_local_error_free
 from tests.browser_helpers.browser_console import read_browser_console_log
 from tests.browser_helpers.webdriver_lease import WebDriverLease

@@ -81,7 +81,7 @@ Tests use fixture-owned state and ports. They never use the operator server on p
 
 ### CPU budget
 
-Linux budgets pytest workers and Bazel jobs against 100% of schedulable capacity by default; `--cpu-percent` and `YOMUX_CHECK_CPU_PERCENT` can lower that budget. Browser and E2E workers each reserve two CPUs for Chromium and their fixture server. Pytest containers receive hard CPU quotas from the worker allocation: one CPU per non-browser worker and two per browser or E2E worker, with a 10 ms quota period to reduce throttling pauses. Worker counts and parallel lanes do not change, and each pool is capped at its reserved CPU share. Below six schedulable CPUs, or when explicit worker or job overrides exceed the budget, minimum one-worker pools can overcommit it; the Bazel container keeps its configured CPU limit. For example, 32 logical but 24 schedulable Linux CPUs produce 6/4/2 pytest workers and 6 Bazel jobs.
+Linux budgets pytest workers and Bazel jobs against 100% of schedulable capacity by default; `--cpu-percent` and `YOMUX_CHECK_CPU_PERCENT` can lower that budget. Browser and E2E workers each reserve two CPUs for Chromium and their fixture server. Pytest containers receive hard CPU quotas from the worker allocation: one CPU per non-browser worker and two per browser or E2E worker, with a 10 ms quota period to reduce throttling pauses. The default gate runs boot, non-browser, E2E, and Bazel work in phase one, then runs the main browser suite beside real-agent URL and visual-golden tests. For example, 32 logical but 24 schedulable Linux CPUs produce 6/4/2 pytest workers and 12 Bazel jobs in phase one, then 10 main-browser workers with one worker each for URLs and goldens. Browser workers are capped by the 80% memory budget; if the three browser containers do not fit, the gate runs them sequentially, and it refuses browser work when even one container cannot fit the 1 GiB minimum. Minimum worker pools can overcommit CPU below six schedulable CPUs or when explicit worker or job overrides exceed the budget.
 
 ### macOS
 
@@ -112,7 +112,7 @@ YOMUX_BROWSER_BLOCK_EXTERNAL_DNS=1 YOMUX_URL_WIDTHS=75 YOMUX_GO_BINARY=<built-na
 - `python3 -m pytest <path-or-test>` runs one Python test.
 - `node tests/layout_url.test.js` runs the focused Node and browser-source shards.
 - `python3 tools/check.py --lane bazel-go` runs the complete Go suite.
-- The six strict xfails in `tests/test_gate_sweep_p.py`, `tests/test_gate_contracts_q.py`, and `tests/test_gate_tmux_recovery.py` are placeholders for deferred session-recovery coverage. They do not test recovery or show a known defect, and no queue currently owns that work. The old SubsystemSpec controls and three-card Daemons expectations are out of scope; the current roster tests own that presentation.
+- The old SubsystemSpec controls and three-card Daemons expectations are out of scope; the current roster tests own that presentation.
 - Installed-launcher audits are opt-in: set `YOMUX_DEV_START_SH` to the exact launcher and run `python3 -m pytest tests/test_launcher_row_wiring.py`. An explicitly missing target fails. The gate always tests this repository's own boot, environment, nohup, and startup-lock contracts.
 - Python controllers may start native Go fixture servers and build fixed input data. The removed Python server is not a test oracle, and there is no flag to bring it back.
 
@@ -237,6 +237,8 @@ For Tabber reordering changes, reproduce in Chromium with the pointer held over 
 - Before offering Update & restart, the checker builds the pinned Go binary and static bundle in one reusable staging workspace and verifies the binary's version and launch support. Readiness (checking, ready, or failed) is published through status and events; a failed build keeps the notice but hides the upgrade action. Preparation has a 15-minute deadline, keeps the latest private build log, and stops only its own Bazel server. Admins can retry preparation (at most one manual retry per 30 seconds); a retry never installs anything.
 - Update & restart reuses the verified artifacts, rechecks checkout and installation identity and the full static file inventory, fast-forwards, and relaunches the port through `boot.sh`. It rejects missing, modified, symlinked, or unexpected files, refuses dirty or diverged checkouts, and copies all browser assets without downloading. Installed commands find the source through `install-source.json`; a missing source fails the update but not startup. The installation prefix is refreshed before restart.
 - Progress is at `/api/self-update/status`. The update completes only when a new instance reports the target version. Browsers then reload, waiting while there are unsaved edits. Failures after checkout activation show a managed recovery command; there is no automatic rollback.
+- Stage cleanup keeps running binaries, active prepared jobs, writer slots, and recovery stages. Before removing a superseded owned stage, it retains failure markers and the newest logs under `self-update-diagnostics` in the config directory. An incomplete process census keeps existing stages and uses a fresh preparation directory. Native macOS cleanup remains deferred until its process census is qualified.
+
 
 Before tagging a release that changes self-update, run on native macOS from a clean checkout of the candidate:
 
@@ -249,8 +251,14 @@ It selects the newest reachable release tag strictly below the candidate version
 ## Where things are documented
 
 - [README](../README.md): user setup and features.
-- [Go backend status](../GO_MIGRATION.md): routes, capabilities, and migration status.
+- [Go backend status](GO_BACKEND.md): routes, capabilities, and migration status.
 - [Backend architecture](specs/BACKEND_ARCHITECTURE.md): process, storage, and filesystem boundaries.
 - [UI contract](specs/GUI.md): visual and interaction rules; browser tests own the exact assertions.
-- [YO!agent](YOAGENT.md): skills, context, and send rules.
+- [YO!Agent](YOAGENT.md): skills, context, and send rules.
 - Git tags: exact release contents.
+
+## Source checks on GitHub
+
+Pushes and pull requests run the existing `py-compile`, `static`, `node-syntax`, `node-layout`, and `whitespace` lanes with read-only repository permissions. The static lane checks tracked files for internal issue and service references. Public vendor references and licenses remain allowed. The full `python3 tools/check.py` gate remains required for release validation. Bazel Go builds run vet analyzers alongside compilation, including the generated version source.
+
+Regenerate [the changelog](../CHANGELOG.md) from published tags and tagged commit bodies with `python3 tools/generate_changelog.py --output CHANGELOG.md` under a document edit lease. The generator refuses local tags that disagree with published targets.

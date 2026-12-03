@@ -96,13 +96,13 @@ func TestUserSkillFilesRejectAmbiguousBareNames(t *testing.T) {
 
 func TestLoadSkillSnapshotOverlaysUserSkillAndContext(t *testing.T) {
 	root, config := t.TempDir(), t.TempDir()
-	builtin := filepath.Join(root, "yomux_lib", "yoagent")
-	for _, directory := range []string{filepath.Join(builtin, "builtin_skills"), filepath.Join(builtin, "builtin_context"), filepath.Join(config, "skills.d"), filepath.Join(config, "context.d")} {
+	builtin := filepath.Join(root, "internal", "yoagent", "builtin")
+	for _, directory := range []string{filepath.Join(builtin, "skills"), filepath.Join(builtin, "context"), filepath.Join(config, "skills.d"), filepath.Join(config, "context.d")} {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(builtin, "builtin_skills", "status-check.yaml"), []byte("name: status-check\nkind: workflow\ndescription: Built-in status workflow.\ntools: [read_activity]\ntriggers: [status]\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(builtin, "skills", "status-check.yaml"), []byte("name: status-check\nkind: workflow\ndescription: Built-in status workflow.\ntools: [read_activity]\ntriggers: [status]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(config, "skills.d", "status-check.yaml"), []byte("name: status-check\nkind: workflow\ndescription: User status workflow.\ntools: [read_activity]\ntriggers: [status]\nenabled: false\n"), 0600); err != nil {
@@ -152,7 +152,7 @@ func TestUserSkillFilesValidateAndUsePrivateAtomicStorage(t *testing.T) {
 
 func TestSkillDirectoryIgnoresSymlinksAndReportsInvalidFiles(t *testing.T) {
 	root, config := t.TempDir(), t.TempDir()
-	directory := filepath.Join(root, "yomux_lib", "yoagent", "builtin_skills")
+	directory := filepath.Join(root, "internal", "yoagent", "builtin", "skills")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		t.Fatal(err)
 	}

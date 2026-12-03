@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from yomux_lib.stats_current import prune_schedule
+from tools.workspace import settings
 
 
 def test_preferences_panel_offers_the_schedule_in_the_stats_section():
@@ -23,7 +23,15 @@ def test_preferences_panel_offers_the_schedule_in_the_stats_section():
 
 @pytest.mark.parametrize("value", ["²:00", "02:⁰⁰", "①:00", "02:⑩"])
 def test_non_decimal_digit_preferences_use_default_schedule(value):
-    assert prune_schedule.parse_local_time(value) is None
-    resolved = prune_schedule.resolve_local_time(value)
-    assert resolved.fell_back
-    assert resolved.text == prune_schedule.DEFAULT_PRUNE_LOCAL_TIME
+    coerced = []
+    resolved = settings.sanitize_settings({"stats": {"prune_at_local_time": value}}, coerced)
+    assert resolved["stats"]["prune_at_local_time"] == settings.DEFAULT_PRUNE_LOCAL_TIME
+    assert "stats.prune_at_local_time" in coerced
+
+
+@pytest.mark.parametrize("value", ["00:00", "13:30", "23:30"])
+def test_supported_prune_time_preferences_keep_the_selected_choice(value):
+    coerced = []
+    resolved = settings.sanitize_settings({"stats": {"prune_at_local_time": value}}, coerced)
+    assert resolved["stats"]["prune_at_local_time"] == value
+    assert "stats.prune_at_local_time" not in coerced

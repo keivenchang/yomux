@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from yomux_lib.workspace import session_files
+from tools.workspace import session_files
 
 
 @pytest.mark.parametrize("record", [

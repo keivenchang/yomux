@@ -121,6 +121,7 @@ type server struct {
 	texProgress                         map[string]texProgressState
 	officePreviewMu                     sync.Mutex
 	officePreviewActive                 int
+	officePreviewFlights                map[string]*officePreviewFlight
 	updateJobPath                       string
 	statsPath                           string
 	statsNow                            func() time.Time
@@ -603,6 +604,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		os.Exit(runUserCommand(context.Background(), os.Args[2:], userCommandIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, openTerminal: openControllingTerminal}))
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "adduser" || os.Args[1] == "passwd" || os.Args[1] == "help") {
+		os.Exit(runUserCommand(context.Background(), os.Args[1:], userCommandIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, openTerminal: openControllingTerminal}))
+	}
 	if err := validateNativeBackend(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -775,6 +782,9 @@ func main() {
 	if err := initializeStarterAuthConfig(filepath.Join(*configDir, "auth.yaml")); err != nil {
 		fatal("auth config setup failed: " + err.Error())
 	}
+	if err := promptFirstAdminAtStartup(context.Background(), *configDir, os.Stdin, os.Stderr); err != nil {
+		fatal("first admin account setup failed: " + err.Error())
+	}
 	// Hold this descriptor until process exit, including fatal startup and shutdown.
 	// shutdown() precedes HTTP drainage and deferred collector/health writes;
 	// releasing here would let a replacement process race those final mutations.
@@ -861,18 +871,18 @@ func main() {
 		yoagentDirectory := filepath.Join(stateDir, "hosts", hostPartitionID, "yoagent")
 		s.yoagentState, err = yoagent.NewStore(yoagentDirectory)
 		if err != nil {
-			slog.Error("native YO!agent state unavailable", "error", err)
+			slog.Error("native YO!Agent state unavailable", "error", err)
 		} else {
 			legacyStatePath := filepath.Join(*configDir, "state.json")
 			if err = s.yoagentState.ImportLegacyJobs(context.Background(), legacyStatePath); err != nil {
-				slog.Error("legacy YO!agent jobs could not be imported", "error", err)
+				slog.Error("legacy YO!Agent jobs could not be imported", "error", err)
 			} else {
 				s.yoagent, err = newNativeYOAgent(s.yoagentState, rootPath, *configDir, s.nativeYOAgentSettings, func(kind string, payload map[string]any) error {
 					_, publishErr := s.events.publish(kind, payload)
 					return publishErr
 				})
 				if err != nil {
-					slog.Error("native YO!agent backend unavailable", "error", err)
+					slog.Error("native YO!Agent backend unavailable", "error", err)
 				} else {
 					s.agentActions = newNativeYOAgentActions(s)
 				}
@@ -926,6 +936,7 @@ func main() {
 	mux.HandleFunc("/livez", s.health)
 	mux.HandleFunc("/login", s.login)
 	mux.HandleFunc("/logout", s.logout)
+	mux.HandleFunc("/setup", s.setupFirstAdmin)
 	mux.Handle("GET /preview-popout", s.protected(http.HandlerFunc(writeNativePreviewPopoutShell)))
 	mux.HandleFunc("/api/auth-setup", s.authSetup)
 	mux.Handle("/api/ping", s.protected(http.HandlerFunc(s.ping)))
@@ -1341,6 +1352,8 @@ func main() {
 		s.hostCollector = hostCollector
 		defer hostCollector.Stop()
 	}
+	// The control watcher first: the roster poll wakes it through a channel it creates.
+	s.startTmuxControlWatcher(shutdownContext)
 	s.startTmuxRosterWatcher(shutdownContext)
 	if !collectorsDisabled {
 		recorder := newStatsRuntimeRecorder(statsWriter, s.statsRuntimeServiceLoadSamples, time.Now, 5*time.Second, fmt.Sprintf("runtime-load-%d", time.Now().UnixNano()), uint64(os.Getpid()))
@@ -1360,7 +1373,7 @@ func main() {
 		slog.Error("collector health publisher was not admitted")
 	}
 	if s.yoagent != nil && !s.startBackgroundWork(func() { s.runNativeYOAgentJobs(shutdownContext) }) {
-		slog.Error("native YO!agent job loop was not admitted")
+		slog.Error("native YO!Agent job loop was not admitted")
 	}
 	if !s.startBackgroundWork(func() { s.warmStaticGzip(shutdownContext) }) {
 		slog.Error("static asset warm-up was not admitted")
@@ -1370,6 +1383,11 @@ func main() {
 		scheme = "http"
 	}
 	warnRuntimeInotifyLimits(os.Stderr, runtime.GOOS, os.ReadFile)
+	// The setup link precedes the serving line so launchers that stop reading at
+	// readiness still show it.
+	if s.authSetupRequired() {
+		s.announceSetupCode(os.Stderr, time.Now())
+	}
 	slog.Info("YOmux Go backend", "version", version, "backend", "go", "addr", addr, "scheme", scheme)
 	_, _ = s.events.publish("update_available", map[string]any{"available": false, "version": version, "bundle_revision": "go:" + version, "instance_id": s.instanceID})
 	serveErr := make(chan error, 1)
@@ -2890,13 +2908,13 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > maxUploadBytes {
-		finderHTTPJSON(w, finderRequestIDForHTTP(), nil, &finder.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", MessageKey: "fs.error.tooLarge", Message: "upload is too large"})
+		finderHTTPJSON(w, finderRequestIDForHTTP(), nil, finder.SizeLimitError("", "upload", r.ContentLength, maxUploadBytes))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
 		if _, tooLarge := err.(*http.MaxBytesError); tooLarge {
-			finderHTTPJSON(w, finderRequestIDForHTTP(), nil, &finder.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", MessageKey: "fs.error.tooLarge", Message: "upload is too large"})
+			finderHTTPJSON(w, finderRequestIDForHTTP(), nil, finder.SizeLimitError("", "upload", r.ContentLength, maxUploadBytes))
 		} else {
 			finderHTTPJSON(w, finderRequestIDForHTTP(), nil, &finder.Error{Status: http.StatusBadRequest, Code: "invalid_request", MessageKey: "request.error.invalid", Message: "invalid upload data"})
 		}
@@ -2923,7 +2941,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		closeErr := file.Close()
 		totalBytes += int64(len(data))
 		if readErr != nil || closeErr != nil || int64(len(data)) > maxUploadBytes || totalBytes > maxUploadBytes {
-			finderHTTPJSON(w, finderRequestIDForHTTP(), nil, &finder.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", MessageKey: "fs.error.tooLarge", Message: "upload is too large"})
+			finderHTTPJSON(w, finderRequestIDForHTTP(), nil, finder.SizeLimitError("", "upload", r.ContentLength, maxUploadBytes))
 			return
 		}
 		files = append(files, finder.UploadFile{Name: header.Filename, Data: data})
@@ -2944,7 +2962,16 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	exactName := r.URL.Query().Get("exact_name") == "1"
+	if exactName && (baseDir == "" || editorPath != "" || len(files) != 1) {
+		finderHTTPJSON(w, finderRequestIDForHTTP(), nil, &finder.Error{Status: http.StatusBadRequest, Code: "invalid_request", MessageKey: "request.error.invalid", Message: "exact-name upload takes one file and a base directory"})
+		return
+	}
 	product, finderErr := s.runFinderProduct(r.Context(), func(ctx context.Context) (finderProduct, *finder.Error) {
+		if exactName {
+			payload, err := s.finder.UploadExact(ctx, baseDir, files[0])
+			return finderProduct{data: payload}, err
+		}
 		payload, err := s.finder.Upload(ctx, session, user.username, editorPath, baseDir, files)
 		return finderProduct{data: payload}, err
 	})
@@ -3391,6 +3418,13 @@ func (s *server) operation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if operationIsTerminal(record) {
+		// view=event returns the operation_terminal event the client stream carries. The status read
+		// itself succeeded, so it answers 200 and the operation's own status stays in the body;
+		// mirroring a failed operation's 409 would surface the browser's fallback poll as a failed load.
+		if r.URL.Query().Get("view") == "event" && record.TerminalEvent != nil {
+			jsonResponse(w, http.StatusOK, record.TerminalEvent)
+			return
+		}
 		jsonResponse(w, record.HTTPStatus, record.Result)
 		return
 	}
@@ -5621,6 +5655,9 @@ func (s *server) tmuxPointCommand(ctx context.Context, args ...string) *exec.Cmd
 	if command.Cancel != nil {
 		interrupt := command.Cancel
 		command.Cancel = func() error { defer cancel(); return interrupt() }
+	} else {
+		// Injected commands without context cancellation do not retain this deadline.
+		cancel()
 	}
 	return command
 }

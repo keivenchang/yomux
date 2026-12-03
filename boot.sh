@@ -199,7 +199,6 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 yomux_use_machine_tmux
 
 # Client login remains client-owned; explicit API credentials can be inherited.
-# TODO: verify this is still accurate on the current macOS `claude` release.
 go_binary="$(yomux_go_binary "$repo_root")" || exit $?
 "$go_binary" --operator version --root "$repo_root" >/dev/null || exit $?
 if [[ "$check_assets" -eq 0 ]]; then

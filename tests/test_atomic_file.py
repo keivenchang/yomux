@@ -4,8 +4,8 @@
 import os
 import pytest
 
-from yomux_lib.atomic_file import file_lock
-from yomux_lib.infra.atomic_file import atomic_write_text
+from tools.infra.atomic_file import file_lock
+from tools.infra.atomic_file import atomic_write_text
 
 
 def test_file_lock_touches_persistent_lock_file_on_acquisition(tmp_path):

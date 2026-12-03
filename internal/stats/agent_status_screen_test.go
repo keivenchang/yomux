@@ -279,3 +279,90 @@ func TestAgentStatusEmptyUnicodeComposerAfterOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeActivitySkipsUpdateBannerVariants(t *testing.T) {
+	for _, banner := range []string{"✔ Update installed · Restart to update", "✓ Update installed (2.1.8) · Restart to update.", "✔   Update installed · Restart to update!"} {
+		frame := currentClaudeActivityFrame("prefix\n\n✻ Working… (5s · ↓ 2 tokens)\n" + banner + "\n────────────────\n❯\n────────────────")
+		if frame.elapsed != 5*time.Second {
+			t.Fatalf("banner %q hid activity: %+v", banner, frame)
+		}
+	}
+	for _, text := range []string{"I said ✔ Update installed · Restart to update", "✔ Update installed · Restart to update and run the next task", "✔ Update installed\n · Restart to update"} {
+		if claudeUpdateBanner.MatchString(text) {
+			t.Fatalf("accepted content as banner: %q", text)
+		}
+	}
+}
+
+func readStatusTestdata(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Claude can be busy with no spinner and no interrupt control while its turn waits
+// on background subagents. The footer counts alone must not make an idle pane busy.
+func TestAgentStatusClaudeBackgroundAgentWait(t *testing.T) {
+	waiting := readStatusTestdata(t, "claude_waiting_background_agents.txt")
+	idle := readStatusTestdata(t, "claude_idle_with_background_footer.txt")
+	if got := classifyVisibleAgentText("claude", waiting); got.Status != AgentStatusRun {
+		t.Errorf("waiting screen: %+v", got)
+	}
+	if got := classifyVisibleAgentText("claude", idle); got.Status == AgentStatusRun {
+		t.Errorf("idle screen with background footer: %+v", got)
+	}
+	if got := classifyVisibleAgentText("codex", waiting); got.Status == AgentStatusRun {
+		t.Errorf("rule leaked to codex: %+v", got)
+	}
+	// Singular form, no update banner, and the roster stripped: the waiting row is the evidence.
+	for _, row := range []string{"✻ Waiting for 1 background agent to finish", "· Waiting for 3 background shells to finish…"} {
+		visible := row + "\n────────────────\n❯\n────────────────\n  ▸▸ bypass permissions on · 1 background task"
+		if got := classifyVisibleAgentText("claude", visible); got.Status != AgentStatusRun {
+			t.Errorf("%q: %+v", row, got)
+		}
+	}
+	// The same words in scrollback, away from the composer, are not current evidence.
+	stale := "* Waiting for 2 background agents to finish\nAll agents reported back.\n" + idle
+	if got := classifyVisibleAgentText("claude", stale); got.Status == AgentStatusRun {
+		t.Errorf("stale waiting row: %+v", got)
+	}
+	sources := AgentStatusSources{CapturePane: func(context.Context, string) (AgentStatusPane, error) {
+		return AgentStatusPane{VisibleText: waiting}, nil
+	}}
+	if got := ClassifyAgentStatus(context.Background(), AgentStatusRequest{Kind: "claude", PaneTarget: "%1"}, sources); got.Status != AgentStatusRun {
+		t.Errorf("collector path: %+v", got)
+	}
+}
+
+// Every rule is its own fixture: a new entry that forgets its name or example, or whose
+// example its pattern cannot match, fails here.
+func TestAgentStatusRulesAreSelfChecking(t *testing.T) {
+	seen := map[string]bool{}
+	for index := range agentStatusRules {
+		rule := &agentStatusRules[index]
+		if rule.Name == "" || seen[rule.Name] {
+			t.Errorf("rule %d has a missing or duplicate name %q", index, rule.Name)
+		}
+		seen[rule.Name] = true
+		if rule.Example == "" || rule.Note == "" || rule.Pattern == nil || rule.State == "" || rule.Region == "" {
+			t.Errorf("%s: incomplete rule %+v", rule.Name, rule)
+			continue
+		}
+		if rule.Agent != "*" && rule.Agent != "claude" && rule.Agent != "codex" {
+			t.Errorf("%s: unknown agent %q", rule.Name, rule.Agent)
+		}
+		example := strings.ToLower(rule.Example)
+		matched := false
+		if rule.Region == regionTail {
+			matched = rule.matchesText(example)
+		} else {
+			matched = rule.matchesLine(example)
+		}
+		if !matched {
+			t.Errorf("%s: example does not match its own pattern", rule.Name)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-from yomux_lib.agent_tui import AgentTuiCapture
+from tools.tmux.agent_tui import AgentTuiCapture
 
 from tools.tmux_wall import PaneInfo
 from tools.tmux_wall import Handler
@@ -96,7 +96,7 @@ def test_snapshot_includes_shared_agent_state(monkeypatch):
         session="project1",
         window="0",
         pane="0",
-        current_path="/home/keivenc/yolomux.dev8001",
+        current_path="/home/tester/yolomux.dev8001",
         command="claude",
         active=True,
         title="claude",

@@ -5,7 +5,7 @@ import pytest
 
 from tests import isolated_dev_server as native_dev_server
 from tests.gate_harness import gate_auth_credentials, gate_runtime_paths, gate_tmux
-from yomux_lib import auth as auth_module
+from tools import auth as auth_module
 
 @pytest.fixture
 def gate_live_server(monkeypatch, gate_runtime_paths, gate_tmux):

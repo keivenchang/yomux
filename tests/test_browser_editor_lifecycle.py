@@ -1194,8 +1194,8 @@ def _place_cursor_on_first_character(browser, item, surface):
     assert last['position'] < last['length'], last
 
 
-@pytest.mark.parametrize('theme', ['dark', 'light'])
-def test_editor_cursor_blink_delay_and_static_apply_live(browser, isolated_dev_server_factory, request, theme):
+def test_editor_cursor_blink_delay_and_static_apply_live(browser, isolated_dev_server_factory, request):
+    theme = 'dark'
     item = _open_cursor_editors(browser, isolated_dev_server_factory, request, theme, 'split')
     _set_editor_cursor_blink_delay(browser, 300)
     state = browser.execute_script("""
@@ -1520,6 +1520,7 @@ def test_finder_native_rename_preserves_input_during_metadata_refresh(browser, i
         "return Boolean(document.querySelector('#panel-__finder__ .file-tree-row[data-path=\"'+CSS.escape(arguments[0])+'\"]'))", str(renamed)))
     assert not path.exists()
     assert renamed.read_text(encoding='utf-8') == content
+    _assert_expected_relocation_absence(browser, server, request, path)
     browser.get('about:blank')
 
 

@@ -127,9 +127,16 @@
   --notification-paper-border: #ba9b38;
   --notification-paper-countdown: #806000;
   --agent-status-working-rgb: 82 210 115;
-  --agent-status-attention-ring-rgb: 255 51 71;
-  --agent-status-cooldown: #ffd633;
-  --agent-status-cooldown-rgb: 255 214 51;
+  --agent-status-attention-ring-rgb: 255 214 51;
+  --agent-status-unavailable-ring-rgb: 255 51 71;
+  /* Done/cooldown uses the finished-work green dot. */
+  --agent-status-cooldown: #52d273;
+  --agent-status-cooldown-rgb: var(--agent-status-working-rgb);
+  --agent-status-working-arc: #4da3ff;
+  --agent-status-spinner-track: rgb(77 163 255 / 0.32);
+  --agent-status-pause: #fbbf24;
+  --agent-status-pause-bars: #111820;
+  --agent-status-pause-text: #f5c542;
   --agent-status-opacity-subtle-min: 0.16;
   --agent-status-pulse-min-opacity: var(--agent-status-opacity-subtle-min);
   --menu-accent: var(--accent);
@@ -426,6 +433,10 @@
   --z-file-editor-dialog: 275;
   --z-overlay-presence: 320;
   --z-rename-input: 9000;
+  --z-file-editor-drop-caret: calc(var(--z-rename-input) + 1);
+  --file-editor-drop-caret-color: #a8e312;
+  --file-editor-drop-caret-light: #a8e312;
+  --file-editor-drop-caret-dark: #14161a;
   --file-pane-min-inline-size: min(260px, 46vw);
   --file-editor-pane-min-inline-size: min(340px, 52vw);
   --info-pane-min-inline-size: min(360px, 58vw);
@@ -707,9 +718,9 @@
   --20-sessions-popovers-session-popover-fg-37: var(--text);
   --popover-link-text: var(--text);
   --30-preferences-changes-js-debug-graph-view-js-debug-idle-agent-status-1: #596273;
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-attention-2: var(--bad);
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-working-3: var(--good);
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-transition-4: var(--accent-gold);
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-attention-2: var(--agent-status-pause);
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-working-3: var(--agent-status-working-arc);
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-transition-4: var(--good);
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-cyan-5: #00a8ff;
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-orange-6: #ff6a00;
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-magenta-7: #ff00d4;
@@ -1102,9 +1113,15 @@ body.theme-light {
   --notification-paper-text: #29220b;
   --notification-paper-border: #d1b62a;
   --notification-paper-countdown: #725400;
-  /* Thin pause glyphs need an amber with enough contrast on light pane backgrounds. */
-  --agent-status-cooldown: #c28a00;
-  --agent-status-cooldown-rgb: 194 138 0;
+  --agent-status-cooldown: #16a34a;
+  --agent-status-cooldown-rgb: 47 125 32;
+  --agent-status-working-arc: #2b7bff;
+  --agent-status-spinner-track: rgb(43 123 255 / 0.25);
+  /* Thin pause bars need an amber with enough contrast on light pane backgrounds. */
+  --agent-status-pause: #d97706;
+  --agent-status-pause-bars: var(--paint-white);
+  --agent-status-pause-text: #8a5b00;
+  --agent-status-attention-ring-rgb: 194 138 0;
   --accent: #2563eb;
   --menu-accent: #1d4ed8;
   --icon-code: #0369a1;
@@ -1230,9 +1247,9 @@ body.theme-light {
   --20-sessions-popovers-session-popover-fg-37: #9aa3b2;
   --popover-link-text: var(--accent);
   --30-preferences-changes-js-debug-graph-view-js-debug-idle-agent-status-1: var(--editor-line-number);
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-attention-2: #cf1625;
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-working-3: #17813a;
-  --30-preferences-changes-js-debug-graph-view-js-debug-agent-transition-4: #bf6a00;
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-attention-2: #c28a00;
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-working-3: #2563eb;
+  --30-preferences-changes-js-debug-graph-view-js-debug-agent-transition-4: #17813a;
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-cyan-5: #006dff;
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-orange-6: #f04400;
   --30-preferences-changes-js-debug-graph-view-js-debug-agent-token-magenta-7: #d000b8;
@@ -1594,6 +1611,7 @@ body.editor-theme-light {
 .changes-warning,
 .changes-empty,
 .changes-repo-group,
+.preferences-path-rows,
 .preferences-path-row,
 .preferences-section,
 .search-history-error,
@@ -1657,7 +1675,8 @@ body.editor-theme-light {
 .js-debug-log-levels,
 .pdf-preview-body > .file-editor-preview-fallback,
 .js-debug-log-meta,
-.finder-move-apply-all {
+.finder-move-apply-all,
+.dialog-field-check {
   display: flex;
   align-items: center;
   gap: var(--space-6);

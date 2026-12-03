@@ -3990,12 +3990,118 @@ function debugGraphCostExactTotalRow(summary) {
   };
 }
 
+// Sortable cost tables. Each body row carries one `data-sort-<column>` value per column, taken from
+// the underlying data the renderer already holds: the model label for the first column and, for
+// every usage column, the LAST number the cell shows (its cost: the API-list price when one is
+// reported, otherwise the marginal price; for a model formula cell the computed result). Totals
+// live in the tfoot and are never reordered. The chosen sort is kept per table kind in memory for
+// the session and applied while the HTML is built, so every periodic re-render keeps its order.
+const DEBUG_GRAPH_COST_SORT_KEYS = Object.freeze(['label', 'input', 'cache_read', 'cache_write', 'cache_write_5m', 'cache_write_1h', 'output', 'other', 'total']);
+const jsDebugCostSortState = new Map();
+
+function debugGraphCostSortCost(microUsd, apiListMicroUsd) {
+  return apiListMicroUsd === null || apiListMicroUsd === undefined ? debugGraphCostInteger(microUsd) : debugGraphCostInteger(apiListMicroUsd);
+}
+
+function debugGraphCostModelFormulaRows(evidence, model, item) {
+  if (Math.max(0, Number(item?.tokens) || 0) <= 0) return [];
+  const cacheWrite = item.key === 'cache_write';
+  return (evidence || []).filter(row => {
+    if (String(row?.provider || '').trim() !== String(model?.provider || '').trim()) return false;
+    if (String(row?.model || '').trim() !== String(model?.model || '').trim()) return false;
+    const dimension = debugGraphCostComponentDimension(row);
+    return cacheWrite ? dimension === 'cache_write_5m' || dimension === 'cache_write_1h' : dimension === item.key;
+  });
+}
+
+function debugGraphCostRowSortValues(row, {kind = '', label = '', evidence = []} = {}) {
+  const values = {label: String(label)};
+  for (const item of debugGraphCostBreakdownItems(row, {kind})) {
+    const formulaRows = kind === 'model' ? debugGraphCostModelFormulaRows(evidence, row, item) : [];
+    const cost = formulaRows.length
+      ? formulaRows.reduce((sum, formulaRow) => sum + debugGraphCostMicroUsd(formulaRow), 0)
+      : debugGraphCostSortCost(item.microUsd, item.apiListMicroUsd);
+    values[item.key] = cost;
+  }
+  // A merged cache-write cell spans both lifetime columns, so either sub-column sorts by it.
+  if (values.cache_write === undefined) values.cache_write = (values.cache_write_5m || 0) + (values.cache_write_1h || 0);
+  else values.cache_write_5m = values.cache_write_1h = values.cache_write;
+  values.total = debugGraphCostSortCost(debugGraphCostMicroUsd(row), debugGraphCostApiListMicroUsd(row));
+  return values;
+}
+
+function debugGraphCostRowSortAttrs(values, index) {
+  return ` data-js-debug-cost-row-index="${index}"${DEBUG_GRAPH_COST_SORT_KEYS.map(key => ` data-sort-${key}="${esc(String(values[key] ?? ''))}"`).join('')}`;
+}
+
+function debugGraphCostCompareSortValues(key, left, right) {
+  if (key === 'label') return String(left).localeCompare(String(right), undefined, {sensitivity: 'base', numeric: true});
+  return (Number(left) || 0) - (Number(right) || 0);
+}
+
+// Entries are `{index, values}`; ties keep the source order so a re-render never shuffles equal rows.
+function debugGraphCostSortEntries(entries, state) {
+  if (!state) return entries;
+  const direction = state.direction === 'ascending' ? 1 : -1;
+  return [...entries].sort((left, right) => (
+    direction * debugGraphCostCompareSortValues(state.key, left.values[state.key], right.values[state.key])
+  ) || left.index - right.index);
+}
+
+function debugGraphCostNextSort(current, key) {
+  if (current?.key === key) return {key, direction: current.direction === 'ascending' ? 'descending' : 'ascending'};
+  return {key, direction: key === 'label' ? 'ascending' : 'descending'};
+}
+
+function debugGraphCostSortAriaAttr(kind, key) {
+  const state = jsDebugCostSortState.get(kind);
+  return state?.key === key ? ` aria-sort="${state.direction}"` : '';
+}
+
+function debugGraphCostSortButtonHtml(key, innerHtml) {
+  return `<button type="button" class="js-debug-cost-sort" data-js-debug-cost-sort="${esc(key)}">${innerHtml}<span class="js-debug-cost-sort-indicator" aria-hidden="true"></span></button>`;
+}
+
+// Re-order the rendered body rows in place (no re-render, so scroll positions, open agent
+// disclosures and the table's horizontal scroll stay put) and move the aria-sort marker.
+function debugGraphCostApplySortToTable(table) {
+  const state = jsDebugCostSortState.get(table?.dataset?.jsDebugCostTable);
+  const body = table?.tBodies?.[0];
+  if (!state || !body) return;
+  const entries = [...body.rows].map(element => ({
+    element,
+    index: Number(element.getAttribute('data-js-debug-cost-row-index')) || 0,
+    values: Object.fromEntries(DEBUG_GRAPH_COST_SORT_KEYS.map(key => [key, element.getAttribute(`data-sort-${key}`)])),
+  }));
+  for (const {element} of debugGraphCostSortEntries(entries, state)) body.appendChild(element);
+  for (const header of table.querySelectorAll('thead th')) {
+    const key = header.querySelector('[data-js-debug-cost-sort]')?.dataset.jsDebugCostSort;
+    if (key === state.key) header.setAttribute('aria-sort', state.direction);
+    else header.removeAttribute('aria-sort');
+  }
+}
+
+function handleDebugCostSortClick(event, panel) {
+  const button = event.target?.closest?.('[data-js-debug-cost-sort]');
+  const table = button?.closest?.('table[data-js-debug-cost-table]');
+  if (!button || !table || !panel.contains(button)) return false;
+  event.preventDefault();
+  const kind = table.dataset.jsDebugCostTable;
+  jsDebugCostSortState.set(kind, debugGraphCostNextSort(jsDebugCostSortState.get(kind), button.dataset.jsDebugCostSort));
+  debugGraphCostApplySortToTable(table);
+  return true;
+}
+
 function debugGraphCostUsageTableHtml(rows, {kind, heading, labelHeading, labelFor, evidence = [], totalRow: exactTotalRow = null, secondaryFor = null} = {}) {
   if (!rows.length) return '';
   const usageColumns = debugGraphCostUsageColumns();
   const usageLabels = Object.fromEntries(usageColumns.map(({key, label}) => [key, label]));
   const totalRow = exactTotalRow || {};
-  const rowHtml = row => {
+  const sortedEntries = debugGraphCostSortEntries(
+    rows.map((row, index) => ({row, index, values: debugGraphCostRowSortValues(row, {kind, label: labelFor(row), evidence})})),
+    jsDebugCostSortState.get(kind),
+  );
+  const rowHtml = ({row, values, index}) => {
     const breakdown = debugGraphCostBreakdownItems(row, {kind});
     const totalTokens = Math.max(0, Number(row?.token_quantity) || 0);
     const pricingLinks = kind === 'model' ? debugGraphCostModelEvidenceLinksHtml(evidence, row) : '';
@@ -4015,7 +4121,7 @@ function debugGraphCostUsageTableHtml(rows, {kind, heading, labelHeading, labelF
     const expandedIdentity = agentDisclosure
       ? `<details class="js-debug-cost-agent-row" data-js-debug-cost-agent-key="${esc(row.key || fullLabel)}"><summary>${identity}</summary>${agentDisclosure}</details>`
       : identity;
-    return `<tr aria-label="${esc(accessible)}"><th scope="row">${expandedIdentity}</th>${breakdown.map(item => `<td${item.columnSpan > 1 ? ` colspan="${item.columnSpan}"` : ''} data-label="${esc(usageLabels[item.key] || item.label)}">${usageCellHtml(item)}</td>`).join('')}<td data-label="${esc(debugGraphCostText('debug.cost.total', 'Total'))}">${debugGraphCostUsageTableCellHtml(totalTokens, debugGraphCostMicroUsd(row), {total: true, row})}</td></tr>`;
+    return `<tr aria-label="${esc(accessible)}"${debugGraphCostRowSortAttrs(values, index)}><th scope="row">${expandedIdentity}</th>${breakdown.map(item => `<td${item.columnSpan > 1 ? ` colspan="${item.columnSpan}"` : ''} data-label="${esc(usageLabels[item.key] || item.label)}">${usageCellHtml(item)}</td>`).join('')}<td data-label="${esc(debugGraphCostText('debug.cost.total', 'Total'))}">${debugGraphCostUsageTableCellHtml(totalTokens, debugGraphCostMicroUsd(row), {total: true, row})}</td></tr>`;
   };
   const totalBreakdown = debugGraphCostBreakdownItems(totalRow, {kind, total: true});
   const totalTokens = Math.max(0, Number(totalRow?.token_quantity) || 0);
@@ -4029,8 +4135,8 @@ function debugGraphCostUsageTableHtml(rows, {kind, heading, labelHeading, labelF
   const cacheWrite1h = usageColumns[3];
   const output = usageColumns[4];
   const other = usageColumns[5];
-  const headerCell = (column, {rowSpan = 1, colSpan = 1} = {}) => `<th scope="col"${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ''}${colSpan > 1 ? ` colspan="${colSpan}"` : ''}${debugGraphCostUsageColumnHeaderAttrs(column.key, column.label)}><i class="js-debug-cost-usage-swatch js-debug-cost-usage-swatch--${esc(column.key)}" aria-hidden="true"></i><span class="js-debug-cost-usage-label">${esc(column.label)}</span></th>`;
-  return `<section class="js-debug-cost-${esc(kind)}-usages js-debug-cost-details-section js-debug-cost-usage-table-section"><h2>${esc(heading)}</h2><div class="js-debug-system-table-wrap js-debug-cost-table-wrap"><table class="js-debug-system-table js-debug-cost-table" data-js-debug-cost-table="${esc(kind)}"><thead><tr><th scope="col" rowspan="2">${esc(labelHeading)}</th>${headerCell(input, {rowSpan: 2})}${headerCell(cacheRead, {rowSpan: 2})}${headerCell({key: 'cache_write', label: debugGraphCostUsageColumnLabel('cache_write')}, {colSpan: 2})}${headerCell(output, {rowSpan: 2})}${headerCell(other, {rowSpan: 2})}<th scope="col" rowspan="2"${debugGraphCostUsageColumnHeaderAttrs('total', debugGraphCostText('debug.cost.total', 'Total'))}><span class="js-debug-cost-usage-label">${esc(debugGraphCostText('debug.cost.total', 'Total'))}</span></th></tr><tr>${headerCell(cacheWrite5m)}${headerCell(cacheWrite1h)}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody><tfoot><tr><th scope="row">${esc(grandTotalLabel)}</th>${totalBreakdown.map(item => `<td${item.columnSpan > 1 ? ` colspan="${item.columnSpan}"` : ''} data-label="${esc(usageLabels[item.key] || item.label)}">${debugGraphCostUsageTableCellHtml(item.tokens, item.microUsd, {apiListMicroUsd: item.apiListMicroUsd})}</td>`).join('')}<td data-label="${esc(debugGraphCostText('debug.cost.total', 'Total'))}">${debugGraphCostUsageTableCellHtml(totalTokens, debugGraphCostMicroUsd(totalRow), {total: true, row: totalRow})}</td></tr></tfoot></table></div></section>`;
+  const headerCell = (column, {rowSpan = 1, colSpan = 1} = {}) => `<th scope="col"${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ''}${colSpan > 1 ? ` colspan="${colSpan}"` : ''}${debugGraphCostUsageColumnHeaderAttrs(column.key, column.label)}${debugGraphCostSortAriaAttr(kind, column.key)}>${debugGraphCostSortButtonHtml(column.key, `<i class="js-debug-cost-usage-swatch js-debug-cost-usage-swatch--${esc(column.key)}" aria-hidden="true"></i><span class="js-debug-cost-usage-label">${esc(column.label)}</span>`)}</th>`;
+  return `<section class="js-debug-cost-${esc(kind)}-usages js-debug-cost-details-section js-debug-cost-usage-table-section"><h2>${esc(heading)}</h2><div class="js-debug-system-table-wrap js-debug-cost-table-wrap"><table class="js-debug-system-table js-debug-cost-table" data-js-debug-cost-table="${esc(kind)}"><thead><tr><th scope="col" rowspan="2"${debugGraphCostSortAriaAttr(kind, 'label')}>${debugGraphCostSortButtonHtml('label', esc(labelHeading))}</th>${headerCell(input, {rowSpan: 2})}${headerCell(cacheRead, {rowSpan: 2})}${headerCell({key: 'cache_write', label: debugGraphCostUsageColumnLabel('cache_write')}, {colSpan: 2})}${headerCell(output, {rowSpan: 2})}${headerCell(other, {rowSpan: 2})}<th scope="col" rowspan="2"${debugGraphCostUsageColumnHeaderAttrs('total', debugGraphCostText('debug.cost.total', 'Total'))}${debugGraphCostSortAriaAttr(kind, 'total')}>${debugGraphCostSortButtonHtml('total', `<span class="js-debug-cost-usage-label">${esc(debugGraphCostText('debug.cost.total', 'Total'))}</span>`)}</th></tr><tr>${headerCell(cacheWrite5m)}${headerCell(cacheWrite1h)}</tr></thead><tbody>${sortedEntries.map(rowHtml).join('')}</tbody><tfoot><tr><th scope="row">${esc(grandTotalLabel)}</th>${totalBreakdown.map(item => `<td${item.columnSpan > 1 ? ` colspan="${item.columnSpan}"` : ''} data-label="${esc(usageLabels[item.key] || item.label)}">${debugGraphCostUsageTableCellHtml(item.tokens, item.microUsd, {apiListMicroUsd: item.apiListMicroUsd})}</td>`).join('')}<td data-label="${esc(debugGraphCostText('debug.cost.total', 'Total'))}">${debugGraphCostUsageTableCellHtml(totalTokens, debugGraphCostMicroUsd(totalRow), {total: true, row: totalRow})}</td></tr></tfoot></table></div></section>`;
 }
 
 function debugGraphCostModelUsageChartHtml(rows, evidence, options = {}) {
@@ -4072,14 +4178,7 @@ function debugGraphCostModelEvidenceLinksHtml(evidence, model) {
 }
 
 function debugGraphCostModelFormulaCellHtml(evidence, model, item) {
-  if (Math.max(0, Number(item?.tokens) || 0) <= 0) return '';
-  const cacheWrite = item.key === 'cache_write';
-  const rows = (evidence || []).filter(row => {
-    if (String(row?.provider || '').trim() !== String(model?.provider || '').trim()) return false;
-    if (String(row?.model || '').trim() !== String(model?.model || '').trim()) return false;
-    const dimension = debugGraphCostComponentDimension(row);
-    return cacheWrite ? dimension === 'cache_write_5m' || dimension === 'cache_write_1h' : dimension === item.key;
-  });
+  const rows = debugGraphCostModelFormulaRows(evidence, model, item);
   if (!rows.length) return '';
   return rows.map(row => `<span class="js-debug-cost-model-formula" title="${esc(`${Math.max(0, Number(row.tokens) || 0).toLocaleString()} ${row.unit} x ${debugGraphCostComponentRateText(row)} = ${debugGraphCostUsdText(debugGraphCostMicroUsd(row))}`)}">${esc(debugGraphTokenNumberText(row.tokens))} x ${esc(debugGraphCostComponentRateText(row))} = ${esc(debugGraphCostUsdText(debugGraphCostMicroUsd(row)))}</span>`).join('<br>');
 }
@@ -5410,9 +5509,8 @@ function debugSystemTmuxSignalWatcherIsIssue(watcher = {}) {
 // the age of the last PUBLISHED document -- but the observer publishes only when a service-state
 // signature changes, so on a healthy quiet system that age grows without bound and the panel
 // declared its own monitor dead after 30 seconds of everything being fine. The liveness decision
-// now belongs to `yomux_lib/backend_health/observer.py:BackendHealthObserver.liveness`, which is
-// the only party that owns the probe thread and the monotonic cadence its deadline is derived
-// from, and this panel renders `observer_alive` rather than re-deriving it from a number it cannot
+// belongs to the backend publisher, which owns its probe cadence. This panel renders
+// `observer_alive` rather than re-deriving it from a number it cannot
 // interpret. The STORE owns history and persistence and no longer decides liveness at all: it
 // could not see the cadence, and it aged the fact on the wall clock, so a clock step backwards
 // held "alive" forever and a step forwards produced a false red.
@@ -5533,8 +5631,8 @@ function debugSystemStateTone(state) {
 // `debugSystemMeasuredMetric` used to live here: an adapter that wrapped a raw number because
 // `payload.server` was published as plain floats, outside the typed-metric contract every other
 // row obeys. It could not do its job -- `Number(null)` is `0`, and `0` is finite -- so an
-// unsampled value arrived stamped `measured`. `yomux_lib/app.py:system_status_server_block` now
-// publishes the web process through the same `local_service_projection.measurement` envelope as
+// unsampled value arrived stamped `measured`. The Go system-status publisher now
+// publishes the web process through the same typed measurement envelope as
 // the six services beside it, so there is no raw-float dialect left to adapt and the roster reads
 // ONE shape everywhere.
 
@@ -5870,9 +5968,9 @@ function debugSystemHealthTransitionsHtml(health = {}, nowSeconds) {
 // top-level and child rows, and one renderer (`debugSystemRosterHtml`) draws them. Deliberately
 // absent, because each would be a second copy of something that already has an owner:
 //   * no service inventory -- the ids and their order come from `local_services.inventory`, owned
-//     by `yomux_lib/local_service_projection.py:LOCAL_SERVICE_INVENTORY`;
+//     by the Go system-status publisher;
 //   * no label map -- the display names come from the backend row's `label`
-//     (`yomux_lib/app.py:system_status_service`);
+//     in the same response;
 //   * no status classifier -- the paint comes from `debugSystemStateTone` and the word from
 //     `debugSystemRosterStateLabel`;
 //   * no metric formatter -- every cell goes through `debugSystemMetricText`.
@@ -6961,8 +7059,7 @@ function debugSystemSummaryStripHtml(payload = {}) {
   const generatedAgo = debugSystemGeneratedAge(payload.generated_at);
   // NO CPU BUDGET DENOMINATOR HERE. The strip used to print `CPU 172.5% / 30%`: a POPULATION sum
   // over every roster row, divided by `SERVER_CPU_BUDGET_PERCENT`, which is the budget for the WEB
-  // PROCESS ALONE (`yomux_lib/app.py:SERVER_CPU_BUDGET_PERCENT`, published through
-  // `server_cpu_budget_payload` beside the web process's OWN `current_percent`). Eight processes
+  // PROCESS ALONE (published beside the web process's own `current_percent`). Eight processes
   // measured against one process's budget reads as a 575%-over-budget alarm that nothing is
   // actually breaching. There is no published population budget to divide by, and inventing one
   // here (30% x rows) would be this renderer re-deciding a backend policy constant.
@@ -8968,6 +9065,7 @@ function bindDebugPanel(panel) {
     if (handleDebugGraphControlEvent(event, panel)) return;
     if (typeof openExternalLinkFromEvent === 'function' && openExternalLinkFromEvent(event, panel)) return;
     if (openYoCostTranscriptPreview(event)) return;
+    if (handleDebugCostSortClick(event, panel)) return;
     const heapCapture = event.target.closest('[data-js-debug-heap-capture]');
     if (heapCapture && panel.contains(heapCapture)) {
       event.preventDefault();

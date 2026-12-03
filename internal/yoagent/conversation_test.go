@@ -181,7 +181,7 @@ func TestPublicJobRedactsAndBoundsPromptAndActionText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(public["prompt"].(string), "private") || strings.Contains(public["action"].(map[string]any)["text"].(string), "hunter2") {
-		t.Fatalf("public YO!agent job exposed credentials: %#v", public)
+		t.Fatalf("public YO!Agent job exposed credentials: %#v", public)
 	}
 	if len([]rune(public["action"].(map[string]any)["text"].(string))) != 243 {
 		t.Fatalf("public action text was not bounded: %#v", public["action"])

@@ -20,6 +20,7 @@ import (
 
 	"github.com/keivenchang/yomux/internal/finder"
 	"github.com/keivenchang/yomux/internal/stats"
+	"github.com/keivenchang/yomux/internal/tailfile"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -339,10 +340,10 @@ func TestAgentKindFromCommandRecognizesWrappedAgents(t *testing.T) {
 
 func TestTmuxSignalPaneAgentRecognizesCodexBelowNodeLauncher(t *testing.T) {
 	s := &server{processEntriesFn: func() ([]procEntry, error) {
-		return []procEntry{{PID: 200, PPID: 100, Command: "node /home/keivenc/.local/bin/codex --resume thread"}}, nil
+		return []procEntry{{PID: 200, PPID: 100, Command: "node /home/tester/.local/bin/codex --resume thread"}}, nil
 	}}
 	kind, pid, command := s.tmuxSignalPaneAgent(100, "node")
-	if kind != "codex" || pid != 200 || command != "node /home/keivenc/.local/bin/codex --resume thread" {
+	if kind != "codex" || pid != 200 || command != "node /home/tester/.local/bin/codex --resume thread" {
 		t.Fatalf("tmux signal agent = (%q, %d, %q), want wrapped Codex child", kind, pid, command)
 	}
 }
@@ -840,5 +841,59 @@ func TestTranscriptReadBoundsCancellationAndSharedPages(t *testing.T) {
 	file.Close()
 	if _, _, err := service.readTranscriptItems(context.Background(), path, position); err == nil || !strings.Contains(err.Error(), "record exceeds") {
 		t.Fatalf("oversized record not reported: %v", err)
+	}
+}
+
+func TestTranscriptIdentityOwnerMemoizesItsSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "identity.jsonl")
+	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"fixture-session","cwd":"/fixture"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := transcriptIdentityRecord
+	t.Cleanup(func() { transcriptIdentityRecord = original })
+	calls := 0
+	transcriptIdentityRecord = tailfile.RegisterProjection(func(line []byte, _ map[string]any) transcriptIdentity {
+		calls++
+		return original.Read(nil, line)
+	})
+	server := &server{}
+	for range 2 {
+		got := server.transcriptIdentity(path, 20)
+		if !got.Valid || got.CWD != "/fixture" || got.SessionID != "fixture-session" {
+			t.Fatalf("identity=%+v", got)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("identity owner recomputed identical record %d times", calls)
+	}
+}
+
+// A Codex window that went from working to a pending prompt reached Tabber
+// without working_stopped_ts, so its recency sort had nothing to use.
+func TestAgentStatusLifecyclePublishesPromptStopTimeWithoutCooldown(t *testing.T) {
+	now := time.Unix(3000, 0)
+	stoppedAt := float64(now.Add(-20*time.Second).UnixNano()) / 1e9
+	snapshot := stats.AgentStatusSnapshot{Available: true, Agents: []any{map[string]any{
+		"id": "1|3|%7|codex", "kind": "codex", "state": "ask", "session": "1", "pane": "%7",
+		"observed_at": float64(now.Add(-time.Second).UnixNano()) / 1e9, "working_stopped_ts": stoppedAt,
+		"attention_kind": "question", "attention_signature": "ask:question-1", "attention_key": "go:attention:fixture",
+		"attention_acknowledged": false, "queued_followup_question": false,
+	}}}
+	s := &server{state: t.TempDir(), statsNow: func() time.Time { return now }}
+	sessions := map[string]any{"1": map[string]any{"agents": []map[string]any{{
+		"kind": "codex", "window_index": 3, "pane_target": "%7", "status": "needs-input",
+		"attention_signature": "ask:question-1", "status_observed_at": float64(now.Add(-2*time.Second).UnixNano()) / 1e9,
+	}}}}
+	if err := s.applyAgentStatusLifecycle(sessions, activityAgentStatusOverrides(snapshot)); err != nil {
+		t.Fatal(err)
+	}
+	agent := sessions["1"].(map[string]any)["agents"].([]map[string]any)[0]
+	if agent["status"] != "needs-input" || agent["working_stopped_ts"] != stoppedAt {
+		t.Fatalf("prompt lifecycle row = %#v, want needs-input with working_stopped_ts %.3f", agent, stoppedAt)
+	}
+	for _, field := range []string{"transition_id", "cooldown_attention_key", "cooldown_acknowledged"} {
+		if _, present := agent[field]; present {
+			t.Fatalf("prompt lifecycle row carries cooldown field %q: %#v", field, agent)
+		}
 	}
 }

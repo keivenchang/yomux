@@ -12,6 +12,7 @@ ALL_ROUTES = tuple(SimpleNamespace(**row) for row in json.loads((Path(__file__).
 # Keep the historical migration snapshot intact while admitting current native endpoints.
 ALL_ROUTES += (
     SimpleNamespace(method="POST", path="/api/events", role="readonly", protocol="json", body_limit=64 * 1024, group="core"),
+    SimpleNamespace(method="GET", path="/api/share", role="admin", protocol="json", body_limit=0, group="share"),
     SimpleNamespace(method="GET", path="/api/runtime/compatibility", role="readonly", protocol="json", body_limit=0, group="core"),
 )
 

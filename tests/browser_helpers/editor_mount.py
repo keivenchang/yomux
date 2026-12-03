@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Shared ways to open a file editor in a browser test, on a fixture page or a live isolated server."""
 
+import json
+import time
+
 import yaml
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
 from tests.browser_helpers.browser_layout import BROWSER_WAIT_HELPER_SOURCE, load_live_runtime_boot_fixture
@@ -11,6 +15,53 @@ from tests.browser_helpers.browser_layout import BROWSER_WAIT_HELPER_SOURCE, loa
 def mount_html_split(browser, tmp_path, source, *, sandbox_events=True, before_mount=None, mode='split'):
     return mount_split_file(browser, tmp_path, source, '/home/test/split.html', 'xml',
                             sandbox_events=sandbox_events, before_mount=before_mount, mode=mode)
+
+
+def wait_for_html_preview(browser, item, selector=None, *, require_links=False, timeout=10):
+    started = time.monotonic()
+    last_state = None
+
+    def ready(driver):
+        nonlocal last_state
+        sample = driver.execute_script("""
+      const [item, selector, requireLinks] = arguments;
+      const panel = panelNodes.get(item), pane = fileEditorPanelPreviewPane(panel);
+      const frame = pane?.querySelector('.file-editor-html-preview');
+      const doc = frame?._htmlPreviewDocument;
+      const target = selector ? doc?.querySelector(selector) : doc?.body;
+      const ready = Boolean(panel?._cmView && frame?._htmlViewEditHistory && htmlEditorPreviewFrame(panel) === frame &&
+        doc === frame.contentDocument && target && (!requireLinks || pane?._htmlPreviewLinks));
+      return {frame: ready ? frame : null, state: {
+        ready,
+        mode: panel ? fileEditorPanelMode(panel) : null,
+        panelConnected: Boolean(panel?.isConnected),
+        sourceEditorReady: Boolean(panel?._cmView),
+        frameCount: pane?.querySelectorAll('.file-editor-html-preview').length || 0,
+        frameConnected: Boolean(frame?.isConnected),
+        frameCurrent: Boolean(frame && htmlEditorPreviewFrame(panel) === frame),
+        previewHistoryReady: Boolean(frame?._htmlViewEditHistory),
+        previewDocumentReady: Boolean(doc),
+        frameDocumentMatches: Boolean(frame && doc === frame.contentDocument),
+        documentReadyState: doc?.readyState || null,
+        targetSelector: selector,
+        targetFound: Boolean(target),
+        targetTag: target?.tagName || null,
+        requireLinks,
+        previewLinksReady: Boolean(pane?._htmlPreviewLinks),
+        sourceLength: frame?._htmlPreviewSource?.length ?? null,
+      }};
+    """, item, selector, require_links)
+        last_state = sample['state']
+        last_state['elapsedMs'] = round((time.monotonic() - started) * 1000, 1)
+        return sample['frame'] or False
+
+    try:
+        return WebDriverWait(browser, timeout).until(ready)
+    except TimeoutException as error:
+        raise TimeoutException(
+            f'{error.msg}; HTML preview readiness timed out after {timeout}s: '
+            + json.dumps(last_state, sort_keys=True)
+        ) from error
 
 
 def mount_split_file(browser, tmp_path, source, path, language, *, sandbox_events=True, before_mount=None, mode='split'):

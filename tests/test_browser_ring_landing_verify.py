@@ -41,10 +41,10 @@ from tests.isolated_dev_server import go_test_server_binary
 from tests.gate_harness import assert_no_surviving_local_service_daemons
 from tests.gate_harness import retire_local_service_daemons_beneath
 from tests.gate_harness import run_fixture_cleanup_phases
-from yomux_lib import auth as auth_module
-from yomux_lib import common
-from yomux_lib.infra.worktree_writer import child_process_artifact_environment
-from yomux_lib.stats_current import storage
+from tools import auth as auth_module
+from tools.infra import common
+from tools.infra.worktree_writer import child_process_artifact_environment
+from tools.stats_current import storage
 from tools.instance_isolation import synthetic_test_environment
 from tools.bazel_execution_contract import repository_head_sha
 

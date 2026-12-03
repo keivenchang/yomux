@@ -494,7 +494,7 @@ func (i *AttributionIndex) index(ctx context.Context, source AttributionSource, 
 		}
 		if source.Kind == "codex" {
 			codexOperations[index] = codexFileOperations.Read(i.ingestion, record.Data)
-			if value := codexOperations[index].recordedCWD; value != "" {
+			if value := codexOperations[index].RecordedCWD; value != "" {
 				cwd = value
 			}
 		}

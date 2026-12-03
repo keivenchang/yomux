@@ -21,7 +21,7 @@ _previous_dont_write_bytecode = sys.dont_write_bytecode
 sys.dont_write_bytecode = True
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from yomux_lib.infra import worktree_writer
+from tools.infra import worktree_writer
 from tools.product_environment import apply_product_environment_assignments
 from tools.browser_runtime import admit_browser_environment
 from tools.product_environment import clear_product_environment_assignments

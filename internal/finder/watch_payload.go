@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	watchRootSurfacesVersion  = 1
-	maxWatchDescriptorItems   = 99
-	maxCompactTranscriptItems = 200
-	maxSessionFilesHours      = 24 * 14
+	watchRootSurfacesVersion       = 2
+	watchRootSurfacesLegacyVersion = 1
+	maxWatchDescriptorItems        = 99
+	maxCompactTranscriptItems      = 200
+	maxSessionFilesHours           = 24 * 14
 )
 
 type normalizedWatchPayload struct {
@@ -118,7 +119,7 @@ func normalizeWatchRootSurfaces(payload map[string]any, accepted map[string]bool
 		return 0, nil, invalid("", "root surface version and rows must be provided together")
 	}
 	version, ok := watchInt(rawVersion)
-	if !ok || version != watchRootSurfacesVersion {
+	if !ok || (version != watchRootSurfacesVersion && version != watchRootSurfacesLegacyVersion) {
 		return 0, nil, invalid("", "unsupported root surface protocol version")
 	}
 	rows, ok := watchAnySlice(rawRows)
@@ -153,7 +154,7 @@ func normalizeWatchRootSurfaces(payload map[string]any, accepted map[string]bool
 			if rawSurface == nil {
 				text = ""
 			}
-			if !watchRootSurfaceNames[text] {
+			if !watchRootSurfaceNames[text] || (text == "preview-media" && version < watchRootSurfacesVersion) {
 				return 0, nil, invalid(path, "root surfaces contain an unknown surface")
 			}
 			if !surfacesSeen[text] {
@@ -185,6 +186,7 @@ var watchRootSurfaceNames = map[string]bool{
 	"finder":                    true,
 	"modified-files-parent":     true,
 	"modified-files-repository": true,
+	"preview-media":             true,
 }
 
 func normalizeWatchContextItems(value any) []map[string]any {

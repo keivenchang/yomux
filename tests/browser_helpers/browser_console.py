@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
-from yomux_lib import browser_diagnostic_receipts
-from yomux_lib.live_browser_soak import js_debug_event_enrichment_matches
+from tools import browser_diagnostic_receipts
+from tools.infra.numeric import is_finite_number
 from tests.helpers.fixture_tools import run_fixture_cleanup_phases
 
 
@@ -40,6 +40,63 @@ STATS_ONLY_EXPECTED_BOOT_404_ROUTES = frozenset({
     "/api/fs/list", "/api/fs/fast/list", "/api/fs/batch", "/api/watched-prs",
     "/api/update-status",
 })
+
+_JS_DEBUG_MAX_SAFE_INTEGER = 2**53 - 1
+_JS_DEBUG_PROTOCOL_TOKEN_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-")
+_JS_DEBUG_ASYNC_ENRICHMENT_FIELDS = frozenset({"responseBytes", "connectionProtocol", "phaseTimings"})
+_JS_DEBUG_ASYNC_PHASE_FIELDS = frozenset({"queueMs", "connectMs", "tlsMs", "ttfbMs", "downloadMs", "applyRenderMs"})
+_JS_DEBUG_MAX_ASYNC_PHASE_MS = 86_400_000.0
+
+
+def _js_debug_async_phase_timing(value: Any) -> bool:
+    return is_finite_number(value) and 0 <= value <= _JS_DEBUG_MAX_ASYNC_PHASE_MS
+
+
+def js_debug_event_enrichment_matches(expected: Mapping[str, Any], retired: Mapping[str, Any]) -> bool:
+    """Accept only the fields the API producer adds after publishing event identity."""
+    added_fields = set(retired) - set(expected)
+    if not added_fields <= _JS_DEBUG_ASYNC_ENRICHMENT_FIELDS:
+        return False
+    if added_fields and expected.get("type") != "api":
+        return False
+    if any(
+        field not in retired or retired[field] != value
+        for field, value in expected.items()
+        if field != "phaseTimings"
+    ):
+        return False
+    if "responseBytes" in added_fields:
+        response_bytes = retired["responseBytes"]
+        if isinstance(response_bytes, bool) or not isinstance(response_bytes, int) or not 0 <= response_bytes <= _JS_DEBUG_MAX_SAFE_INTEGER:
+            return False
+    if "connectionProtocol" in added_fields:
+        protocol = retired["connectionProtocol"]
+        if (
+            not isinstance(protocol, str)
+            or len(protocol) > 24
+            or protocol != protocol.lower()
+            or any(character not in _JS_DEBUG_PROTOCOL_TOKEN_CHARACTERS for character in protocol)
+        ):
+            return False
+    expected_phases = expected.get("phaseTimings")
+    retired_phases = retired.get("phaseTimings")
+    if "phaseTimings" in expected:
+        if not isinstance(expected_phases, Mapping) or not isinstance(retired_phases, Mapping):
+            return retired_phases == expected_phases
+        if any(key not in retired_phases or retired_phases[key] != value for key, value in expected_phases.items()):
+            return False
+        added_phases = set(retired_phases) - set(expected_phases)
+    elif "phaseTimings" in retired:
+        if not isinstance(retired_phases, Mapping):
+            return False
+        added_phases = set(retired_phases)
+    else:
+        added_phases = set()
+    return (
+        (not added_phases or expected.get("type") == "api")
+        and added_phases <= _JS_DEBUG_ASYNC_PHASE_FIELDS
+        and all(_js_debug_async_phase_timing(retired_phases[key]) for key in added_phases)
+    )
 
 
 def read_browser_console_log(driver) -> tuple[dict[str, Any], ...]:
@@ -110,6 +167,29 @@ def assert_only_expected_browser_http_error(
     return matches[0]
 
 
+def _matches_network_error(entry, url: str, reason: str) -> bool:
+    return (
+        str(entry.get("level") or "").upper() == "SEVERE"
+        and str(entry.get("source") or "") == "network"
+        and str(entry.get("message") or "").startswith(f"{url} - Failed to load resource:")
+        and reason in str(entry.get("message") or "")
+    )
+
+
+def assert_only_expected_browser_network_errors(driver, *, expected: Mapping[str, int], required: Mapping[str, int]) -> tuple[dict[str, Any], ...]:
+    """Match each URL's status and require explicit minimum counts for observed failures."""
+    if not required.keys() <= expected.keys():
+        raise ValueError("required network errors must be declared in expected")
+    entries = _browser_console_failures(read_browser_console_log(driver))
+    matches = {url: [entry for entry in entries if _matches_network_error(entry, url, f"status of {status}")]
+               for url, status in expected.items()}
+    unexpected = [entry for entry in entries if not any(entry in group for group in matches.values())]
+    missing = {url: minimum for url, minimum in required.items() if len(matches[url]) < minimum}
+    if unexpected or missing:
+        raise AssertionError(f"expected browser network errors: {json.dumps({'missing': missing, 'unexpected': unexpected}, sort_keys=True)}")
+    return tuple(entries)
+
+
 def assert_only_expected_browser_network_error(driver, *, url: str | Sequence[str], reason: str, count: int | None = 1) -> dict[str, Any] | tuple[dict[str, Any], ...]:
     """Reject other failures; count=None admits cancelled navigations with nondeterministic DNS completion."""
 
@@ -120,10 +200,7 @@ def assert_only_expected_browser_network_error(driver, *, url: str | Sequence[st
     matches = [
         entry
         for entry in failure_entries
-        if str(entry.get("level") or "").upper() == "SEVERE"
-        and str(entry.get("source") or "") == "network"
-        and any(str(entry.get("message") or "").startswith(f"{target} - Failed to load resource:") for target in urls)
-        and reason in str(entry.get("message") or "")
+        if any(_matches_network_error(entry, target, reason) for target in urls)
     ]
     unexpected = [entry for entry in failure_entries if entry not in matches]
     if (count is not None and len(matches) != int(count)) or unexpected:
@@ -959,6 +1036,10 @@ def retire_browser_after_strict_diagnostic_gate(
           : {reachable: false, visitedSurfaces: []};
           return {jsDebug, journey};
         }
+        function removeDirtyFileNavigationGuardForRetirement() {
+          const guard = window.__yomuxDirtyFileNavigationGuard;
+          if (typeof guard === 'function') window.removeEventListener('beforeunload', guard);
+        }
         const result = captureBrowserRetirementDiagnostics();
         """
     if close_window is not None:
@@ -969,6 +1050,7 @@ def retire_browser_after_strict_diagnostic_gate(
         def install_close_capture():
             snapshots.append(driver.execute_script(script + """
               const receiptPrefix = arguments[0];
+              removeDirtyFileNavigationGuardForRetirement();
               window.addEventListener('pagehide', () => {
                 console.info(receiptPrefix + JSON.stringify(captureBrowserRetirementDiagnostics()));
               }, {once:true});
@@ -1017,6 +1099,7 @@ def retire_browser_after_strict_diagnostic_gate(
         console_entries = read_browser_console_log(driver)
         snapshot = driver.execute_script(script + """
           window.__yomuxDiagnosticRetirement = true;
+          removeDirtyFileNavigationGuardForRetirement();
           if (arguments[1]) window.location.reload();
           else window.location.assign(arguments[0]);
           return result;
@@ -1029,6 +1112,7 @@ def retire_browser_after_strict_diagnostic_gate(
     else:
         console_entries = None
         snapshot = driver.execute_script(script + """
+          removeDirtyFileNavigationGuardForRetirement();
           window.location.replace('about:blank');
           return result;
         """)

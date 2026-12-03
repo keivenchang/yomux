@@ -2270,7 +2270,7 @@ func codexForkRepairCatalogSources(catalog *codexForkRepairCatalog) []Transcript
 	return result
 }
 
-type codexForkIdentity struct{ parent, child, source string }
+type codexForkIdentity struct{ Parent, Child, Source string }
 
 var codexForkHeader = tailfile.RegisterProjection(func(_ []byte, record map[string]any) codexForkIdentity {
 	if record["type"] != "session_meta" {
@@ -2286,7 +2286,7 @@ var codexForkHeader = tailfile.RegisterProjection(func(_ []byte, record map[stri
 	}
 	parent, _ := payload["forked_from_id"].(string)
 	source, _ := payload["thread_source"].(string)
-	return codexForkIdentity{parent: parent, child: codexSessionMetaThreadID(payload), source: source}
+	return codexForkIdentity{Parent: parent, Child: codexSessionMetaThreadID(payload), Source: source}
 })
 
 // codexForkRepairSource reads only the first line of an archived rollout. It
@@ -2324,7 +2324,7 @@ func codexForkRepairSource(root, path string, maxHeaderBytes int64) (*Transcript
 		header = header[:newline]
 	}
 	record := codexForkHeader.Read(nil, header)
-	parent, child, threadSource := record.parent, record.child, record.source
+	parent, child, threadSource := record.Parent, record.Child, record.Source
 	parent = strings.TrimSpace(parent)
 	if len(parent) > 256 {
 		parent = parent[:256]
@@ -3406,12 +3406,12 @@ func defaultAgentTokenSourcesShared(ctx context.Context, records []AgentRecord, 
 		}
 		if record.Kind == "codex" {
 			root := defaultTranscriptRoot(record.Kind, configuredRoots...)
-			if exact := codexTranscriptFromProcessFD(record.PID, root); exact != "" {
+			if exact := CodexTranscriptFromProcess(record.PID, root); exact != "" {
 				addTranscriptSource(&out, seen, exact, record, true)
 			}
-			// An active Codex process owns its rollout through an open descriptor.
-			// Guessing from the newest historical file in the same directory can
-			// attribute two panes' usage to the wrong session.
+			// An active Codex process owns its rollout through an open descriptor
+			// or its start-time match. Guessing from the newest historical file in
+			// the same directory can attribute two panes' usage to the wrong session.
 			continue
 		}
 		fallbackRecords = append(fallbackRecords, record)
@@ -3464,8 +3464,13 @@ func codexTranscriptFromProcessFD(pid int, root string) string {
 	return newestCodexTranscriptTarget(root, ProcessOpenFiles(pid))
 }
 
+// CodexTranscriptFromProcess prefers the rollout the process holds open and
+// otherwise attributes the one session this process start created in its cwd.
 func CodexTranscriptFromProcess(pid int, root string) string {
-	return codexTranscriptFromProcessFD(pid, root)
+	if exact := codexTranscriptFromProcessFD(pid, root); exact != "" {
+		return exact
+	}
+	return defaultCodexRolloutMatcher.transcript(pid, root)
 }
 
 func newestCodexTranscriptTarget(root string, targets []string) string {

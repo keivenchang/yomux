@@ -103,6 +103,7 @@ class StepId(StrEnum):
 
     PY_COMPILE = "py-compile"
     STATIC_BUILD = "static-build"
+    PUBLIC_REFERENCES = "public-references"
     TEXTSHAPE = "textshape"
     ARCHITECTURE_BUDGETS = "architecture-budgets"
     LOCAL_SERVICE_TYPES = "local-service-types"
@@ -120,9 +121,12 @@ class StepId(StrEnum):
     WHITESPACE = "whitespace"
 
 
+HOST_ONLY_STEPS: Final[frozenset[StepId]] = frozenset({StepId.WHITESPACE, StepId.PUBLIC_REFERENCES})
+
 STEP_PHASES: Final[dict[StepId, tuple[str, ...]]] = {
     StepId.PY_COMPILE: (),
     StepId.STATIC_BUILD: (),
+    StepId.PUBLIC_REFERENCES: (),
     StepId.TEXTSHAPE: (),
     StepId.ARCHITECTURE_BUDGETS: (),
     StepId.LOCAL_SERVICE_TYPES: (),
@@ -143,7 +147,7 @@ STEP_PHASES: Final[dict[StepId, tuple[str, ...]]] = {
 
 LANE_SPECS: Final[tuple[LaneSpec, ...]] = (
     LaneSpec("py-compile", "py_compile", (StepId.PY_COMPILE,), True),
-    LaneSpec("static", "static source checks", (StepId.STATIC_BUILD, StepId.TEXTSHAPE, StepId.ARCHITECTURE_BUDGETS, StepId.LOCAL_SERVICE_TYPES), True),
+    LaneSpec("static", "static source checks", (StepId.STATIC_BUILD, StepId.PUBLIC_REFERENCES, StepId.TEXTSHAPE, StepId.ARCHITECTURE_BUDGETS, StepId.LOCAL_SERVICE_TYPES), True),
     LaneSpec("node-syntax", "node syntax", (StepId.NODE_YOMUX_SYNTAX, StepId.NODE_WALL_SYNTAX), True),
     LaneSpec("node-layout", "node layout suite", (StepId.NODE_LAYOUT,), True, worker_class="node"),
     LaneSpec("bazel-go", "Bazel Go and integration tests", (StepId.BAZEL_GO,), True, worker_class="bazel"),

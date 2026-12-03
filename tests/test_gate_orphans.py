@@ -11,13 +11,13 @@ import uuid
 from tests.helpers.local_service_records import FixtureLeaseRecordBuilder
 from tests.helpers.local_service_records import FixtureLocalServiceRecordBuilder
 from tests.helpers.local_service_records import FixtureProcessRecordBuilder
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.local_services import preflight as preflight_module
-from yomux_lib.local_services.preflight import preflight_port
-from yomux_lib.local_services import registry as registry_mod
-from yomux_lib.local_services.registry import ProcessTableEntry
-from yomux_lib.local_services.registry import ProcessTableUnavailable
-from yomux_lib.local_services.registry import shutdown_owned_local_services
+from tools.infra.host_identity import current_host_identity
+from tools.local_services import preflight as preflight_module
+from tools.local_services.preflight import preflight_port
+from tools.local_services import registry as registry_mod
+from tools.local_services.registry import ProcessTableEntry
+from tools.local_services.registry import ProcessTableUnavailable
+from tools.local_services.registry import shutdown_owned_local_services
 
 
 def _table(rows):

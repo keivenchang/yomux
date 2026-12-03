@@ -616,8 +616,7 @@ async function fetchSessionFilesStream(url, state, requestIsCurrent, onRepo) {
   let streamError = null;
   let donePayload = {};
   const parser = createFileQuickOpenSseParser((event, payload) => {
-    if (event === 'start' && payload?.preparation) onRepo({...payload, repos: [], files: []});
-    else if (event === 'repo') onRepo(payload);
+    if (event === 'repo') onRepo(payload);
     else if (event === 'done') donePayload = payload || {};
     else if (event === 'error') {
       streamError = new Error(String(payload?.message || payload?.error || 'Finder session-files stream failed'));

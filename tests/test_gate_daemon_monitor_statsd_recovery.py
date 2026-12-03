@@ -20,10 +20,10 @@ from tests.gate_harness import run_fixture_cleanup_phases
 from tests.isolated_dev_server import start_isolated_dev_server
 from tests.tmux_runtime import start_isolated_tmux_runtime
 from tests.tmux_runtime import stop_isolated_tmux_runtime
-from yomux_lib.infra.host_identity import current_host_identity
-from yomux_lib.stats_current.storage import MIN_WRITER_PROTOCOL
-from yomux_lib.stats_current.storage import SCHEMA_VERSION
-from yomux_lib.stats_current.storage import SOCKET_FILENAME
+from tools.infra.host_identity import current_host_identity
+from tools.stats_current.storage import MIN_WRITER_PROTOCOL
+from tools.stats_current.storage import SCHEMA_VERSION
+from tools.stats_current.storage import SOCKET_FILENAME
 
 pytestmark = pytest.mark.socket
 POLL_SECONDS = 0.25

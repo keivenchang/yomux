@@ -14,7 +14,7 @@
     <div class="login-brand">{{brand "brand-title login-brand-title" "div"}}</div>
     {{.SecurityHTML}}
     {{.AgentNoticeHTML}}
-    {{if .Error}}<div class="login-error" role="alert">{{.Error}}</div>{{end}}
+    {{if .Error}}<div class="login-error" role="alert"><div class="login-error-message">{{.Error}}</div><p class="login-password-help">{{t "auth.passwordChangeHelp"}} <code>yomux passwd</code>.</p></div>{{end}}
     <form method="post" action="/login" class="login-form">
       <input type="hidden" name="next" value="{{.Next}}">
       <label>

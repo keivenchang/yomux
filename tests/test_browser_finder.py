@@ -12,8 +12,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 
-from yomux_lib import filesystem
-from yomux_lib import web
+from tools import filesystem
 
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
 
@@ -26,10 +25,6 @@ from tests.browser_helpers.native_file_actions import rename_finder_file_with_na
 from tests.browser_helpers.browser_layout import _reset_browser_state  # noqa: F401
 from tools.bazel_go_browser_e2e import git_stats_done_hold_source
 from tools.bazel_go_browser_e2e import resource_request_observer_source
-
-_BOOTSTRAP_SCRIPT_RE = re.compile(r'<script id="yomux-bootstrap"[^>]*>(.*?)</script>', re.DOTALL)
-
-
 
 def hold_finder_startup_root_open(browser, entries):
     browser.execute_script(
@@ -400,7 +395,17 @@ def test_finder_restore_expanded_paths_bypasses_idle_push_suppression(browser, t
 
 
 def test_finder_restore_reconciles_both_tree_surfaces_after_cache_eviction(browser, tmp_path):
-    load_live_runtime_boot_fixture(browser, tmp_path)
+    load_live_runtime_boot_fixture(
+        browser,
+        tmp_path,
+        settings={'file_explorer': {'root_mode': 'fixed'}},
+        fs_entries={'/home/test': [{'name': 'branch', 'kind': 'dir'}]},
+    )
+    # The boot render owns the tree surfaces until its root listing lands; replacing rows before
+    # then lets that render wipe the rows this test arranges. The boot Finder renders into its
+    # panel tree, not the static sidebar tree, so wait for the listing on any tree surface.
+    WebDriverWait(browser, 8).until(lambda driver: driver.execute_script(
+        "return fileExplorerTreeContainers().some(tree => tree.querySelector('.file-tree-row[data-path=\"/home/test/branch\"]'))"))
     result = browser.execute_async_script(
         """
         const done=arguments[arguments.length-1], root='/home/test', branch=`${root}/branch`;
@@ -1477,6 +1482,8 @@ def test_finder_mobile_second_tap_collapses_directory_instead_of_being_discarded
             browser,
             tmp_path,
             "?sessions=files,1&layout=left&tabs=left:files",
+            grid_width=390,
+            grid_height=844,
             fs_entries={
                 "/home/test": [{"name": "dev", "kind": "dir"}],
                 "/home/test/dev": [{"name": "note.txt", "kind": "file"}],
@@ -1670,16 +1677,9 @@ def test_live_bundle_batches_at_the_bound_a_real_boot_page_states(browser, tmp_p
     closed to one item when the boot payload states no bound — so a page that does not deliver
     `filesystemBatchLimits`, or a bundle that reads it before `bootstrap` exists, turns every
     Finder listing into one HTTP request per entry while every payload-level assertion stays
-    green. Take the bound from the production `html_page` render (parsed, not grepped) and
-    require the const a live bundle actually batches with to equal it.
+    green. Take the bound from the production Go page bootstrap and require the live bundle
+    constant to match it.
     """
-    rendered = web.html_page(["1"], "admin")
-    stated = json.loads(_BOOTSTRAP_SCRIPT_RE.search(rendered).group(1)).get("filesystemBatchLimits")
-    assert stated == {
-        "maxRequests": filesystem.MAX_BATCH_REQUESTS,
-        "triggerCountLimit": filesystem.BATCH_TRIGGER_COUNT_LIMIT,
-    }, stated
-
     load_live_runtime_boot_fixture(
         browser,
         tmp_path,
@@ -1688,15 +1688,33 @@ def test_live_bundle_batches_at_the_bound_a_real_boot_page_states(browser, tmp_p
     )
     live = browser.execute_script(
         """
+        const differences = (actual, native, path = []) => {
+          if (actual && native && typeof actual === 'object' && typeof native === 'object'
+              && !Array.isArray(actual) && !Array.isArray(native)) {
+            return [...new Set([...Object.keys(actual), ...Object.keys(native)])]
+              .flatMap(key => {
+                if (Object.hasOwn(actual, key) !== Object.hasOwn(native, key)) return [`${[...path, key].join('.')}`];
+                return differences(actual[key], native[key], [...path, key]);
+              });
+          }
+          const allowed = window.__browserBootAllowedOverridePaths.some(override =>
+            override.every((part, index) => path[index] === part));
+          return allowed || JSON.stringify(actual) === JSON.stringify(native) ? [] : [path.join('.')];
+        };
         return {
           maxRequests: fileExplorerFsBatchRequestLimit,
           triggerCountLimit: fileExplorerFsBatchTriggerCountLimit,
           bootstrapType: typeof bootstrap,
           payload: (typeof bootstrap === 'object' && bootstrap && bootstrap.filesystemBatchLimits) || null,
+          nativePayload: window.__nativeGoBootstrap?.filesystemBatchLimits || null,
+          unexpectedBootstrapDifferences: differences(bootstrap, window.__nativeGoBootstrap),
         };
         """
     )
     assert live["bootstrapType"] == "object", live
+    stated = live["nativePayload"]
+    assert isinstance(stated, dict) and stated["maxRequests"] == stated["triggerCountLimit"], live
+    assert live["unexpectedBootstrapDifferences"] == [], live
     assert live["payload"] == stated, live
     assert {"maxRequests": live["maxRequests"], "triggerCountLimit": live["triggerCountLimit"]} == stated, live
 
@@ -1901,6 +1919,79 @@ def test_file_tree_context_menu_zip_download_is_folder_only(browser, tmp_path):
         browser.set_window_size(original_size["width"], original_size["height"])
     assert mobile["left"] >= 0 and mobile["right"] <= mobile["viewportWidth"], mobile
     assert mobile["bottom"] <= mobile["viewportHeight"], mobile
+
+
+def test_finder_path_input_keeps_typed_text_through_background_refresh(browser, tmp_path):
+    load_live_runtime_boot_fixture(browser, tmp_path, "?sessions=files,1&layout=left&tabs=left:files", fs_entries={"/home/test": []})
+    WebDriverWait(browser, 5).until(
+        lambda driver: driver.execute_script("return Array.from(document.querySelectorAll('.file-explorer-path-inline')).some(node => node.getClientRects().length > 0)")
+    )
+    input_el = browser.execute_script("return Array.from(document.querySelectorAll('.file-explorer-path-inline')).find(node => node.getClientRects().length > 0)")
+    committed = input_el.get_attribute('value')
+    input_el.click()
+    input_el.send_keys(Keys.CONTROL, 'a')
+    input_el.send_keys('/home/test/typ')
+    state = browser.execute_script(
+        """
+        const input = arguments[0];
+        setFileExplorerPathDisplay(currentFileExplorerRoot());
+        const whileTyping = input.value;
+        input.blur();
+        setFileExplorerPathDisplay(currentFileExplorerRoot());
+        return {whileTyping, afterFocusLoss: input.value};
+        """,
+        input_el,
+    )
+    assert state == {'whileTyping': '/home/test/typ', 'afterFocusLoss': '/home/test/typ'}
+    browser.execute_script("document.querySelector('.file-explorer-tree-panel').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    assert input_el.get_attribute('value') == committed
+    input_el.click()
+    input_el.send_keys(Keys.CONTROL, 'a')
+    input_el.send_keys('/home/test/esc')
+    input_el.send_keys(Keys.ESCAPE)
+    input_el.send_keys(Keys.ESCAPE)
+    assert input_el.get_attribute('value') == committed
+
+
+@pytest.mark.parametrize(("typed", "expected"), [
+    ("/home/test/svg", ["svga/", "svgb.txt"]),
+    ("/home/test/s*v*g*", ["svga/", "svgb.txt", "sxvyg.md"]),
+])
+def test_finder_path_input_suggests_matching_names(browser, tmp_path, typed, expected):
+    root = "/home/test"
+    load_live_runtime_boot_fixture(
+        browser, tmp_path, "?sessions=files,1&layout=left&tabs=left:files",
+        fs_entries={
+            root: [
+                {"name": "svga", "kind": "dir"},
+                {"name": "svgb.txt", "kind": "file"},
+                {"name": "sxvyg.md", "kind": "file"},
+                {"name": "other.txt", "kind": "file"},
+                {"name": ".svghidden", "kind": "file"},
+            ],
+            f"{root}/svga": [{"name": "inner.txt", "kind": "file"}],
+        },
+    )
+    WebDriverWait(browser, 5).until(
+        lambda driver: driver.execute_script("return Array.from(document.querySelectorAll('.file-explorer-path-inline')).some(node => node.getClientRects().length > 0)")
+    )
+    input_el = browser.execute_script("return Array.from(document.querySelectorAll('.file-explorer-path-inline')).find(node => node.getClientRects().length > 0)")
+    input_el.click()
+    input_el.send_keys(Keys.CONTROL, 'a')
+    input_el.send_keys(typed)
+    options_script = """
+        const popover = document.getElementById('file-explorer-path-suggestions');
+        return popover && !popover.hidden ? Array.from(popover.querySelectorAll('[role=option]')).map(node => node.textContent) : [];
+    """
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(options_script) == expected)
+    input_el.send_keys(Keys.ARROW_DOWN)
+    input_el.send_keys(Keys.ENTER)
+    assert input_el.get_attribute('value') == f"{root}/svga/"
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(options_script) == ["inner.txt"])
+    # Enter with nothing highlighted goes to the typed folder, even while the list is open.
+    input_el.send_keys(Keys.ENTER)
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(
+        "return currentFileExplorerRoot() === arguments[0] && document.getElementById('file-explorer-path-suggestions').hidden", f"{root}/svga"))
 
 
 def test_finder_copy_path_uses_the_visible_pending_root_input(browser, tmp_path):
@@ -3129,6 +3220,82 @@ def test_finder_diff_dirty_worktree_is_commit_shaped_and_expandable(browser, tmp
     assert metrics["errors"] == [] and metrics["rejections"] == [], metrics
 
 
+def test_repo_diff_commit_row_click_and_touch_expand_while_a_terminal_keeps_focus(browser, tmp_path):
+    # iOS Safari keeps focus in the terminal after a tap on a plain row; the row click must still expand.
+    repo = "/home/test/repo"
+    sha = "a" * 40
+    browser.set_window_size(1600, 900)
+    load_live_runtime_boot_fixture(
+        browser,
+        tmp_path,
+        "?sessions=files,1&layout=left&tabs=left:files",
+        settings={"file_explorer": {"root_mode": "fixed"}},
+        fs_entries={"/home/test": [{"name": "repo", "kind": "dir"}], repo: []},
+    )
+    result = browser.execute_async_script(
+        """
+        const repo = arguments[0];
+        const sha = arguments[1];
+        const done = arguments[arguments.length - 1];
+        const originalFetch = window.fetch.bind(window);
+        const waitFor = window.__yomuxTestWaitFor;
+        const jsonResponse = payload => new Response(JSON.stringify(payload), {headers: {'Content-Type': 'application/json'}});
+        window.fetch = async (input, options = {}) => {
+          const url = new URL(String(input), location.href);
+          if (url.pathname === '/api/fs/git-history') return jsonResponse({
+            path: repo, repo, relative_path: '', shallow_boundary: 'complete', head: sha,
+            snapshot_cursor: 'snapshot', next_cursor: '', truncated: false,
+            commits: [{sha, short: sha.slice(0, 9), parents: [], subject: 'Clean commit', author: 'Test', authored_at: 1786931640, files: 1, added: 2, removed: 1, binary_files: 0}],
+            worktree_status: {available: true, dirty: true, entries: [{status: 'M', path: 'note.txt', counts_available: true, added: 2, removed: 1, binary: false}], truncated: false, files: 1, added: 2, removed: 1, binary_files: 0, stats_available: true, modified_at: 1786931640, status_counts: {M: 1}},
+          });
+          return originalFetch(input, options);
+        };
+        (async () => {
+          const item = gitDiffItemFor(repo);
+          openGitDiffTab(repo, {userInitiated: true});
+          const panel = await waitFor(() => panelNodes.get(item)?.querySelector('.git-diff-commit-row[data-git-diff-commit]') ? panelNodes.get(item) : null);
+          const terminal = document.createElement('div');
+          terminal.className = 'xterm';
+          terminal.innerHTML = '<textarea class="xterm-helper-textarea"></textarea>';
+          document.body.appendChild(terminal);
+          terminal.querySelector('textarea').focus();
+          const focused = document.activeElement?.className || '';
+          const row = () => panel.querySelector('.git-diff-commit-row[data-git-diff-commit]');
+          row().click();
+          await waitFor(() => row()?.getAttribute('aria-expanded') === 'true');
+          const clickExpanded = row().getAttribute('aria-expanded');
+          row().click();
+          await waitFor(() => row()?.getAttribute('aria-expanded') === 'false');
+          // A touch tap whose click Safari never sends still toggles, and a late click does not undo it.
+          const rect = row().getBoundingClientRect();
+          const init = {bubbles: true, cancelable: true, composed: true, pointerId: 9, pointerType: 'touch', isPrimary: true,
+            button: 0, buttons: 1, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+          row().dispatchEvent(new PointerEvent('pointerdown', init));
+          row().dispatchEvent(new PointerEvent('pointerup', {...init, buttons: 0}));
+          await waitFor(() => row()?.getAttribute('aria-expanded') === 'true');
+          row().dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: init.clientX, clientY: init.clientY}));
+          await new Promise(resolve => setTimeout(resolve, 200));
+          const touchExpanded = row().getAttribute('aria-expanded');
+          const details = panel.querySelector('.git-diff-worktree-status');
+          const summary = details.querySelector(':scope > .git-diff-worktree-summary');
+          const dirtyBefore = details.open;
+          const dirtyRect = summary.getBoundingClientRect();
+          const dirtyInit = {...init, pointerId: 10, clientX: dirtyRect.left + dirtyRect.width / 2, clientY: dirtyRect.top + dirtyRect.height / 2};
+          summary.dispatchEvent(new PointerEvent('pointerdown', dirtyInit));
+          summary.dispatchEvent(new PointerEvent('pointerup', {...dirtyInit, buttons: 0}));
+          await waitFor(() => details.open === true);
+          summary.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: dirtyInit.clientX, clientY: dirtyInit.clientY}));
+          await new Promise(resolve => setTimeout(resolve, 200));
+          terminal.remove();
+          done({focused, clickExpanded, touchExpanded, dirtyBefore, dirtyOpen: details.open});
+        })().catch(error => done({error: String(error && error.stack || error)}));
+        """,
+        repo,
+        sha,
+    )
+    assert result == {"focused": "xterm-helper-textarea", "clickExpanded": "true", "touchExpanded": "true", "dirtyBefore": False, "dirtyOpen": True}, result
+
+
 def test_finder_context_diff_repo_eligibility_and_touch_long_press(browser, tmp_path):
     load_live_runtime_boot_fixture(
         browser,
@@ -3184,8 +3351,12 @@ def test_finder_context_diff_repo_eligibility_and_touch_long_press(browser, tmp_
         };
         const menuButtons = async path => {
           closeFileContextMenu();
-              const row = document.querySelector('#panel-__finder__ .file-tree-row[data-path="' + path + '"]');
-              row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 32, clientY: 32}));
+          const selector = '#panel-__finder__ .file-tree-row[data-path="' + path + '"]';
+          const row = await waitFor(() => document.querySelector(selector), {
+            timeoutMs: 5000,
+            description: `Finder context-menu row ${path}`,
+          });
+          row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 32, clientY: 32}));
               const buttons = await waitFor(() => { const values = Array.from(document.querySelectorAll('.file-context-menu button')), diff = values.find(button => button.textContent.trim() === 'ΔShow Diff'); if (!values.length || (path === '/home/test/repo' && fileTreeActionPaths(path).length === 1 && (!diff || diff.disabled)) || (path.startsWith('/home/test/repo/') && (!diff || diff.title === 'Diff not available'))) return null; return values; });
           return buttons;
         };
@@ -3653,6 +3824,46 @@ def test_finder_diff_repo_history_opens_ref_pinned_current_editor(browser, tmp_p
               ? panel
               : null;
           });
+          const toolbarFit = await (async () => {
+            const toolbar = historicalPanel.querySelector('.file-editor-toolbar');
+            const pathLabel = historicalPanel.querySelector('.file-editor-path');
+            pathLabel.textContent = '/home/test/repo/' + 'a-long-directory-name/'.repeat(12) + 'new.js';
+            toolbar.style.width = '360px';
+            toolbar.style.flex = '0 0 360px';
+            updateFileEditorToolbarSeparators(historicalPanel);
+            updateFileEditorToolbarModeLabels(historicalPanel, toolbar);
+            await waitFor(() => toolbar.clientWidth > 0 && !toolbar.classList.contains('file-editor-toolbar-labels-fit'));
+            const measure = () => {
+              const controls = [...toolbar.querySelectorAll('.file-editor-toolbar-zone')].flatMap(zone =>
+                zone.classList.contains('file-editor-toolbar-center') ? [zone] : [...zone.children],
+              ).filter(node => node.getClientRects().length && getComputedStyle(node).display !== 'none');
+              const boxes = controls.map(node => node.getBoundingClientRect());
+              const overlaps = boxes.some((box, index) => boxes.slice(index + 1).some(other =>
+                Math.min(box.right, other.right) - Math.max(box.left, other.left) > 1
+                && Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 1,
+              ));
+              return {labels: [...toolbar.querySelectorAll('.file-editor-mode-label')].map(node => getComputedStyle(node).display),
+                overflow: toolbar.scrollWidth > toolbar.clientWidth + 1, overlaps,
+                controls: controls.map(node => ({className:node.className, left:node.getBoundingClientRect().left, right:node.getBoundingClientRect().right}))};
+            };
+            const narrow = measure();
+            pathLabel.textContent = '/home/test/repo/src/new.js';
+            toolbar.style.width = '1100px';
+            toolbar.style.flex = '0 0 1100px';
+            updateFileEditorToolbarSeparators(historicalPanel);
+            updateFileEditorToolbarModeLabels(historicalPanel, toolbar);
+            await waitFor(() => toolbar.classList.contains('file-editor-toolbar-labels-fit'));
+            const wide = measure();
+            return {narrow, wide};
+          })();
+          if (toolbarFit.narrow.labels.some(display => display !== 'none') || toolbarFit.narrow.overlaps) {
+            throw new Error('narrow Differ toolbar does not fit cleanly: ' + JSON.stringify(toolbarFit.narrow));
+          }
+          if (toolbarFit.wide.labels.some(display => display === 'none') || toolbarFit.wide.overflow || toolbarFit.wide.overlaps) {
+            throw new Error('wide Differ toolbar labels are hidden or controls do not fit: ' + JSON.stringify(toolbarFit.wide));
+          }
+          historicalPanel.querySelector('.file-editor-toolbar').style.width = '';
+          historicalPanel.querySelector('.file-editor-toolbar').style.flex = '';
           const historicalState = fileEditorStateForItem(historicalPath, historicalItem);
           const editButton = historicalPanel.querySelector('[data-editor-mode="edit"]');
           const previewButton = historicalPanel.querySelector('[data-editor-mode="preview"]');
@@ -7606,7 +7817,7 @@ def test_finder_sync_context_expansion_and_rejected_watch_recovery(browser, tmp_
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 def test_move_and_shared_decision_dialog_colors_are_readable(browser, tmp_path, theme):
     load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'], settings={'appearance': {'theme': theme}})
-    browser.execute_script("window.__moveColorDecision=confirmFinderMove(['/home/keivenc/dev/notes/w5k/2025.md'],'/home/keivenc/dev/notes/w5k/w5k')")
+    browser.execute_script("window.__moveColorDecision=confirmFinderMove(['/home/tester/dev/notes/w5k/2025.md'],'/home/tester/dev/notes/w5k/w5k')")
     WebDriverWait(browser, 5).until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '.finder-move-dialog [role="dialog"]'))
     comparison = browser.execute_script("""
       const source=document.querySelector('.finder-move-source'),target=document.querySelector('.finder-move-target'),arrow=document.querySelector('.finder-move-arrow');
@@ -7616,8 +7827,8 @@ def test_move_and_shared_decision_dialog_colors_are_readable(browser, tmp_path, 
         separateLines:source.getBoundingClientRect().bottom<=arrow.getBoundingClientRect().top
           && arrow.getBoundingClientRect().bottom<=target.getBoundingClientRect().top} : null;
     """)
-    assert comparison == {'source': '/home/keivenc/dev/notes/w5k/2025.md',
-                          'target': '/home/keivenc/dev/notes/w5k/w5k/2025.md', 'changed': ['w5k'],
+    assert comparison == {'source': '/home/tester/dev/notes/w5k/2025.md',
+                          'target': '/home/tester/dev/notes/w5k/w5k/2025.md', 'changed': ['w5k'],
                           'label': 'Move from:', 'separateLines': True}
 
     def assert_dialog_contrast():

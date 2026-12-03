@@ -1,30 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="350" viewBox="0 0 720 350" role="img" aria-labelledby="title desc">
   <title id="title">LaTeX compiles to a PDF beside its source</title>
-  <desc id="desc">A LaTeX file in Split view. The caret sits on a number in the source, and the number changes from 3 to 4 to 5. After each change YOmux compiles the current text without saving, and the PDF on the right shows the new number.</desc>
+  <desc id="desc">paper.tex with TextEdit and ViewEdit both on: the LaTeX source on the left and the compiled PDF on the right. The source says to whisk 2 g of matcha in 70 ml of water, and the caret sits on the water temperature, which changes from 70 to 75 to 80 °C. After each change YOmux compiles the current text without saving, and the PDF on the right shows the new temperature.</desc>
   <style>
     svg { --cycle: 12s; font-family: ui-sans-serif, system-ui, sans-serif; }
     .mono { font-family: ui-monospace, monospace; }
     .serif { font-family: "Latin Modern Roman", "Computer Modern", Georgia, serif; }
-    .src-5, .pdf-5 { visibility: visible; }
-    .src-3, .src-4, .pdf-3, .pdf-4, .compiling, .edited { visibility: hidden; }
+    .pdf-80 { visibility: visible; }
+    .sv1, .sv2, .sv3, .sv4, .sv5, .sv6, .sv7, .sv8, .sv9, .sv10, .sv11, .sv12 { visibility: hidden; }
+    .fly { opacity: 0; }
+    .pdf-70, .pdf-75, .compiling, .edited { visibility: hidden; }
     @media (prefers-reduced-motion: no-preference) {
-      .src-3 { animation: src-3 var(--cycle) step-end infinite; }
-      .src-4 { animation: src-4 var(--cycle) step-end infinite; }
-      .src-5 { animation: src-5 var(--cycle) step-end infinite; }
-      .pdf-3 { animation: pdf-3 var(--cycle) step-end infinite; }
-      .pdf-4 { animation: pdf-4 var(--cycle) step-end infinite; }
-      .pdf-5 { animation: pdf-5 var(--cycle) step-end infinite; }
+      .pdf-70 { animation: pdf-70 var(--cycle) step-end infinite; }
+      .pdf-75 { animation: pdf-75 var(--cycle) step-end infinite; }
+      .pdf-80 { animation: pdf-80 var(--cycle) step-end infinite; }
       .compiling { animation: compiling var(--cycle) step-end infinite; }
       .edited { animation: edited var(--cycle) step-end infinite; }
       .caret { animation: blink 1s step-end infinite; }
+      .caret-pos { animation: caret-pos var(--cycle) step-end infinite; }
+      .sv0 { animation: sv0 var(--cycle) step-end infinite; }
+      .sv1 { animation: sv1 var(--cycle) step-end infinite; }
+      .sv2 { animation: sv2 var(--cycle) step-end infinite; }
+      .sv3 { animation: sv3 var(--cycle) step-end infinite; }
+      .sv4 { animation: sv4 var(--cycle) step-end infinite; }
+      .sv5 { animation: sv5 var(--cycle) step-end infinite; }
+      .sv6 { animation: sv6 var(--cycle) step-end infinite; }
+      .sv7 { animation: sv7 var(--cycle) step-end infinite; }
+      .sv8 { animation: sv8 var(--cycle) step-end infinite; }
+      .sv9 { animation: sv9 var(--cycle) step-end infinite; }
+      .sv10 { animation: sv10 var(--cycle) step-end infinite; }
+      .sv11 { animation: sv11 var(--cycle) step-end infinite; }
+      .sv12 { animation: sv12 var(--cycle) step-end infinite; }
+      .fly70 { animation: fly70 var(--cycle) linear infinite; }
+      .fly75 { animation: fly75 var(--cycle) linear infinite; }
+      .fly80 { animation: fly80 var(--cycle) linear infinite; }
     }
-    /* Each 4s round: the caret sits at the number, the number changes at 1s, compiling runs 1.5-2.5s, then the PDF updates. */
-    @keyframes src-3 { 0% { visibility: hidden; } 8.333% { visibility: visible; } 41.667%, 100% { visibility: hidden; } }
-    @keyframes src-4 { 0% { visibility: hidden; } 41.667% { visibility: visible; } 75%, 100% { visibility: hidden; } }
-    @keyframes src-5 { 0% { visibility: visible; } 8.333% { visibility: hidden; } 75%, 100% { visibility: visible; } }
-    @keyframes pdf-3 { 0% { visibility: hidden; } 20.833% { visibility: visible; } 54.167%, 100% { visibility: hidden; } }
-    @keyframes pdf-4 { 0% { visibility: hidden; } 54.167% { visibility: visible; } 87.5%, 100% { visibility: hidden; } }
-    @keyframes pdf-5 { 0% { visibility: visible; } 20.833% { visibility: hidden; } 87.5%, 100% { visibility: visible; } }
+    /* Each 4s round: the caret sits at the number, the temperature changes at 1s, compiling runs 1.5-2.5s, then the PDF updates. */
+    @keyframes pdf-70 { 0% { visibility: hidden; } 20.833% { visibility: visible; } 54.167%, 100% { visibility: hidden; } }
+    @keyframes pdf-75 { 0% { visibility: hidden; } 54.167% { visibility: visible; } 87.5%, 100% { visibility: hidden; } }
+    @keyframes pdf-80 { 0% { visibility: visible; } 20.833% { visibility: hidden; } 87.5%, 100% { visibility: visible; } }
     @keyframes compiling {
       0% { visibility: hidden; } 12.5% { visibility: visible; } 20.833% { visibility: hidden; }
       45.833% { visibility: visible; } 54.167% { visibility: hidden; }
@@ -36,59 +49,128 @@
       75% { visibility: visible; } 87.5%, 100% { visibility: hidden; }
     }
     @keyframes blink { 50% { opacity: 0; } }
+    /* Each change: Backspace, Backspace, then the new digits are typed one at a time. */
+    @keyframes caret-pos { 0% { transform: translateX(0.0px); } 4.583% { transform: translateX(-7.3px); } 6.25% { transform: translateX(-14.5px); } 7.917% { transform: translateX(-7.3px); } 9.583% { transform: translateX(0.0px); } 37.917% { transform: translateX(-7.3px); } 39.583% { transform: translateX(-14.5px); } 41.25% { transform: translateX(-7.3px); } 42.917% { transform: translateX(0.0px); } 71.25% { transform: translateX(-7.3px); } 72.917% { transform: translateX(-14.5px); } 74.583% { transform: translateX(-7.3px); } 76.25% { transform: translateX(0.0px); } }
+    @keyframes sv0 { 0% { visibility: visible; } 4.583%, 100% { visibility: hidden; } }
+    @keyframes sv1 { 0% { visibility: hidden; } 4.583% { visibility: visible; } 6.25%, 100% { visibility: hidden; } }
+    @keyframes sv2 { 0% { visibility: hidden; } 6.25% { visibility: visible; } 7.917%, 100% { visibility: hidden; } }
+    @keyframes sv3 { 0% { visibility: hidden; } 7.917% { visibility: visible; } 9.583%, 100% { visibility: hidden; } }
+    @keyframes sv4 { 0% { visibility: hidden; } 9.583% { visibility: visible; } 37.917%, 100% { visibility: hidden; } }
+    @keyframes sv5 { 0% { visibility: hidden; } 37.917% { visibility: visible; } 39.583%, 100% { visibility: hidden; } }
+    @keyframes sv6 { 0% { visibility: hidden; } 39.583% { visibility: visible; } 41.25%, 100% { visibility: hidden; } }
+    @keyframes sv7 { 0% { visibility: hidden; } 41.25% { visibility: visible; } 42.917%, 100% { visibility: hidden; } }
+    @keyframes sv8 { 0% { visibility: hidden; } 42.917% { visibility: visible; } 71.25%, 100% { visibility: hidden; } }
+    @keyframes sv9 { 0% { visibility: hidden; } 71.25% { visibility: visible; } 72.917%, 100% { visibility: hidden; } }
+    @keyframes sv10 { 0% { visibility: hidden; } 72.917% { visibility: visible; } 74.583%, 100% { visibility: hidden; } }
+    @keyframes sv11 { 0% { visibility: hidden; } 74.583% { visibility: visible; } 76.25%, 100% { visibility: hidden; } }
+    @keyframes sv12 { 0% { visibility: hidden; } 76.25% { visibility: visible; } 100% { visibility: visible; } }
+    @keyframes fly70 { 0%, 18.323% { opacity: 0; transform: translate(0, 0); } 18.333% { opacity: 1; transform: translate(0, 0); } 20.833% { opacity: 1; transform: translate(349.5px, -18px); } 21.133%, 100% { opacity: 0; transform: translate(349.5px, -18px); } }
+    @keyframes fly75 { 0%, 51.657% { opacity: 0; transform: translate(0, 0); } 51.667% { opacity: 1; transform: translate(0, 0); } 54.167% { opacity: 1; transform: translate(349.5px, -18px); } 54.467%, 100% { opacity: 0; transform: translate(349.5px, -18px); } }
+    @keyframes fly80 { 0%, 84.990% { opacity: 0; transform: translate(0, 0); } 85.000% { opacity: 1; transform: translate(0, 0); } 87.500% { opacity: 1; transform: translate(349.5px, -18px); } 87.800%, 100% { opacity: 0; transform: translate(349.5px, -18px); } }
+
+    .yc-tab { fill: #293c26; stroke: #628043; }
+    .yc-tab-active { fill: #a8e312; stroke: #a8e312; }
+    .yc-tab-label { font-size: 11.5px; font-weight: 650; fill: #edf1f7; }
+    .yc-tab-active-label { font-size: 11.5px; font-weight: 650; fill: #11161d; }
+    .yc-ctl { fill: none; stroke-width: 1.3; stroke-linecap: round; }
+    .yc-active-pane { fill: none; stroke: #8aca24; stroke-width: 2px; }
+    .yc-sep { stroke: #e2b844; stroke-width: 2px; stroke-opacity: .5; }
+    .yc-grip { stroke: #e8c86a; stroke-width: 4px; stroke-linecap: round; }
+    /* The pointer clicks the temperature before the first edit; the caret then stays there for every round. */
+    .tptr, .tring { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .tptr { animation: tptr var(--cycle) ease-in-out infinite; }
+      .tring { animation: tring var(--cycle) ease-out infinite; }
+    }
+    @keyframes tptr { 0% { opacity: 1; transform: translate(165px, 215px); } 2.083%, 3.333% { opacity: 1; transform: translate(131px, 184px); } 7.500% { opacity: 0; transform: translate(150px, 215px); } 95.833% { opacity: 0; transform: translate(210px, 260px); } 100% { opacity: 1; transform: translate(165px, 215px); } }
+    @keyframes tring { 0%, 2.083% { opacity: 0; transform: translate(131px, 184px) scale(0.3); } 2.500% { opacity: 0.9; transform: translate(131px, 184px) scale(0.6); } 5.000%, 100% { opacity: 0; transform: translate(131px, 184px) scale(1.4); } }
   </style>
-  <rect width="720" height="320" rx="12" fill="#11161d"/>
-  <!-- Source -->
-  <rect x="12" y="12" width="348" height="296" rx="8" fill="#1b222d"/>
-  <rect x="352" y="12" width="8" height="296" fill="#1b222d"/>
-  <text x="28" y="38" font-size="12" font-weight="700" fill="#aab7ca">paper.tex · source</text>
+  <defs><linearGradient id="yc-bg" x2="0" y2="1"><stop stop-color="#1d2430"/><stop offset="1" stop-color="#141a23"/></linearGradient></defs>
+  <rect width="720" height="350" rx="12" fill="url(#yc-bg)"/>
+  <!-- paper.tex in Split: TextEdit left, the compiled PDF right -->
+  <path class="yc-tab-active" d="M14 36V19a7 7 0 0 1 7 -7h101a7 7 0 0 1 7 7v17z"/><text class="yc-tab-active-label" x="24" y="28">paper.tex</text><path class="yc-ctl" stroke="#40551d" d="M97 24h7m9 -3.5 7 7m0 -7 -7 7"/>
+  <rect x="14" y="36" width="692" height="302" rx="8" fill="#181e27" stroke="#354150"/>
+  <text x="26" y="54" font-size="12" font-weight="700" fill="#cad6e6">paper.tex</text>
+  <g font-size="10.5" font-weight="700">
+    <rect x="556" y="41" width="140" height="20" rx="3" fill="#11161d"/>
+    <path d="M559 41H624V61H559a3 3 0 0 1 -3 -3V44a3 3 0 0 1 3 -3z" fill="#a8e312"/>
+    <path d="M624 41H693a3 3 0 0 1 3 3V58a3 3 0 0 1 -3 3H624z" fill="#a8e312"/>
+    <rect x="623.5" y="41" width="1" height="20" fill="#11161d"/>
+    <path d="M502 55l1-3.2 5.4-5.4 2.2 2.2-5.4 5.4z" transform="translate(60 0.3)" fill="none" stroke="#11161d" stroke-width="1.2" stroke-linejoin="round"/><text x="574.6" y="55" fill="#11161d">TextEdit</text>
+    <g transform="translate(25.5 0)"><path d="M604.5 51q5.5-5.5 11 0q-5.5 5.5-11 0z" fill="none" stroke="#11161d" stroke-width="1.2"/><circle cx="610" cy="51" r="1.7" fill="#11161d"/></g><text x="645" y="55" fill="#11161d">ViewEdit</text>
+    <rect x="556.5" y="41.5" width="139" height="19" rx="3" fill="none" stroke="#354150"/>
+  </g>
+  <path d="M14 64h692" stroke="#354150"/>
+  <path d="M360 64H706V330a8 8 0 0 1 -8 8H360Z" fill="#2b3442"/>
+  <line x1="360" y1="64" x2="360" y2="338" stroke="#3a4759"/>
+  <text x="24" y="80" font-size="10" font-weight="700" fill="#8998ad">TextEdit</text>
+  <text x="370" y="80" font-size="10" font-weight="700" fill="#aab7ca">ViewEdit</text>
+  <text x="694" y="80" font-size="10.5" fill="#aab7ca" text-anchor="end" xml:space="preserve">paper.pdf    − 100% +</text>
+  <g transform="translate(0 30)">
   <g class="edited">
-    <rect x="22" y="124" width="326" height="20" rx="3" fill="#304530"/>
-    <rect x="22" y="148" width="326" height="20" rx="3" fill="#304530"/>
+    <rect x="22" y="144" width="326" height="20" rx="3" fill="#304530"/>
   </g>
   <g class="mono" font-size="12">
     <text x="28" y="70" fill="#9db7f9">\documentclass{article}</text>
     <text x="28" y="90" fill="#9db7f9">\begin{document}</text>
-    <text x="28" y="114" fill="#cad6e6">\section{Results}</text>
-    <text x="28" y="138" fill="#cad6e6">Search is</text>
-    <text x="100.2" y="138" fill="#edf1f7" class="src-3">3</text>
-    <text x="100.2" y="138" fill="#edf1f7" class="src-4">4</text>
-    <text x="100.2" y="138" fill="#edf1f7" class="src-5">5</text>
-    <text x="114.6" y="138" fill="#cad6e6">times faster:</text>
-    <rect class="caret" x="107.6" y="126" width="2" height="15" fill="#a8e312"/>
-    <text x="28" y="162" fill="#cad6e6">\[ t = \frac{n}{</text>
-    <text x="143.4" y="162" fill="#edf1f7" class="src-3">3</text>
-    <text x="143.4" y="162" fill="#edf1f7" class="src-4">4</text>
-    <text x="143.4" y="162" fill="#edf1f7" class="src-5">5</text>
-    <text x="150.6" y="162" fill="#cad6e6">} \]</text>
-    <text x="28" y="186" fill="#9db7f9">\end{document}</text>
+    <text x="28" y="114" fill="#cad6e6">\section{Matcha Theory}</text>
+    <text x="28" y="138" fill="#cad6e6">Whisk 2 g of matcha in 70 ml</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv0" xml:space="preserve">of water at <tspan fill="#edf1f7">80</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv1" xml:space="preserve">of water at <tspan fill="#edf1f7">8</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv2" xml:space="preserve">of water at <tspan fill="#edf1f7"></tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv3" xml:space="preserve">of water at <tspan fill="#edf1f7">7</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv4" xml:space="preserve">of water at <tspan fill="#edf1f7">70</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv5" xml:space="preserve">of water at <tspan fill="#edf1f7">7</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv6" xml:space="preserve">of water at <tspan fill="#edf1f7"></tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv7" xml:space="preserve">of water at <tspan fill="#edf1f7">7</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv8" xml:space="preserve">of water at <tspan fill="#edf1f7">75</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv9" xml:space="preserve">of water at <tspan fill="#edf1f7">7</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv10" xml:space="preserve">of water at <tspan fill="#edf1f7"></tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv11" xml:space="preserve">of water at <tspan fill="#edf1f7">8</tspan> °C.</text>
+    <text x="28" y="158" fill="#cad6e6" class="sv12" xml:space="preserve">of water at <tspan fill="#edf1f7">80</tspan> °C.</text>
+    <g class="caret-pos"><rect class="caret" x="129.2" y="146" width="2" height="15" fill="#a8e312"/></g>
+    <text x="28" y="180" fill="#cad6e6">\begin{equation}</text>
+    <text x="28" y="196" fill="#cad6e6" xml:space="preserve">  T(t) = T_a + (T_0 - T_a)</text>
+    <text x="28" y="212" fill="#cad6e6" xml:space="preserve">         \,e^{-kt}</text>
+    <text x="28" y="228" fill="#cad6e6">\end{equation}</text>
+    <text x="28" y="246" fill="#cad6e6" xml:space="preserve">\[ \bar{c} = \frac{1}{n}\sum_{i=1}^{n}</text>
+    <text x="28" y="262" fill="#cad6e6" xml:space="preserve">   \frac{m_i}{V} \]</text>
+    <text x="28" y="282" fill="#9db7f9">\end{document}</text>
   </g>
-  <text x="28" y="290" font-size="11" fill="#8998ad">Compiles the current text, saved or not.</text>
-  <!-- PDF -->
-  <rect x="360" y="12" width="348" height="296" rx="8" fill="#2b3442"/>
-  <rect x="360" y="12" width="8" height="296" fill="#2b3442"/>
-  <line x1="360" y1="12" x2="360" y2="308" stroke="#3a4759"/>
-  <text x="380" y="38" font-size="12" font-weight="700" fill="#aab7ca">paper.pdf</text>
-  <text x="692" y="38" font-size="11" fill="#aab7ca" text-anchor="end">− 100% +</text>
+  <text x="28" y="300" font-size="11" fill="#8998ad">Compiles the current text, saved or not.</text>
+  </g>
+  <g transform="translate(-3 30)">
   <rect x="404" y="52" width="264" height="246" fill="#ffffff"/>
   <g class="serif" fill="#1b222d">
-    <text x="424" y="92" font-size="16" font-weight="700">1   Results</text>
-    <text x="424" y="122" font-size="12">Search is</text>
-    <text x="471.5" y="122" font-size="12" class="pdf-3">3</text>
-    <text x="471.5" y="122" font-size="12" class="pdf-4">4</text>
-    <text x="471.5" y="122" font-size="12" class="pdf-5">5</text>
-    <text x="481" y="122" font-size="12">times faster:</text>
-    <text x="520" y="160" font-size="16" font-style="italic">t</text>
-    <text x="532" y="160" font-size="16">=</text>
-    <text x="552" y="152" font-size="14" font-style="italic">n</text>
-    <line x1="550" y1="157" x2="564" y2="157" stroke="#1b222d" stroke-width="1"/>
-    <text x="553" y="172" font-size="14" class="pdf-3">3</text>
-    <text x="553" y="172" font-size="14" class="pdf-4">4</text>
-    <text x="553" y="172" font-size="14" class="pdf-5">5</text>
+    <text x="424" y="92" font-size="16" font-weight="700" xml:space="preserve">1   Matcha Theory</text>
+    <text x="424" y="122" font-size="12.5" xml:space="preserve">Whisk 2 g of matcha in 70 ml of</text>
+    <text x="424" y="140" font-size="12.5" class="pdf-70" xml:space="preserve">water at 70 °C.</text>
+    <text x="424" y="140" font-size="12.5" class="pdf-75" xml:space="preserve">water at 75 °C.</text>
+    <text x="424" y="140" font-size="12.5" class="pdf-80" xml:space="preserve">water at 80 °C.</text>
+    <!-- (1) the water cools toward room temperature: subscripts and a raised exponent -->
+    <text x="426" y="184" font-size="14" xml:space="preserve"><tspan font-style="italic">T</tspan>(<tspan font-style="italic">t</tspan>) = <tspan font-style="italic">T</tspan><tspan font-size="9" dy="3">a</tspan><tspan dy="-3"> + (</tspan><tspan font-style="italic">T</tspan><tspan font-size="9" dy="3">0</tspan><tspan dy="-3"> − </tspan><tspan font-style="italic">T</tspan><tspan font-size="9" dy="3">a</tspan><tspan dy="-3">) </tspan><tspan font-style="italic">e</tspan><tspan font-size="9" dy="-7">−</tspan><tspan font-size="9" font-style="italic">kt</tspan></text>
+    <text x="650" y="184" font-size="12" text-anchor="end">(1)</text>
+    <!-- mean strength of n bowls: a fraction, a sum with limits, and the matcha per volume -->
+    <g font-style="italic" font-size="14">
+      <text x="426" y="236">c</text><path d="M426 225.5h7" stroke="#1b222d" stroke-width="1"/><text x="438" y="236" font-style="normal">=</text>
+      <text x="458" y="228" font-size="12" font-style="normal" text-anchor="middle">1</text><path d="M452 232h12" stroke="#1b222d" stroke-width="1"/><text x="458" y="245" font-size="12" text-anchor="middle">n</text>
+      <text x="481" y="243" font-size="24" font-style="normal" text-anchor="middle">∑</text>
+      <text x="481" y="217" font-size="8.5" text-anchor="middle">n</text><text x="481" y="254" font-size="8.5" text-anchor="middle">i<tspan font-style="normal">=1</tspan></text>
+
+      <text x="503" y="227" font-size="12" text-anchor="middle">m<tspan font-size="8" dy="3">i</tspan></text><path d="M493 232h22" stroke="#1b222d" stroke-width="1"/><text x="504" y="245" font-size="12" text-anchor="middle">V</text>
+    </g>
     <text x="536" y="286" font-size="10" text-anchor="middle">1</text>
   </g>
   <g class="compiling">
-    <rect x="474" y="200" width="124" height="22" rx="11" fill="#382b12"/>
-    <text x="536" y="215" font-size="11" fill="#f2ce7e" text-anchor="middle">Compiling…</text>
+    <rect x="474" y="208" width="124" height="22" rx="11" fill="#382b12"/>
+    <text x="536" y="223" font-size="11" fill="#f2ce7e" text-anchor="middle">Compiling…</text>
   </g>
+  </g>
+  <!-- The new temperature flies from TextEdit into the PDF in 300ms as the page updates -->
+  <text class="fly fly70 mono" x="114.7" y="188" font-size="12" font-weight="700" fill="#a8e312">70</text>
+  <text class="fly fly75 mono" x="114.7" y="188" font-size="12" font-weight="700" fill="#a8e312">75</text>
+  <text class="fly fly80 mono" x="114.7" y="188" font-size="12" font-weight="700" fill="#a8e312">80</text>
+  <rect class="yc-active-pane" x="11" y="9" width="698" height="332" rx="10"/>
+  <circle class="tring" cx="0" cy="0" r="10" fill="none" stroke="#b6e68a" stroke-width="2"/>
+  <path class="tptr" d="M0 0 L0 16 L4 12 L8 20 L11 19 L7 11 L13 11 Z" fill="#edf1f7" stroke="#11161d" stroke-width="1"/>
 </svg>

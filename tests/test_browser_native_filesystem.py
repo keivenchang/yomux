@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Native filesystem event delivery through the rendered Finder."""
 
+import base64
 import json
 import os
 import sys
@@ -15,15 +16,18 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
+import xml.etree.ElementTree as ET
 
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from tests.browser_helpers.native_pointer import cdp_drag_hold, cdp_release
 from selenium.webdriver.support.ui import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
+from tests.browser_helpers.browser_layout import load_live_runtime_boot_fixture
 from tests.browser_helpers.browser_layout import register_browser_new_document_script
 from tests.browser_helpers.browser_layout import set_browser_visual_profile
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
@@ -446,6 +450,890 @@ def test_native_create_empty_markdown_opens_editable(browser, isolated_dev_serve
     ActionChains(browser).click(editor).send_keys('hello').perform()
     wait.until(lambda driver: driver.execute_script("return fileState.get(arguments[0])?.content==='hello'", str(target)))
     wait.until(lambda _driver: target.read_text(encoding='utf-8') == 'hello')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(('view_mode', 'surface'), [
+    ('edit', 'text-editor'),
+    ('preview', 'view-editor'),
+    ('split', 'text-editor'),
+    ('split', 'view-editor'),
+], ids=['text-edit', 'view-edit', 'split-text-edit', 'split-view-edit'])
+def test_native_markdown_image_file_drop_uploads_and_inserts_at_drop_point(
+        browser, isolated_dev_server_factory, tmp_path, request, view_mode, surface):
+    server = isolated_dev_server_factory('markdown-image-drop')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    target = tmp_path / 'note.md'
+    original = 'beforeafter'
+    target.write_text(original, encoding='utf-8')
+    image_bytes = bytes.fromhex(
+        '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+        '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileInEditor === 'function'"))
+    opened = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      openFileInEditor(arguments[0], {name: 'note.md'}, {viewMode: 'edit', userInitiated: true})
+        .then(() => done(true), error => done(String(error)));
+    """, str(target))
+    assert opened is True, opened
+    wait.until(lambda driver: driver.execute_script("""
+      const state = fileState.get(arguments[0]), panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return Boolean(state?.kind === 'error' || (state?.kind === 'text' && !state.loading && panel?._cmView));
+    """, str(target)))
+    editor_state = browser.execute_script("""
+      const path = arguments[0], item = fileEditorItemFor(path), state = fileState.get(path), panel = panelNodes.get(item);
+      return {kind: state?.kind || '', loading: Boolean(state?.loading), error: String(state?.error?.message || ''),
+        item, panel: Boolean(panel)};
+    """, str(target))
+    assert editor_state['kind'] == 'text' and editor_state['panel'], editor_state
+    initial_source = browser.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return panel._cmView.state.doc.toString();
+    """, str(target))
+    assert initial_source == original, initial_source
+    if view_mode != 'edit':
+        browser.execute_script("""
+          const path = arguments[0], mode = arguments[1], item = fileEditorItemFor(path);
+          setFileEditorViewMode(path, mode, item);
+          renderFileEditorPanel(panelNodes.get(item), item);
+        """, str(target), view_mode)
+        wait.until(lambda driver: driver.execute_script("""
+          return Boolean(panelNodes.get(fileEditorItemFor(arguments[0]))?._pmView);
+        """, str(target)))
+    result = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+      const [path, surface] = arguments;
+      const panel = panelNodes.get(fileEditorItemFor(path));
+      const node = panel.querySelector(surface === 'text-editor' ? '.cm-content' : '.ProseMirror');
+      const view = surface === 'text-editor' ? panel._cmView : panel._pmView;
+      const at = position => {
+        const caret = view.coordsAtPos(surface === 'text-editor' ? position : position + 1);
+        return {x: caret.left + 1, y: (caret.top + caret.bottom) / 2};
+      };
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const indicator = () => {
+        const caret = document.querySelector('.file-editor-drop-caret');
+        if (!caret || caret.hidden) return null;
+        const rect = caret.getBoundingClientRect();
+        return {left: rect.left, top: rect.top, height: rect.height};
+      };
+      const transfer = new DataTransfer();
+      const png = Uint8Array.from(atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      ), byte => byte.charCodeAt(0));
+      transfer.items.add(new File([png], 'matcha.png', {type: 'image/png'}));
+      const dispatch = (type, point, dataTransfer = transfer, extra = {}) => {
+        const event = new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer,
+          clientX: point.x, clientY: point.y, ...extra});
+        node.dispatchEvent(event);
+        return event;
+      };
+      const firstPoint = at(6);
+      const firstOver = dispatch('dragover', firstPoint);
+      await frame();
+      const firstIndicator = indicator();
+      const movedOver = dispatch('dragover', at(1));
+      await frame();
+      const movedIndicator = indicator();
+      const textTransfer = new DataTransfer();
+      textTransfer.setData('text/plain', 'not an image');
+      dispatch('dragover', at(4), textTransfer);
+      await frame();
+      const nonImageIndicator = indicator();
+      dispatch('dragover', at(4));
+      await frame();
+      const leave = new DragEvent('dragleave', {bubbles: true, cancelable: true,
+        dataTransfer: transfer, clientX: firstPoint.x, clientY: firstPoint.y, relatedTarget: document.body});
+      node.dispatchEvent(leave);
+      const hiddenAfterLeave = indicator() === null;
+      dispatch('dragover', firstPoint);
+      await frame();
+      document.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, key: 'Escape'}));
+      const hiddenAfterEscape = indicator() === null;
+      const overlayHiddenAfterEscape = !panel.classList.contains('file-drag-over');
+      dispatch('dragover', firstPoint);
+      await frame();
+      node.dispatchEvent(new DragEvent('dragend', {bubbles: true, cancelable: true, dataTransfer: transfer}));
+      const hiddenAfterDragend = indicator() === null;
+      const overlayHiddenAfterDragend = !panel.classList.contains('file-drag-over');
+      const finalOver = dispatch('dragover', firstPoint);
+      await frame();
+      const shownAtDrop = indicator();
+      const drop = dispatch('drop', firstPoint);
+      const hiddenAfterDrop = indicator() === null;
+      done({firstPrevented: firstOver.defaultPrevented, movedPrevented: movedOver.defaultPrevented,
+        finalPrevented: finalOver.defaultPrevented, dropPrevented: drop.defaultPrevented,
+        firstIndicator, movedIndicator, nonImageIndicator, shownAtDrop, hiddenAfterLeave,
+        hiddenAfterEscape, hiddenAfterDragend, overlayHiddenAfterEscape, overlayHiddenAfterDragend, hiddenAfterDrop,
+        pointer: firstPoint, highlighted: panel.classList.contains('file-drag-over')});
+      })().catch(error => done({error: String(error?.stack || error)}));
+    """, str(target), surface)
+    assert 'error' not in result, result
+    assert result['firstPrevented'] and result['movedPrevented'] and result['finalPrevented'] and result['dropPrevented'], result
+    assert result['firstIndicator'] and result['movedIndicator'] and result['shownAtDrop'], result
+    assert abs(result['firstIndicator']['left'] - result['pointer']['x']) <= 2, result
+    assert result['movedIndicator']['left'] != result['firstIndicator']['left'], result
+    assert result['nonImageIndicator'] is None, result
+    assert result['hiddenAfterLeave'] and result['hiddenAfterEscape'] and result['hiddenAfterDragend'] and result['hiddenAfterDrop'], result
+    assert result['overlayHiddenAfterEscape'] and result['overlayHiddenAfterDragend'], result
+    reference = '![matcha](note/matcha.png)'
+    expected = f'before{reference}after'
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return fileEditorPanelState(panel).content === arguments[1];
+    """, str(target), expected))
+    image_path = target.parent / 'note' / 'matcha.png'
+    wait.until(lambda _driver: image_path.is_file())
+    assert image_path.read_bytes() == image_bytes
+    if view_mode == 'edit':
+        browser.execute_script("""
+          const path = arguments[0], item = fileEditorItemFor(path), panel = panelNodes.get(item);
+          setFileEditorViewMode(path, 'preview', item);
+          renderFileEditorPanel(panel, item);
+        """, str(target))
+        wait.until(lambda driver: driver.execute_script("""
+          const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+          return Boolean(panel._pmView && panel._pmView.dom.querySelector('img'));
+        """, str(target)))
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      const image = panel._pmView?.dom.querySelector('img');
+      return image?.naturalWidth > 0 && image.dataset.resolvedPath === arguments[1];
+    """, str(target), str(image_path)))
+    wait.until(lambda driver: driver.execute_script("""
+      const state = fileState.get(arguments[0]);
+      return state?.content === arguments[1] && !state.dirty;
+    """, str(target), expected) and target.read_text(encoding='utf-8') == expected)
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(('extension', 'view_mode', 'surface', 'expected_insert'), [
+    ('html', 'edit', 'text-editor', '<img src="note/matcha.png" alt="matcha">'),
+    ('html', 'preview', 'view-editor', '<img src="note/matcha.png" alt="matcha">'),
+    ('html', 'split', 'text-editor', '<img src="note/matcha.png" alt="matcha">'),
+    ('html', 'split', 'view-editor', '<img src="note/matcha.png" alt="matcha">'),
+    ('tex', 'edit', 'text-editor', r'\includegraphics{note/matcha.png}'),
+    ('txt', 'edit', 'text-editor', 'note/matcha.png'),
+], ids=['html-text-edit', 'html-view-edit', 'html-split-text-edit', 'html-split-view-edit',
+       'tex-text-edit', 'plain-text-edit'])
+def test_native_html_tex_and_text_image_file_drop_uploads_at_drop_point(
+        browser, isolated_dev_server_factory, tmp_path, request, extension, view_mode, surface, expected_insert):
+    server = isolated_dev_server_factory('editor-image-drop-' + extension + '-' + view_mode + '-' + surface)
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    target = tmp_path / f'note.{extension}'
+    original = 'beforeafter'
+    target.write_text(original, encoding='utf-8')
+    image_bytes = bytes.fromhex(
+        '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+        '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileInEditor === 'function'"))
+    opened = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      openFileInEditor(arguments[0], {name: arguments[1]}, {viewMode: 'edit', userInitiated: true})
+        .then(() => done(true), error => done(String(error)));
+    """, str(target), target.name)
+    assert opened is True, opened
+    wait.until(lambda driver: driver.execute_script("""
+      const path = arguments[0], state = fileState.get(path), panel = panelNodes.get(fileEditorItemFor(path));
+      return state?.kind === 'text' && !state.loading && Boolean(panel?._cmView);
+    """, str(target)))
+    assert browser.execute_script("""
+      return panelNodes.get(fileEditorItemFor(arguments[0]))._cmView.state.doc.toString();
+    """, str(target)) == original
+    if view_mode != 'edit':
+        browser.execute_script("""
+          const path = arguments[0], item = fileEditorItemFor(path), panel = panelNodes.get(item);
+          setFileEditorViewMode(path, arguments[1], item);
+          renderFileEditorPanel(panel, item);
+        """, str(target), view_mode)
+        wait.until(lambda driver: driver.execute_script("""
+          const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+          return arguments[1] === 'html'
+            ? Boolean(htmlEditorPreviewFrame(panel))
+            : Boolean(panel._pmView);
+        """, str(target), extension))
+    result = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+      const [path, surface] = arguments;
+      const item = fileEditorItemFor(path), panel = panelNodes.get(item);
+      let target, frame = null, x, y;
+      if (surface === 'text-editor') {
+        target = panel.querySelector('.cm-content');
+        const caret = panel._cmView.coordsAtPos(6);
+        x = caret.left + 1;
+        y = (caret.top + caret.bottom) / 2;
+      } else {
+        frame = htmlEditorPreviewFrame(panel);
+        const doc = frame?.contentDocument;
+        const text = [...(doc?.querySelectorAll('p, body') || [])].find(node => node.textContent === 'beforeafter')?.firstChild;
+        if (!frame || !doc || !text) throw new Error('HTML ViewEdit text run was not found');
+        const range = doc.createRange();
+        range.setStart(text, 6);
+        range.collapse(true);
+        const caret = range.getBoundingClientRect();
+        target = doc;
+        x = caret.left + 1;
+        y = (caret.top + caret.bottom) / 2;
+      }
+      const transfer = new DataTransfer();
+      const png = Uint8Array.from(atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      ), byte => byte.charCodeAt(0));
+      transfer.items.add(new File([png], 'matcha.png', {type: 'image/png'}));
+      const init = {bubbles: true, cancelable: true, dataTransfer: transfer, clientX: x, clientY: y};
+      const dragover = new DragEvent('dragover', init);
+      target.dispatchEvent(dragover);
+      await new Promise(requestAnimationFrame);
+      const dropCaret = document.querySelector('.file-editor-drop-caret');
+      const dropCaretRect = dropCaret && !dropCaret.hidden ? dropCaret.getBoundingClientRect() : null;
+      const expectedX = surface === 'text-editor' ? x : frame.getBoundingClientRect().left + x;
+      const overState = {prevented: dragover.defaultPrevented, dropEffect: transfer.dropEffect,
+        highlighted: panel.classList.contains('file-drag-over'),
+        caret: dropCaretRect && {left: dropCaretRect.left, height: dropCaretRect.height}, expectedX};
+      const drop = new DragEvent('drop', init);
+      target.dispatchEvent(drop);
+      done({overState, dropPrevented: drop.defaultPrevented, x, y});
+      })().catch(error => done({error: String(error?.stack || error)}));
+    """, str(target), surface)
+    assert 'error' not in result, result
+    assert result['overState']['prevented'] and result['dropPrevented'], result
+    assert result['overState']['caret'] and result['overState']['caret']['height'] > 0, result
+    assert abs(result['overState']['caret']['left'] - result['overState']['expectedX']) <= 2, result
+    expected = f'before{expected_insert}after'
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return fileEditorPanelState(panel).content === arguments[1];
+    """, str(target), expected))
+    image_path = target.parent / 'note' / 'matcha.png'
+    wait.until(lambda _driver: image_path.is_file())
+    assert image_path.read_bytes() == image_bytes
+    if extension == 'html' and view_mode != 'edit':
+        wait.until(lambda driver: driver.execute_script("""
+          const frame = htmlEditorPreviewFrame(panelNodes.get(fileEditorItemFor(arguments[0])));
+          const image = frame?.contentDocument?.querySelector('img');
+          return image?.naturalWidth > 0 && image.getAttribute('src') === rawFileUrl(arguments[1])
+            && image.getAttribute('alt') === 'matcha';
+        """, str(target), str(image_path)))
+    wait.until(lambda _driver: target.read_text(encoding='utf-8') == expected)
+
+
+@pytest.mark.browser
+def test_html_image_drag_clears_drop_caret_when_preview_frame_is_replaced(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('html-image-drop-frame-disposal')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    target = tmp_path / 'note.html'
+    target.write_text('beforeafter', encoding='utf-8')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileInEditor === 'function'"))
+    opened = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      openFileInEditor(arguments[0], {name: arguments[1]}, {viewMode: 'edit', userInitiated: true})
+        .then(() => done(true), error => done(String(error)));
+    """, str(target), target.name)
+    assert opened is True, opened
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return Boolean(panel?._cmView);
+    """, str(target)))
+    browser.execute_script("""
+      const path = arguments[0], item = fileEditorItemFor(path), panel = panelNodes.get(item);
+      setFileEditorViewMode(path, 'preview', item);
+      renderFileEditorPanel(panel, item);
+    """, str(target))
+    wait.until(lambda driver: driver.execute_script("""
+      return Boolean(htmlEditorPreviewFrame(panelNodes.get(fileEditorItemFor(arguments[0]))));
+    """, str(target)))
+    result = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const path = arguments[0], panel = panelNodes.get(fileEditorItemFor(path));
+        const frame = htmlEditorPreviewFrame(panel), doc = frame?.contentDocument;
+        const text = doc?.body?.firstChild;
+        if (!frame || !doc || text?.nodeType !== Node.TEXT_NODE) throw new Error('HTML preview text was not ready');
+        const range = doc.createRange();
+        range.setStart(text, 6);
+        range.collapse(true);
+        const caret = range.getBoundingClientRect();
+        const transfer = new DataTransfer();
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+        transfer.items.add(new File([png], 'matcha.png', {type: 'image/png'}));
+        const dragover = new DragEvent('dragover', {bubbles: true, cancelable: true, dataTransfer: transfer,
+          clientX: caret.left + 1, clientY: (caret.top + caret.bottom) / 2});
+        doc.dispatchEvent(dragover);
+        await new Promise(requestAnimationFrame);
+        const dropCaret = document.querySelector('.file-editor-drop-caret');
+        const visibleBefore = Boolean(dropCaret && !dropCaret.hidden);
+        const highlightedBefore = panel.classList.contains('file-drag-over');
+        await removeOpenFile(path, {confirmDirty: false});
+        await window.__yomuxTestWaitFor(() => !panel.isConnected,
+          {description: 'HTML preview frame retirement'});
+        done({dragPrevented: dragover.defaultPrevented, visibleBefore, highlightedBefore,
+          visibleAfter: Boolean(dropCaret && !dropCaret.hidden), highlightedAfter: panel.classList.contains('file-drag-over')});
+      })().catch(error => done({error: String(error?.stack || error)}));
+    """, str(target))
+    assert 'error' not in result, result
+    assert result['dragPrevented'] and result['visibleBefore'] and result['highlightedBefore'], result
+    assert result['visibleAfter'] is False and result['highlightedAfter'] is False, result
+
+
+@pytest.mark.browser
+def test_native_markdown_image_clipboard_without_filename_uses_generic_alt_name(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('markdown-image-generic-name')
+    target = tmp_path / 'note.md'
+    original = 'beforeafter'
+    target.write_text(original, encoding='utf-8')
+
+    def leave_page_clean():
+        try:
+            state = browser.execute_script("""
+              return {dirty: [...fileState].filter(([, value]) => value?.dirty === true).map(([path]) => path),
+                guestDrafts: bootstrap.guestWorkspace && shareWorkspace.drafts.size > 0};
+            """)
+            if state['dirty'] or state['guestDrafts']:
+                raise AssertionError(f'clipboard image test left drafts before teardown: {state!r}')
+            browser.execute_script("""
+              if (window.__yomuxDirtyFileNavigationGuard) {
+                window.removeEventListener('beforeunload', window.__yomuxDirtyFileNavigationGuard);
+              }
+            """)
+        finally:
+            browser.get('about:blank')
+
+    request.addfinalizer(leave_page_clean)
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileInEditor === 'function'"))
+    opened = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      openFileInEditor(arguments[0], {name: 'note.md'}, {viewMode: 'edit', userInitiated: true})
+        .then(() => done(true), error => done(String(error)));
+    """, str(target))
+    assert opened is True, opened
+    wait.until(lambda driver: driver.execute_script("""
+      const state = fileState.get(arguments[0]), panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return state?.kind === 'text' && !state.loading && Boolean(panel?._cmView);
+    """, str(target)))
+    result = browser.execute_script("""
+      const path = arguments[0], panel = panelNodes.get(fileEditorItemFor(path));
+      panel._cmView.dispatch({selection: {anchor: 6}});
+      panel._cmView.focus();
+      const transfer = new DataTransfer();
+      const png = Uint8Array.from(atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      ), byte => byte.charCodeAt(0));
+      transfer.items.add(new File([png], '', {type: 'image/png'}));
+      const event = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: transfer});
+      panel.querySelector('.cm-content').dispatchEvent(event);
+      return {prevented: event.defaultPrevented, errors: jsDebugFailureEvents('error')};
+    """, str(target))
+    assert result['prevented'] is True, result
+    expected = 'before![img1](note/img1.png)after'
+    wait.until(lambda driver: driver.execute_script("""
+      return fileEditorPanelState(panelNodes.get(fileEditorItemFor(arguments[0]))).content === arguments[1];
+    """, str(target), expected))
+    image_path = target.parent / 'note' / 'img1.png'
+    wait.until(lambda _driver: image_path.is_file())
+    assert image_path.read_bytes() == bytes.fromhex(
+        '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+        '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+    wait.until(lambda driver: driver.execute_script("""
+      const state = fileState.get(arguments[0]);
+      return state?.content === arguments[1] && !state.dirty;
+    """, str(target), expected) and target.read_text(encoding='utf-8') == expected)
+    assert result['errors'] == []
+
+
+def select_finder_pane_and_settle(browser, wait):
+    """Make the real YO!Finder pane the visible Finder and pin its root, as a user choosing a folder does.
+
+    Normal Tabber mode creates the Finder pane only when it is selected, and until then the Tabber pane lists
+    the same rows without ever accepting Finder drops. In Sync mode the Finder also follows the session folder and
+    the active file, and each of those syncs supersedes an explicit open still in flight (openFileExplorerAt
+    resolves false) or re-roots the Finder afterwards, which left it listing "/" or the session folder on a slow
+    browser. Fixed root mode takes the Finder out of those syncs, so the test's own folder stays the root.
+    """
+    selected = browser.execute_async_script("""
+      const done = arguments[0];
+      storeTabberNormalSelections([finderItemId]);
+      applyTabberNormalSelections(finderItemId).then(() => {
+        setFileExplorerManualRootMode();
+        done(true);
+      }, error => done(String(error)));
+    """)
+    assert selected is True, selected
+    wait.until(lambda driver: driver.execute_script(
+        "return fileExplorerRootMode === 'fixed' && Boolean(document.querySelector('#panel-__finder__'))"))
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(('extension', 'expected_reference'), [
+    ('md', '![diagram](diagram.png)'),
+    ('html', '<img src="diagram.png" alt="diagram">'),
+    ('tex', r'\includegraphics{diagram.png}'),
+], ids=['markdown', 'html', 'tex'])
+def test_native_finder_image_row_drop_links_existing_file_without_copying(
+        browser, isolated_dev_server_factory, tmp_path, request, extension, expected_reference):
+    server = isolated_dev_server_factory('finder-image-link-drop-' + extension)
+    target = tmp_path / f'note.{extension}'
+    target.write_text('beforeafter', encoding='utf-8')
+
+    def leave_page_clean():
+        try:
+            saved = browser.execute_async_script("""
+              const [path, done] = arguments;
+              const panel = panelNodes.get(fileEditorItemFor(path));
+              if (!panel) return done(true);
+              saveFileEditor(path, panel).then(done, error => done(String(error)));
+            """, str(target))
+            if saved is not True:
+                raise AssertionError(f'Finder image drop cleanup save failed: {saved!r}')
+            dirty = browser.execute_script("""
+              return [...fileState].filter(([, value]) => value?.dirty === true).map(([path]) => path);
+            """)
+            if dirty:
+                raise AssertionError(f'Finder image drop cleanup left dirty files: {dirty!r}')
+            browser.execute_script("""
+              if (window.__yomuxDirtyFileNavigationGuard) {
+                window.removeEventListener('beforeunload', window.__yomuxDirtyFileNavigationGuard);
+              }
+            """)
+        finally:
+            browser.get('about:blank')
+
+    request.addfinalizer(leave_page_clean)
+    image_path = tmp_path / 'diagram.png'
+    image_bytes = bytes.fromhex(
+        '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+        '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+    image_path.write_bytes(image_bytes)
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && typeof openFileInEditor === 'function'"))
+    select_finder_pane_and_settle(browser, wait)
+    opened = browser.execute_async_script("""
+      const [root, path, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true})
+        .then(() => openFileInEditor(path, {name: 'note.md'}, {viewMode: 'edit', userInitiated: true}))
+        .then(() => done(true), error => done(String(error)));
+    """, str(tmp_path), str(target))
+    assert opened is True, opened
+    row_selector = f'#panel-__finder__ .file-tree-row[data-path="{image_path}"]'
+    wait.until(lambda driver: driver.execute_script(
+        'return Boolean(document.querySelector(arguments[0]))', row_selector))
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(fileEditorItemFor(arguments[0]));
+      return panel?._cmView?.state.doc.toString() === 'beforeafter';
+    """, str(target)))
+    result = browser.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+      const [path, rowSelector] = arguments;
+      const panel = panelNodes.get(fileEditorItemFor(path)), row = document.querySelector(rowSelector);
+      let uploads = 0, writes = 0;
+      const originalFetch = window.fetch;
+      window.fetch = (input, options = {}) => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname === '/api/upload') uploads++;
+        if (url.pathname === '/api/fs/write') writes++;
+        return originalFetch(input, options);
+      };
+      const transfer = new DataTransfer();
+      row.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: transfer}));
+      const payload = JSON.parse(transfer.getData('application/x-yolomux-file') || '{}');
+      const caret = panel._cmView.coordsAtPos(6);
+      const init = {bubbles: true, cancelable: true, dataTransfer: transfer,
+        clientX: caret.left + 1, clientY: (caret.top + caret.bottom) / 2};
+      const enter = new DragEvent('dragenter', init);
+      panel.querySelector('.cm-content').dispatchEvent(enter);
+      const over = new DragEvent('dragover', init);
+      panel.querySelector('.cm-content').dispatchEvent(over);
+      await new Promise(requestAnimationFrame);
+      const splitPreview = document.querySelectorAll('.dv-drop-target-dropzone').length;
+      const dropCaret = document.querySelector('.file-editor-drop-caret');
+      const dropCaretRect = dropCaret && !dropCaret.hidden ? dropCaret.getBoundingClientRect() : null;
+      const preview = document.querySelector('.file-drag-image');
+      const previewVisibility = preview ? getComputedStyle(preview).visibility : null;
+      const drop = new DragEvent('drop', init);
+      panel.querySelector('.cm-content').dispatchEvent(drop);
+      window.fetch = originalFetch;
+      done({payload, plain: transfer.getData('text/plain'), enterPrevented: enter.defaultPrevented, splitPreview, overPrevented: over.defaultPrevented,
+        dropPrevented: drop.defaultPrevented, uploads, writes,
+        caret: dropCaretRect && {left: dropCaretRect.left, height: dropCaretRect.height}, expectedX: init.clientX,
+        previewVisibility});
+      })().catch(error => done({error: String(error?.stack || error)}));
+    """, str(target), row_selector)
+    assert 'error' not in result, result
+    assert result['payload'] == {
+        'path': str(image_path), 'paths': [str(image_path)], 'kind': 'file', 'name': 'diagram.png'}
+    assert result['plain'] == str(image_path), result
+    assert result['overPrevented'] and result['dropPrevented'], result
+    assert result['enterPrevented'] and result['splitPreview'] == 0, 'a picture headed into editor text shows no split preview'
+    assert result['caret'] and result['caret']['height'] > 0, result
+    assert abs(result['caret']['left'] - result['expectedX']) <= 2, result
+    assert result['previewVisibility'] == 'hidden', 'the drop caret alone marks the landing point'
+    expected = f'before{expected_reference}after'
+    wait.until(lambda driver: driver.execute_script("""
+      return fileEditorPanelState(panelNodes.get(fileEditorItemFor(arguments[0]))).content === arguments[1];
+    """, str(target), expected))
+    assert result['uploads'] == 0 and result['writes'] == 0, result
+    assert image_path.read_bytes() == image_bytes
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('refusal', ['read-only', 'diff', 'binary'])
+def test_editor_image_file_drop_refuses_readonly_diff_and_binary_targets(browser, tmp_path, refusal):
+    load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'])
+    metrics = browser.execute_async_script(
+        """
+        const [refusal, done] = arguments;
+        (async () => {
+          const path = `/fixture/drop-${refusal}.${refusal === 'binary' ? 'png' : 'md'}`;
+          const source = 'unchanged';
+          const item = fileEditorItemFor(path);
+          const state = refusal === 'binary'
+            ? {kind: 'image', content: '', original: '', dirty: false, language: 'image'}
+            : {kind: 'text', content: source, original: source, dirty: false, language: 'markdown', readOnly: refusal === 'read-only'};
+          setFileState(path, state);
+          setFileEditorViewMode(path, 'edit', item);
+          addFileEditorTabItem(path, item);
+          const panel = createFileEditorPanel(item);
+          panelNodes.set(item, panel);
+          document.getElementById('grid').append(panel);
+          renderFileEditorPanel(panel, item);
+          await window.__yomuxTestWaitFor(() => refusal === 'binary' || panel._cmView);
+          if (refusal === 'diff') panel._cmMode = 'diff';
+          let uploads = 0;
+          const originalFetch = window.fetch;
+          window.fetch = (input, options = {}) => {
+            if (new URL(String(input), location.href).pathname === '/api/upload') uploads++;
+            return originalFetch(input, options);
+          };
+          const transfer = new DataTransfer();
+          const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+          transfer.items.add(new File([png], 'blocked.png', {type: 'image/png'}));
+          const target = panel._cmView?.dom || panel;
+          const dragover = new DragEvent('dragover', {bubbles: true, cancelable: true, dataTransfer: transfer,
+            clientX: 10, clientY: 10});
+          target.dispatchEvent(dragover);
+          await new Promise(requestAnimationFrame);
+          const dragHighlighted = panel.classList.contains('file-drag-over');
+          const dropCaret = document.querySelector('.file-editor-drop-caret');
+          const caretVisible = Boolean(dropCaret && !dropCaret.hidden);
+          const event = new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: transfer,
+            clientX: 10, clientY: 10});
+          target.dispatchEvent(event);
+          window.fetch = originalFetch;
+          done({prevented: event.defaultPrevented, dragPrevented: dragover.defaultPrevented,
+            dropEffect: transfer.dropEffect, dragHighlighted, caretVisible, uploads,
+            source: fileEditorPanelState(panel).content,
+            stateKind: fileEditorPanelState(panel).kind,
+            errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+        })().catch(error => done({failure: String(error?.stack || error)}));
+        """, refusal,
+    )
+    assert 'failure' not in metrics, metrics
+    assert metrics['uploads'] == 0, metrics
+    assert metrics['dragPrevented'] is True and metrics['dropEffect'] == 'none', metrics
+    assert metrics['dragHighlighted'] is False and metrics['caretVisible'] is False, metrics
+    if refusal != 'binary':
+        assert metrics['prevented'] is True, metrics
+        assert metrics['source'] == 'unchanged', metrics
+    else:
+        assert metrics['stateKind'] == 'image', metrics
+    assert metrics['errors'] == [] and metrics['rejections'] == [], metrics
+
+
+@pytest.mark.browser
+def test_image_drop_caret_survives_leaving_previous_editor_panel(browser, tmp_path):
+    load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'])
+    result = browser.execute_async_script("""
+      const done = arguments[0];
+      (async () => {
+        const createEditor = async path => {
+          const item = fileEditorItemFor(path);
+          setFileState(path, {kind: 'text', content: 'beforeafter', original: 'beforeafter',
+            dirty: false, language: 'markdown'});
+          setFileEditorViewMode(path, 'edit', item);
+          addFileEditorTabItem(path, item);
+          const panel = createFileEditorPanel(item);
+          panelNodes.set(item, panel);
+          document.getElementById('grid').append(panel);
+          renderFileEditorPanel(panel, item);
+          await window.__yomuxTestWaitFor(() => panel._cmView,
+            {description: `CodeMirror for ${path}`});
+          return panel;
+        };
+        const first = await createEditor('/fixture/drop-first.md');
+        const second = await createEditor('/fixture/drop-second.md');
+        const transfer = new DataTransfer();
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+        transfer.items.add(new File([png], 'matcha.png', {type: 'image/png'}));
+        const at = (panel, position) => {
+          const caret = panel._cmView.coordsAtPos(position);
+          return {x: caret.left + 1, y: (caret.top + caret.bottom) / 2};
+        };
+        const frame = () => new Promise(requestAnimationFrame);
+        const dispatch = (panel, type, point, extra = {}) => {
+          const event = new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: transfer,
+            clientX: point.x, clientY: point.y, ...extra});
+          panel._cmView.dom.dispatchEvent(event);
+          return event;
+        };
+        const firstPoint = at(first, 6), secondPoint = at(second, 2);
+        dispatch(first, 'dragover', firstPoint);
+        await frame();
+        const firstCaret = document.querySelector('.file-editor-drop-caret');
+        const firstVisible = Boolean(firstCaret && !firstCaret.hidden);
+        dispatch(second, 'dragover', secondPoint);
+        dispatch(first, 'dragleave', firstPoint, {relatedTarget: second._cmView.dom});
+        await frame();
+        const secondCaret = firstCaret?.getBoundingClientRect();
+        done({firstVisible,
+          firstHighlighted: first.classList.contains('file-drag-over'),
+          secondHighlighted: second.classList.contains('file-drag-over'),
+          secondVisible: Boolean(firstCaret && !firstCaret.hidden),
+          caretLeft: secondCaret?.left, expectedX: secondPoint.x});
+      })().catch(error => done({error: String(error?.stack || error)}));
+    """)
+    assert 'error' not in result, result
+    assert result['firstVisible'] and result['secondVisible'], result
+    assert result['firstHighlighted'] is False and result['secondHighlighted'] is True, result
+    assert abs(result['caretLeft'] - result['expectedX']) <= 2, result
+
+
+@pytest.mark.browser
+def test_terminal_image_file_drop_still_uploads_through_terminal_owner(browser, tmp_path):
+    load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'])
+    metrics = browser.execute_async_script(
+        """
+        const done = arguments[0];
+        const panel = document.querySelector('#panel-1');
+        if (!panel) return done({failure: 'terminal panel missing'});
+        const originalFetch = window.fetch;
+        const requests = [];
+        window.fetch = async (input, options = {}) => {
+          const url = new URL(String(input), location.href);
+          if (url.pathname === '/api/upload') {
+            const files = Array.from(options.body?.getAll?.('files') || []);
+            requests.push({session: url.searchParams.get('session'), files: files.map(file => ({name: file.name, type: file.type, size: file.size}))});
+            return new Response(JSON.stringify({files: []}), {status: 200, headers: {'Content-Type': 'application/json'}});
+          }
+          return originalFetch(input, options);
+        };
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([png], 'terminal.png', {type: 'image/png'}));
+        const init = {bubbles: true, cancelable: true, dataTransfer: transfer, clientX: 20, clientY: 20};
+        const dragover = new DragEvent('dragover', init);
+        panel.dispatchEvent(dragover);
+        const highlighted = panel.classList.contains('file-drag-over');
+        const drop = new DragEvent('drop', init);
+        panel.dispatchEvent(drop);
+        const wait = () => {
+          if (requests.length) {
+            window.fetch = originalFetch;
+            return done({dragoverPrevented: dragover.defaultPrevented, dropPrevented: drop.defaultPrevented,
+              highlighted, requests, errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+          }
+          if (performance.now() > 3000) {
+            window.fetch = originalFetch;
+            return done({failure: 'terminal upload request missing', requests,
+              errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+          }
+          requestAnimationFrame(wait);
+        };
+        requestAnimationFrame(wait);
+        """
+    )
+    assert 'failure' not in metrics, metrics
+    assert metrics['dragoverPrevented'] and metrics['dropPrevented'] and metrics['highlighted'], metrics
+    assert metrics['requests'] == [{'session': '1', 'files': [{'name': 'terminal.png', 'type': 'image/png', 'size': 68}]}], metrics
+    assert metrics['errors'] == [] and metrics['rejections'] == [], metrics
+
+
+@pytest.mark.browser
+def test_editor_image_drop_discards_upload_after_document_replacement(browser, tmp_path):
+    load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'])
+    metrics = browser.execute_async_script(
+        """
+        const done = arguments[0];
+        (async () => {
+          const path = '/home/test/yolomux.dev/DROP-LIFECYCLE.md';
+          const original = 'beforeafter';
+          const item = fileEditorItemFor(path);
+          setFileState(path, {kind: 'text', content: original, original, dirty: false, language: 'markdown'});
+          setFileEditorViewMode(path, 'edit', item);
+          addFileEditorTabItem(path, item);
+          const panel = createFileEditorPanel(item);
+          panelNodes.set(item, panel);
+          document.getElementById('grid').append(panel);
+          renderFileEditorPanel(panel, item);
+          await window.__yomuxTestWaitFor(() => panel._cmView);
+          const originalFetch = window.fetch;
+          const originalInsert = insertEditorImageReferences;
+          let uploadCalls = 0, releaseUpload, insertionAttempts = 0, insertionAccepted = null;
+          insertEditorImageReferences = (...args) => {
+            insertionAttempts++;
+            insertionAccepted = originalInsert(...args);
+            return insertionAccepted;
+          };
+          window.fetch = (input, options = {}) => {
+            const url = new URL(String(input), location.href);
+            if (url.pathname === '/api/upload') {
+              uploadCalls++;
+              return new Promise(resolve => {
+                releaseUpload = () => resolve(new Response(JSON.stringify({files: [{
+                  name: 'screen.png', alt_name: 'screen', path: '/home/test/yolomux.dev/DROP-LIFECYCLE/screen.png',
+                  relative_path: 'DROP-LIFECYCLE/screen.png',
+                }]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+              });
+            }
+            return originalFetch(input, options);
+          };
+          try {
+            const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([png], 'screen.png', {type: 'image/png'}));
+            const view = panel._cmView;
+            const caret = view.coordsAtPos(6);
+            const init = {bubbles: true, cancelable: true, dataTransfer: transfer,
+              clientX: caret.left + 1, clientY: (caret.top + caret.bottom) / 2};
+            const drop = new DragEvent('drop', init);
+            panel.querySelector('.cm-content').dispatchEvent(drop);
+            await window.__yomuxTestWaitFor(() => typeof releaseUpload === 'function',
+              {description: 'held editor upload response'});
+            const changed = 'before concurrently edited after';
+            view.dispatch({changes: {from: 6, to: 6, insert: ' concurrently edited '}, selection: {anchor: 6 + ' concurrently edited '.length}});
+            if (view.state.doc.toString() !== changed) throw new Error(`replacement source mismatch: ${view.state.doc.toString()}`);
+            await window.__yomuxTestWaitFor(() => fileEditorPanelState(panel).content === changed,
+              {description: 'canonical source after concurrent editor change'});
+            releaseUpload();
+            await window.__yomuxTestWaitFor(() => insertionAttempts === 1,
+              {description: 'stale editor upload response handling'});
+            done({dropPrevented: drop.defaultPrevented, uploadCalls,
+              insertionAttempts, insertionAccepted,
+              source: panel._cmView.state.doc.toString(), stateSource: fileEditorPanelState(panel).content,
+              errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+          } finally {
+            releaseUpload?.();
+            window.fetch = originalFetch;
+            insertEditorImageReferences = originalInsert;
+          }
+        })().catch(error => done({failure: String(error?.stack || error),
+          errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')}));
+        """
+    )
+    assert 'failure' not in metrics, metrics
+    assert metrics['dropPrevented'] is True, metrics
+    assert metrics['uploadCalls'] == 1, metrics
+    assert metrics['insertionAttempts'] == 1 and metrics['insertionAccepted'] is False, metrics
+    assert metrics['source'] == 'before concurrently edited after', metrics
+    assert metrics['stateSource'] == metrics['source'], metrics
+    assert metrics['errors'] == [] and metrics['rejections'] == [], metrics
+    browser.execute_async_script("""
+      const path = '/home/test/yolomux.dev/DROP-LIFECYCLE.md', done = arguments[0];
+      Promise.resolve(removeOpenFile(path, {confirmDirty: false})).then(() => {
+        fileState.delete(path);
+        done(true);
+      }, error => done(String(error)));
+    """)
+
+
+@pytest.mark.browser
+def test_editor_image_drop_rejects_closed_view_after_upload(browser, tmp_path):
+    load_live_runtime_boot_fixture(browser, tmp_path, '?sessions=1', sessions=['1'])
+    metrics = browser.execute_async_script(
+        """
+        const done = arguments[0];
+        (async () => {
+          const path = '/home/test/yolomux.dev/DROP-CLOSED-VIEW.md';
+          const original = 'beforeafter';
+          const item = fileEditorItemFor(path);
+          setFileState(path, {kind: 'text', content: original, original, dirty: false, language: 'markdown'});
+          setFileEditorViewMode(path, 'edit', item);
+          addFileEditorTabItem(path, item);
+          const panel = createFileEditorPanel(item);
+          panelNodes.set(item, panel);
+          document.getElementById('grid').append(panel);
+          renderFileEditorPanel(panel, item);
+          await window.__yomuxTestWaitFor(() => panel._cmView);
+          const originalFetch = window.fetch;
+          const originalInsert = insertEditorImageReferences;
+          let uploadCalls = 0, releaseUpload, insertionAttempts = 0, insertionAccepted = null;
+          insertEditorImageReferences = (...args) => {
+            insertionAttempts++;
+            insertionAccepted = originalInsert(...args);
+            return insertionAccepted;
+          };
+          window.fetch = (input, options = {}) => {
+            const url = new URL(String(input), location.href);
+            if (url.pathname === '/api/upload') {
+              uploadCalls++;
+              return new Promise(resolve => {
+                releaseUpload = () => resolve(new Response(JSON.stringify({files: [{
+                  name: 'screen.png', alt_name: 'screen', path: '/home/test/yolomux.dev/DROP-CLOSED-VIEW/screen.png',
+                  relative_path: 'DROP-CLOSED-VIEW/screen.png',
+                }]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+              });
+            }
+            return originalFetch(input, options);
+          };
+          try {
+            const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), byte => byte.charCodeAt(0));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([png], 'screen.png', {type: 'image/png'}));
+            const oldView = panel._cmView, oldDocument = oldView.state.doc;
+            const caret = oldView.coordsAtPos(6);
+            const drop = new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: transfer,
+              clientX: caret.left + 1, clientY: (caret.top + caret.bottom) / 2});
+            panel.querySelector('.cm-content').dispatchEvent(drop);
+            await window.__yomuxTestWaitFor(() => typeof releaseUpload === 'function',
+              {description: 'held editor upload response'});
+            setFileEditorViewMode(path, 'preview', item);
+            renderFileEditorPanel(panel, item);
+            await window.__yomuxTestWaitFor(() => panel._pmView && panel._cmView !== oldView,
+              {description: 'replacement Preview view'});
+            const unchangedOldDocument = oldView.state.doc === oldDocument && oldView.state.doc.toString() === original;
+            releaseUpload();
+            await window.__yomuxTestWaitFor(() => insertionAttempts === 1,
+              {description: 'closed editor upload response handling'});
+            done({dropPrevented: drop.defaultPrevented, uploadCalls, insertionAttempts, insertionAccepted,
+              viewReplaced: panel._cmView !== oldView, unchangedOldDocument,
+              activeMode: fileEditorPanelMode(panel), activeSource: fileEditorPanelState(panel).content,
+              previewSource: serializeProseMirrorSource(panel), previewImages: panel._pmView.dom.querySelectorAll('img').length,
+              errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+          } finally {
+            releaseUpload?.();
+            window.fetch = originalFetch;
+            insertEditorImageReferences = originalInsert;
+          }
+        })().catch(error => done({failure: String(error?.stack || error),
+          errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')}));
+        """
+    )
+    assert 'failure' not in metrics, metrics
+    assert metrics['dropPrevented'] is True, metrics
+    assert metrics['uploadCalls'] == 1, metrics
+    assert metrics['insertionAttempts'] == 1 and metrics['insertionAccepted'] is False, metrics
+    assert metrics['viewReplaced'] is True and metrics['unchangedOldDocument'] is True, metrics
+    assert metrics['activeMode'] == 'preview', metrics
+    assert metrics['activeSource'] == 'beforeafter' and metrics['previewSource'] == metrics['activeSource'], metrics
+    assert metrics['previewImages'] == 0, metrics
+    assert metrics['errors'] == [] and metrics['rejections'] == [], metrics
 
 
 @pytest.mark.browser
@@ -1383,3 +2271,371 @@ os.execv({fixture_executable('tmux')!r}, [{fixture_executable('tmux')!r}, *sys.a
         barrier.server_close()
         worker.join(timeout=5)
         assert not worker.is_alive()
+
+
+@pytest.mark.browser
+def test_native_viewedit_image_dropped_on_finder_folder_saves_numbered_copy(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('editor-image-save-as')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    image_bytes = bytes.fromhex(
+        '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+        '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+    (tmp_path / 'diagram.png').write_bytes(image_bytes)
+    target = tmp_path / 'note.md'
+    original = 'Before ![diagram](diagram.png) after.'
+    target.write_text(original, encoding='utf-8')
+    out = tmp_path / 'out'
+    out.mkdir()
+    (out / 'diagram.png').write_bytes(b'existing')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && typeof openFileInEditor === 'function'"))
+    select_finder_pane_and_settle(browser, wait)
+    opened = browser.execute_async_script("""
+      const [root, path, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true})
+        .then(() => openFileInEditor(path, {name: 'note.md'}, {viewMode: 'preview', userInitiated: true}))
+        .then(() => done(true), error => done(String(error)));
+    """, str(tmp_path), str(target))
+    assert opened is True, opened
+    row_selector = f'#panel-__finder__ .file-tree-row[data-path="{out}"]'
+    wait.until(lambda driver: driver.execute_script("""
+      const image = panelNodes.get(fileEditorItemFor(arguments[0]))?._pmView?.dom.querySelector('img');
+      return image?.naturalWidth > 0 && Boolean(document.querySelector(arguments[1]));
+    """, str(target), row_selector))
+    result = browser.execute_script("""
+      const [path, rowSelector] = arguments;
+      const image = panelNodes.get(fileEditorItemFor(path))._pmView.dom.querySelector('img');
+      const row = document.querySelector(rowSelector);
+      window.__saveAsPrompts = [];
+      window.__saveAsAnswers = ['diagram.png'];
+      // Answer YOmux's own Save As dialog the way a user would: read the suggestion, optionally type, click Save.
+      new MutationObserver(() => {
+        const dialog = document.querySelector('.finder-save-as-dialog:not([data-test-answered])');
+        if (!dialog) return;
+        dialog.dataset.testAnswered = 'true';
+        const field = dialog.querySelector('[data-dialog-field="name"]');
+        window.__saveAsPrompts.push(field.value);
+        const answer = window.__saveAsAnswers.shift();
+        if (answer) field.value = answer;
+        dialog.querySelector('[data-dialog-action="save"]').click();
+      }).observe(document.body, {childList: true, subtree: true});
+      const transfer = new DataTransfer();
+      image.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: transfer}));
+      const rect = row.getBoundingClientRect();
+      const init = {bubbles: true, cancelable: true, dataTransfer: transfer,
+        clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+      const over = new DragEvent('dragover', init);
+      row.dispatchEvent(over);
+      const highlighted = row.classList.contains('finder-move-drop-target');
+      const drop = new DragEvent('drop', init);
+      row.dispatchEvent(drop);
+      return {overPrevented: over.defaultPrevented, dropEffect: transfer.dropEffect, highlighted, dropPrevented: drop.defaultPrevented};
+    """, str(target), row_selector)
+    assert result['overPrevented'] and result['dropPrevented'] and result['highlighted'], result
+    saved = out / 'diagram-2.png'
+    wait.until(lambda _driver: saved.is_file())
+    assert saved.read_bytes() == image_bytes
+    assert (out / 'diagram.png').read_bytes() == b'existing'
+    refused_query = {'base_dir': str(out), 'exact_name': '1'}
+    assert_only_expected_browser_http_error(browser, path='/api/upload', status=409, query=refused_query)
+    consume_only_expected_js_debug_api_error(browser, path='/api/upload', status=409, method='POST', query=refused_query)
+    # The first suggestion is the next free name; choosing a taken name asks again with the next free one.
+    assert browser.execute_script('return window.__saveAsPrompts') == ['diagram-2.png', 'diagram-2.png']
+    assert target.read_text(encoding='utf-8') == original
+    assert browser.execute_script("""
+      return fileEditorPanelState(panelNodes.get(fileEditorItemFor(arguments[0]))).content;
+    """, str(target)) == original
+
+
+@pytest.mark.browser
+def test_native_desktop_files_dropped_on_finder_are_copied_in(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('desktop-files-into-finder')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    out = tmp_path / 'out'
+    out.mkdir()
+    (tmp_path / 'a.bin').write_bytes(b'existing')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function'"))
+    opened = browser.execute_async_script("""
+      const [root, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true}).then(() => done(true), error => done(String(error)));
+    """, str(tmp_path))
+    assert opened is True, opened
+    row_selector = f'.file-tree-row[data-path="{out}"]'
+    wait.until(lambda driver: driver.execute_script('return Boolean(document.querySelector(arguments[0]))', row_selector))
+    result = browser.execute_script("""
+      const rowSelector = arguments[0];
+      window.__saveAsPrompts = [];
+      new MutationObserver(() => {
+        const dialog = document.querySelector('.finder-save-as-dialog:not([data-test-answered])');
+        if (!dialog) return;
+        dialog.dataset.testAnswered = 'true';
+        window.__saveAsPrompts.push(dialog.querySelector('[data-dialog-field="name"]').value);
+        dialog.querySelector('[data-dialog-action="save"]').click();
+      }).observe(document.body, {childList: true, subtree: true});
+      // dropEffect is not asserted: Chrome ignores it on untrusted synthetic events and the handlers stop propagation.
+      // A file manager drag carries real File objects and only the 'Files' type.
+      const drop = (target, files) => {
+        const transfer = new DataTransfer();
+        for (const [name, text] of files) transfer.items.add(new File([text], name));
+        const rect = target.getBoundingClientRect();
+        const init = {bubbles: true, cancelable: true, dataTransfer: transfer,
+          clientX: rect.left + rect.width / 2, clientY: rect.bottom - 2};
+        const over = new DragEvent('dragover', init);
+        target.dispatchEvent(over);
+        const state = {overPrevented: over.defaultPrevented, highlighted: target.classList.contains('finder-move-drop-target')};
+        const dropped = new DragEvent('drop', init);
+        target.dispatchEvent(dropped);
+        return {...state, dropPrevented: dropped.defaultPrevented};
+      };
+      const row = drop(document.querySelector(rowSelector), [['notes.txt', 'one file']]);
+      // The panel that holds the visible row: other Finder panels (changes, tabber) are not drop targets.
+      const tree = drop(document.querySelector(rowSelector).closest('#fileExplorerTree, .file-explorer-tree-panel'), [['a.bin', 'second a'], ['b.bin', 'second b']]);
+      return {row, tree};
+    """, row_selector)
+    for case in (result['row'], result['tree']):
+        assert case['overPrevented'] and case['dropPrevented'], result
+    assert result['row']['highlighted'], result
+    wait.until(lambda _driver: (out / 'notes.txt').is_file() and (tmp_path / 'a-2.bin').is_file())
+    assert (out / 'notes.txt').read_bytes() == b'one file'
+    assert (tmp_path / 'b.bin').read_bytes() == b'second b'
+    assert (tmp_path / 'a-2.bin').read_bytes() == b'second a'
+    assert (tmp_path / 'a.bin').read_bytes() == b'existing'
+    # One file always confirms its name; of several, only the clashing one asks, with the next free name.
+    assert sorted(browser.execute_script('return window.__saveAsPrompts')) == ['a-2.bin', 'notes.txt']
+
+
+@pytest.mark.browser
+def test_native_finder_path_suggestions_search_past_the_listing_cap(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('finder-path-suggestions-large-dir')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    big = tmp_path / 'big'
+    big.mkdir()
+    for index in range(1200):
+        (big / f'filler-{index:04d}.txt').write_bytes(b'')
+    (big / 'svgtarget').mkdir()
+    (big / 'svgtarget.txt').write_bytes(b'')
+    (big / 'sxvyg.md').write_bytes(b'')
+    browser.get(server.base_url + "/?sessions=__finder__&layout=left&tabs=left:__finder__")
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function'"))
+    opened = browser.execute_async_script("""
+      const [root, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true}).then(() => done(true), error => done(String(error)));
+    """, str(tmp_path))
+    assert opened is True, opened
+    input_el = wait.until(lambda driver: driver.execute_script(
+        "return Array.from(document.querySelectorAll('.file-explorer-path-inline')).find(node => node.getClientRects().length > 0)"))
+    options_script = """
+        const popover = document.getElementById('file-explorer-path-suggestions');
+        return popover && !popover.hidden ? Array.from(popover.querySelectorAll('[role=option]')).map(node => node.textContent) : [];
+    """
+    for typed, expected in ((f'{big}/svgt', ['svgtarget/', 'svgtarget.txt']),
+                            (f'{big}/s*v*g*', ['svgtarget/', 'svgtarget.txt', 'sxvyg.md'])):
+        input_el.click()
+        input_el.send_keys(Keys.CONTROL, 'a')
+        input_el.send_keys(typed)
+        wait.until(lambda driver, expected=expected: driver.execute_script(options_script) == expected)
+
+
+@pytest.mark.browser
+def test_native_html_inline_svg_dropped_on_finder_folder_saves_svg_file(
+        browser, isolated_dev_server_factory, tmp_path, request):
+    server = isolated_dev_server_factory('html-inline-svg-save-as')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    art = '<svg class="hero-art" width="80" height="80" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="green"></circle></svg>'
+    target = tmp_path / 'page.html'
+    original = f'<p>Intro</p>{art}<p>Outro</p>'
+    target.write_text(original, encoding='utf-8')
+    out = tmp_path / 'out'
+    out.mkdir()
+    (out / 'hero-art.svg').write_text('existing', encoding='utf-8')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && typeof openFileInEditor === 'function'"))
+    select_finder_pane_and_settle(browser, wait)
+    opened = browser.execute_async_script("""
+      const [root, path, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true})
+        .then(() => openFileInEditor(path, {name: 'page.html'}, {viewMode: 'preview', userInitiated: true}))
+        .then(() => done(true), error => done(String(error)));
+    """, str(tmp_path), str(target))
+    assert opened is True, opened
+    row_selector = f'#panel-__finder__ .file-tree-row[data-path="{out}"]'
+    wait.until(lambda driver: driver.execute_script("""
+      const frame = panelNodes.get(fileEditorItemFor(arguments[0]))?.querySelector('.file-editor-html-preview');
+      return Boolean(frame?._htmlPreviewDocument?.querySelector('svg.hero-art') && document.querySelector(arguments[1]));
+    """, str(target), row_selector))
+    # A real pointerdown on the drawing builds the drag source; the release over a Finder row is
+    # handed to the same owner the frame calls.
+    handled = browser.execute_script("""
+      const [path, rowSelector] = arguments;
+      const frame = panelNodes.get(fileEditorItemFor(path)).querySelector('.file-editor-html-preview');
+      const doc = frame._htmlPreviewDocument, svg = doc.querySelector('svg.hero-art'), rect = svg.getBoundingClientRect();
+      window.__saveAsPrompts = [];
+      window.__saveAsAnswers = [];
+      // Answer YOmux's own Save As dialog the way a user would: read the suggestion, optionally type, click Save.
+      new MutationObserver(() => {
+        const dialog = document.querySelector('.finder-save-as-dialog:not([data-test-answered])');
+        if (!dialog) return;
+        dialog.dataset.testAnswered = 'true';
+        const field = dialog.querySelector('[data-dialog-field="name"]');
+        window.__saveAsPrompts.push(field.value);
+        const answer = window.__saveAsAnswers.shift();
+        if (answer) field.value = answer;
+        dialog.querySelector('[data-dialog-action="save"]').click();
+      }).observe(document.body, {childList: true, subtree: true});
+      // This is the pointer-driven drag a browser without -webkit-user-drag (Firefox) falls back to;
+      // Chromium drags an inline <svg> natively, which the picture drag matrix covers.
+      frame.contentWindow.CSS.supports = () => false;
+      let captured = null;
+      const realBegin = window.beginFileEditorImagePointerMove;
+      window.beginFileEditorImagePointerMove = source => { captured = source; return realBegin(source); };
+      const point = {bubbles: true, cancelable: true, pointerId: 7, button: 0, buttons: 1, isPrimary: true,
+        clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+      svg.dispatchEvent(new PointerEvent('pointerdown', point));
+      doc.dispatchEvent(new PointerEvent('pointermove', {...point, clientX: point.clientX + 40}));
+      window.beginFileEditorImagePointerMove = realBegin;
+      const row = document.querySelector(rowSelector);
+      const id = fileEditorImageMoveState.active?.id;
+      const result = dropEditorImageOnFinder({target: row}, id, captured);
+      doc.dispatchEvent(new PointerEvent('pointercancel', point));
+      return {result, name: captured?.inlineSvgName || '', active: Boolean(fileEditorImageMoveState.active)};
+    """, str(target), row_selector)
+    assert handled == {'result': True, 'name': 'hero-art.svg', 'active': False}, handled
+    saved = out / 'hero-art-2.svg'
+    wait.until(lambda _driver: saved.is_file())
+    assert browser.execute_script('return window.__saveAsPrompts') == ['hero-art-2.svg']
+    root = ET.fromstring(saved.read_bytes())
+    assert root.tag == '{http://www.w3.org/2000/svg}svg' and root.get('class') == 'hero-art', root.attrib
+    assert [(child.tag.rsplit('}', 1)[-1], child.get('fill')) for child in root] == [('circle', 'green')]
+    assert (out / 'hero-art.svg').read_bytes() == b'existing'
+    assert target.read_text(encoding='utf-8') == original
+
+
+SAVE_AS_PNG = bytes.fromhex(
+    '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+    '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')
+SAVE_AS_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>'
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(('kind', 'extension'), [('file', 'png'), ('file', 'svg'), ('data', 'png'), ('data', 'svg')])
+def test_native_viewedit_every_picture_kind_saves_into_finder_alike(
+        browser, isolated_dev_server_factory, tmp_path, request, kind, extension):
+    server = isolated_dev_server_factory(f'editor-image-save-kind-{kind}-{extension}')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    data = SAVE_AS_PNG if extension == 'png' else SAVE_AS_SVG
+    mime = 'image/png' if extension == 'png' else 'image/svg+xml'
+    if kind == 'file':
+        (tmp_path / f'diagram.{extension}').write_bytes(data)
+        src = f'diagram.{extension}'
+    else:
+        src = f'data:{mime};base64,{base64.b64encode(data).decode()}'
+    target = tmp_path / 'note.md'
+    target.write_text(f'Before ![diagram]({src}) after.', encoding='utf-8')
+    out = tmp_path / 'out'
+    out.mkdir()
+    (out / f'diagram.{extension}').write_bytes(b'existing')
+    browser.get(server.base_url)
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script(
+        "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && typeof openFileInEditor === 'function'"))
+    select_finder_pane_and_settle(browser, wait)
+    opened = browser.execute_async_script("""
+      const [root, path, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true})
+        .then(() => openFileInEditor(path, {name: 'note.md'}, {viewMode: 'preview', userInitiated: true}))
+        .then(() => done(true), error => done(String(error)));
+    """, str(tmp_path), str(target))
+    assert opened is True, opened
+    row_selector = f'#panel-__finder__ .file-tree-row[data-path="{out}"]'
+    wait.until(lambda driver: driver.execute_script("""
+      const image = panelNodes.get(fileEditorItemFor(arguments[0]))?._pmView?.dom.querySelector('img');
+      return image?.naturalWidth > 0 && Boolean(document.querySelector(arguments[1]));
+    """, str(target), row_selector))
+    result = browser.execute_script("""
+      const [path, rowSelector] = arguments;
+      const image = panelNodes.get(fileEditorItemFor(path))._pmView.dom.querySelector('img');
+      const row = document.querySelector(rowSelector);
+      window.__saveAsPrompts = [];
+      window.__saveAsAnswers = [];
+      // Answer YOmux's own Save As dialog the way a user would: read the suggestion, optionally type, click Save.
+      new MutationObserver(() => {
+        const dialog = document.querySelector('.finder-save-as-dialog:not([data-test-answered])');
+        if (!dialog) return;
+        dialog.dataset.testAnswered = 'true';
+        const field = dialog.querySelector('[data-dialog-field="name"]');
+        window.__saveAsPrompts.push(field.value);
+        const answer = window.__saveAsAnswers.shift();
+        if (answer) field.value = answer;
+        dialog.querySelector('[data-dialog-action="save"]').click();
+      }).observe(document.body, {childList: true, subtree: true});
+      const transfer = new DataTransfer();
+      image.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: transfer}));
+      const rect = row.getBoundingClientRect();
+      const init = {bubbles: true, cancelable: true, dataTransfer: transfer, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+      const over = new DragEvent('dragover', init);
+      row.dispatchEvent(over);
+      // The handler sets the copy cursor and the row highlight from the same decision; a synthetic
+      // DataTransfer reports dropEffect "none" once dispatch returns, so the highlight is what we read.
+      const dbgPayload = fileEditorImageMovePayload(over);
+      const state = {overPrevented: over.defaultPrevented, highlighted: row.classList.contains('finder-move-drop-target'),
+        dbg: {kind: dbgPayload?.kind, savable: dbgPayload?.source ? editorImageSavable(dbgPayload.source) : null, ro: readOnlyMode,
+          connected: row.isConnected, target: finderMoveDropTarget(over)?.element === row, pending: fileTreeMovePending,
+          active: fileEditorImageMoveState.active && {id: fileEditorImageMoveState.active.id, cancelled: fileEditorImageMoveState.active.cancelled},
+          types: Array.from(transfer.types), rect: [rect.left, rect.top, rect.width, rect.height], at: document.elementFromPoint(init.clientX, init.clientY)?.className}};
+      row.dispatchEvent(new DragEvent('drop', init));
+      return state;
+    """, str(target), row_selector)
+    # Every kind shows the same "copy here" drop and saves the same way.
+    assert (result['overPrevented'], result['highlighted']) == (True, True), result
+    saved = out / f'diagram-2.{extension}'
+    wait.until(lambda _driver: saved.is_file())
+    assert saved.read_bytes() == data
+    assert (out / f'diagram.{extension}').read_bytes() == b'existing'
+    assert browser.execute_script('return window.__saveAsPrompts') == [f'diagram-2.{extension}']
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('sized', [False, True], ids=['viewbox-only', 'sized'])
+def test_native_finder_hover_preview_shows_svg_with_or_without_size(browser, isolated_dev_server_factory, tmp_path, request, sized):
+    server = isolated_dev_server_factory(f'finder-svg-hover-preview-{sized}')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    size = ' width="230" height="150"' if sized else ''
+    (tmp_path / 'hero.svg').write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 300"{size}><circle cx="230" cy="150" r="120" fill="green"/></svg>',
+        encoding='utf-8')
+    browser.get(server.base_url + "/?sessions=__finder__&layout=left&tabs=left:__finder__")
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script("return initialAppShellPainted && typeof openFileExplorerAt === 'function'"))
+    opened = browser.execute_async_script("""
+      const [root, done] = arguments;
+      openFileExplorerAt(root, {manualSelection: true, user: true}).then(() => done(true), error => done(String(error)));
+    """, str(tmp_path))
+    assert opened is True, opened
+    row_selector = f'.file-tree-row[data-path="{tmp_path / "hero.svg"}"]'
+    point = wait.until(lambda driver: driver.execute_script("""
+      const row = [...document.querySelectorAll(arguments[0])].find(node => node.getClientRects().length > 0);
+      if (!row) return false;
+      const rect = row.getBoundingClientRect();
+      return {x: rect.left + 30, y: rect.top + rect.height / 2};
+    """, row_selector))
+    for offset in (0, 2, 4):
+        browser.execute_cdp_cmd('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': point['x'] + offset, 'y': point['y']})
+    drawn = wait.until(lambda driver: driver.execute_script("""
+      const image = document.querySelector('.file-image-preview-popover img');
+      const rect = image?.complete && image.getBoundingClientRect();
+      return rect && rect.width >= 100 ? [Math.round(rect.width), Math.round(rect.height)] : false;
+    """))
+    # The drawing keeps its 460:300 shape either way.
+    assert abs(drawn[0] / drawn[1] - 460 / 300) < 0.05, drawn

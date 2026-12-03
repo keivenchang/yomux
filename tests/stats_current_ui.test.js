@@ -3950,6 +3950,88 @@ test('stopping a controller retires errors from an outstanding tick across a res
   }
 });
 
+test('cost tables sort by the last number of a cell, keep totals out of the sort and flip on repeat clicks', () => {
+  const panelSource = fs.readFileSync('static_src/js/yomux/85_debug_panel.js', 'utf8');
+  const start = panelSource.indexOf('const DEBUG_GRAPH_COST_SORT_KEYS');
+  const end = panelSource.indexOf('\nfunction debugGraphCostUsageTableHtml(');
+  assert.ok(start > 0 && end > start, 'the sort helpers stay one contiguous block');
+  const context = vm.createContext({
+    esc: value => String(value),
+    debugGraphCostInteger: value => (Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0),
+    debugGraphCostMicroUsd: item => Number(item?.micro_usd ?? item?.total_micro_usd ?? 0) || 0,
+    debugGraphCostApiListMicroUsd: item => {
+      for (const value of [item?.api_list_micro_usd, item?.total_api_list_micro_usd]) if (value !== undefined && value !== null) return Number(value);
+      return null;
+    },
+    debugGraphCostComponentDimension: row => row.dimension,
+    debugGraphCostBreakdownItems: row => ['input', 'cache_read', 'cache_write', 'output', 'other'].map(key => ({
+      key, tokens: row[`${key}_tokens`] || 0, microUsd: row[`${key}_micro_usd`] || 0,
+      apiListMicroUsd: row[`${key}_api_list_micro_usd`] ?? null,
+    })),
+  });
+  vm.runInContext(panelSource.slice(start, end), context);
+  const rowFor = (label, input, cacheRead) => ({
+    label, input_tokens: input[0], input_micro_usd: input[1], input_api_list_micro_usd: input[2] ?? null,
+    cache_read_tokens: cacheRead[0], cache_read_micro_usd: cacheRead[1], total_micro_usd: input[1] + cacheRead[1],
+  });
+  const rows = [
+    rowFor('model-10', [5000, 100], [10, 90]),
+    rowFor('Model-2', [100, 30], [900, 5]),
+    rowFor('model-1', [50, 0, 200], [500, 1]),
+  ];
+  const entries = rows.map((row, index) => ({row, index, values: context.debugGraphCostRowSortValues(row, {kind: 'model', label: row.label})}));
+  assert.deepStrictEqual(entries.map(entry => entry.values.input), [100, 30, 200], 'the API-list price wins over the marginal price when reported');
+  assert.deepStrictEqual(entries.map(entry => entry.values.total), [190, 35, 1]);
+  const order = state => Array.from(context.debugGraphCostSortEntries(entries, state), entry => entry.row.label);
+  assert.deepStrictEqual(order(undefined), ['model-10', 'Model-2', 'model-1'], 'no chosen sort keeps the source order');
+  assert.deepStrictEqual(order({key: 'label', direction: 'ascending'}), ['model-1', 'Model-2', 'model-10'], 'labels sort naturally and case-insensitively');
+  assert.deepStrictEqual(order({key: 'input', direction: 'descending'}), ['model-1', 'model-10', 'Model-2'], 'usage columns sort by the cost, not the token count shown first');
+  assert.deepStrictEqual(order({key: 'input', direction: 'ascending'}), ['Model-2', 'model-10', 'model-1']);
+  assert.deepStrictEqual(order({key: 'other', direction: 'descending'}), ['model-10', 'Model-2', 'model-1'], 'equal values keep the source order');
+  let state = context.debugGraphCostNextSort(undefined, 'label');
+  assert.deepStrictEqual({...state}, {key: 'label', direction: 'ascending'});
+  state = context.debugGraphCostNextSort(state, 'label');
+  assert.strictEqual(state.direction, 'descending');
+  assert.strictEqual(context.debugGraphCostNextSort(state, 'total').direction, 'descending', 'a number column starts with its largest value');
+  // Merged cache-write cells sort both lifetime sub-columns by the one value they show.
+  const merged = context.debugGraphCostRowSortValues({cache_write_micro_usd: 70}, {kind: 'model', label: 'x'});
+  assert.strictEqual(merged.cache_write, 70);
+  assert.strictEqual(merged.cache_write_5m, 70);
+  assert.strictEqual(merged.cache_write_1h, 70);
+  // Header click: the same comparator reorders rendered rows and moves aria-sort without a re-render.
+  const tbodyRows = entries.map(entry => {
+    const attrs = {'data-js-debug-cost-row-index': String(entry.index)};
+    for (const [key, value] of Object.entries(entry.values)) attrs[`data-sort-${key}`] = String(value);
+    return {label: entry.row.label, getAttribute: name => attrs[name] ?? null};
+  });
+  const body = {rows: [...tbodyRows], appendChild(element) { this.rows = this.rows.filter(row => row !== element).concat(element); }};
+  const headers = ['label', 'input'].map(key => ({
+    key, sort: null,
+    querySelector: () => ({dataset: {jsDebugCostSort: key}}),
+    setAttribute(name, value) { this.sort = value; },
+    removeAttribute() { this.sort = null; },
+  }));
+  const table = {dataset: {jsDebugCostTable: 'model'}, tBodies: [body], querySelectorAll: () => headers};
+  const panel = {contains: () => true};
+  const click = key => {
+    let prevented = false;
+    const button = {dataset: {jsDebugCostSort: key}, closest: () => table};
+    const handled = context.handleDebugCostSortClick({target: {closest: () => button}, preventDefault() { prevented = true; }}, panel);
+    return {handled, prevented};
+  };
+  assert.deepStrictEqual(click('input'), {handled: true, prevented: true});
+  assert.deepStrictEqual(body.rows.map(row => row.label), ['model-1', 'model-10', 'Model-2']);
+  assert.deepStrictEqual(headers.map(header => header.sort), [null, 'descending']);
+  click('input');
+  assert.deepStrictEqual(body.rows.map(row => row.label), ['Model-2', 'model-10', 'model-1']);
+  assert.deepStrictEqual(headers.map(header => header.sort), [null, 'ascending']);
+  click('label');
+  assert.deepStrictEqual(headers.map(header => header.sort), ['ascending', null]);
+  assert.deepStrictEqual(body.rows.map(row => row.label), ['model-1', 'Model-2', 'model-10']);
+  assert.strictEqual(context.debugGraphCostSortAriaAttr('model', 'label'), ' aria-sort="ascending"', 'a later render emits the chosen sort');
+  assert.strictEqual(context.debugGraphCostSortAriaAttr('agent', 'label'), '', 'the other table kind keeps its own state');
+});
+
 (async () => {
   let passed = 0;
   for (const {name, body} of tests) {
