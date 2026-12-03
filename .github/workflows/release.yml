@@ -10,12 +10,22 @@ on:
   push:
     tags:
       - 'v*'
+  # Rebuilds the release for an existing tag without moving it.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build, for example v0.12.0
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -37,7 +47,12 @@ jobs:
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
+      - name: Validate the release tag
+        shell: bash
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid release tag: $RELEASE_TAG" >&2; exit 1; }'
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -49,7 +64,7 @@ jobs:
         shell: bash
         run: |
           version="$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' version.yaml)"
-          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "tag $GITHUB_REF_NAME does not match version.yaml $version" >&2; exit 1; }
+          [[ "v$version" == "$RELEASE_TAG" ]] || { echo "tag $RELEASE_TAG does not match version.yaml $version" >&2; exit 1; }
       - name: Build pinned editor bundles
         run: |
           npm ci --prefix tools/codemirror-bundle
@@ -63,7 +78,7 @@ jobs:
       - name: Smoke-test the unpacked bundle
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           scratch="$(mktemp -d)"
           tar -xzf "dist/yomux-$version-${{ matrix.target }}.tar.gz" -C "$scratch"
           root="$scratch/yomux-$version-${{ matrix.target }}"
@@ -83,6 +98,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/download-artifact@v4
         with:
           pattern: bundle-*
@@ -90,9 +107,9 @@ jobs:
           merge-multiple: true
       - name: Write latest.json
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           tools/release_bundle.sh manifest --version "$version" \
-            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}" \
             --output dist/latest.json dist/yomux-"$version"-*.tar.gz
           cat dist/latest.json
           (cd dist && sha256sum -c yomux-*.tar.gz.sha256)
@@ -100,7 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "YOmux ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md for this release."
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "YOmux ${RELEASE_TAG#v}" --notes "See CHANGELOG.md for this release."
           fi
-          gh release upload "$GITHUB_REF_NAME" dist/yomux-*.tar.gz dist/yomux-*.tar.gz.sha256 dist/latest.json --clobber
+          gh release upload "$RELEASE_TAG" dist/yomux-*.tar.gz dist/yomux-*.tar.gz.sha256 dist/latest.json --clobber

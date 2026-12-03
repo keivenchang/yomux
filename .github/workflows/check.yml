@@ -20,11 +20,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python3 -m pip install '.[dev]'
+      # Editable, as `make dev` does: a regular install leaves build/lib copies of tools/
+      # that tools/architecture_budgets.py walks and rejects.
+      - run: python3 -m pip install -e '.[dev]'
+      - uses: bazel-contrib/setup-bazel@0.15.0
+        with:
+          bazelisk-cache: true
+          repository-cache: true
       - name: Prepare pinned editor bundles
         run: |
           npm ci --prefix tools/codemirror-bundle
           npm run --prefix tools/codemirror-bundle build
           npm ci --prefix tools/prosemirror-bundle
           npm run --prefix tools/prosemirror-bundle build
+      # Fetches and checksum-verifies the pinned vendor assets, including the emoji data under
+      # node_modules/.yomux that the static lane reads; none of it is committed.
+      - name: Build the server and browser assets
+        run: make build
       - run: python3 tools/check.py --lane py-compile --lane static --lane node-syntax --lane node-layout --lane whitespace
