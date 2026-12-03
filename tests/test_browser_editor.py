@@ -3722,6 +3722,12 @@ def test_markdown_split_native_click_typing_syncs_textedit_and_viewedit(browser,
                 return observed
 
             expect_followed(offset)
+            if side == "view":
+                # ProseMirror's focus handler re-applies its selection to the DOM in a 20 ms timer. A key
+                # that moves the caret before that timer runs loses its move, which no person can trigger
+                # within 20 ms of pressing the mouse. Timers fire in order, so a later 20 ms timer runs
+                # after ProseMirror's.
+                browser.execute_async_script("setTimeout(arguments[arguments.length - 1], 20)")
             native_logical_key(browser, "ArrowRight", commands=["moveRight"])
             expect_followed(offset + 1)
             assert browser.execute_script("""

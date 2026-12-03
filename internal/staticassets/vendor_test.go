@@ -426,3 +426,68 @@ func TestBrowserAssetsValidateEditorSourcesBeforeOutputOrCacheReuse(t *testing.T
 		})
 	}
 }
+
+func verifyFixtureTree(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "real", "bundle")
+	write := func(name string, body []byte) {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marked := []byte("marked")
+	pdf := []byte("pdf")
+	write("static/vendor/marked.min.js", marked)
+	write("static/vendor/pdfjs/pdf.mjs", pdf)
+	browser, err := json.Marshal(browserAssetManifest{Files: map[string]browserFile{"static/vendor/marked.min.js": {SHA256: vendorDigest(marked)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(vendorManifest{Files: map[string]string{"pdf.mjs": vendorDigest(pdf)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("assets/runtime/browser-assets.json", browser)
+	write("assets/runtime/pdfjs-assets.json", manifest)
+	return root
+}
+
+func TestVerifyVendorAssetsAcceptsSymlinkedRootAncestor(t *testing.T) {
+	root := verifyFixtureTree(t)
+	if err := VerifyVendorAssets(root); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(root), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyVendorAssets(filepath.Join(link, "bundle")); err != nil {
+		t.Fatalf("symlinked ancestor of the root rejected: %v", err)
+	}
+}
+
+func TestVerifyVendorAssetsRejectsSymlinkInsideTree(t *testing.T) {
+	root := verifyFixtureTree(t)
+	target := filepath.Join(root, "static/vendor/marked.min.js")
+	real := target + ".real"
+	if err := os.Rename(target, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, target); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(root), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range []string{root, filepath.Join(link, "bundle")} {
+		err := VerifyVendorAssets(candidate)
+		if err == nil || !strings.Contains(err.Error(), "output contains a symlink") {
+			t.Fatalf("root %s: error=%v", candidate, err)
+		}
+	}
+}

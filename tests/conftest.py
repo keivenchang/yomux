@@ -23,6 +23,7 @@ import uuid
 
 import pytest
 from selenium.common.exceptions import WebDriverException
+from tools.go_binary import go_test_server_binary
 from tools.product_environment import product_env
 from tools.tmux_paths import short_temp_base
 from tools.product_environment import product_env_name
@@ -241,6 +242,17 @@ def _item_attribution_path(item):
     if _attribution_path_key not in item.stash:
         item.stash[_attribution_path_key] = _defect2_attribution_path()
     return item.stash[_attribution_path_key]
+
+
+def pytest_collection_finish(session):
+    # The first isolated server in a fresh container compiles yomux-go (about a minute, longer
+    # under gate load). Doing that inside a test charges the build to that test's faulthandler
+    # and pytest-timeout budgets, so the first real-agent URL test crossed its 120s dump limit
+    # while its fake servers still held both client requests. Collection is outside every test's
+    # budget, and the build is locked and cached, so every later start is a cache hit.
+    if not any({"isolated_dev_server", "isolated_dev_server_factory"} & set(getattr(item, "fixturenames", ())) for item in session.items):
+        return
+    go_test_server_binary(Path(__file__).resolve().parents[1])
 
 
 @pytest.hookimpl(hookwrapper=True)

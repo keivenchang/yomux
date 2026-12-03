@@ -555,11 +555,18 @@ func SetupVendorAssets(ctx context.Context, checkout string) error {
 // SetupVendorAssetsWithPublisher keeps verified cache ownership through publication.
 // Checkout callers supply the same writer declaration used by other asset builds.
 func SetupVendorAssetsWithPublisher(ctx context.Context, checkout string, publish func(map[string][]byte) error) error {
+	checkout, err := canonicalRoot(checkout)
+	if err != nil {
+		return err
+	}
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return err
 	}
-	cache = filepath.Join(cache, "yomux/vendor/browser")
+	cache, err = canonicalRoot(filepath.Join(cache, "yomux/vendor/browser"))
+	if err != nil {
+		return err
+	}
 	if err := ownedOutputPath(cache); err != nil {
 		return err
 	}
@@ -694,6 +701,10 @@ func buildEmojiCatalog(root string, pending map[string][]byte) ([]byte, error) {
 // VerifyVendorSourceAssets also admits the authored editor inputs before a
 // source checkout can reuse prepared bundles. Installed runtimes omit these inputs.
 func VerifyVendorSourceAssets(root string) error {
+	root, err := canonicalRoot(root)
+	if err != nil {
+		return err
+	}
 	if err := VerifyVendorAssets(root); err != nil {
 		return err
 	}
@@ -712,6 +723,10 @@ func VerifyVendorSourceAssets(root string) error {
 // VerifyVendorAssets checks a prepared runtime without upstream access or writes.
 // Generation inputs are deliberately absent from installed runtime trees.
 func VerifyVendorAssets(root string) error {
+	root, err := canonicalRoot(root)
+	if err != nil {
+		return err
+	}
 	var browser browserAssetManifest
 	if err := readJSON(filepath.Join(root, "assets/runtime/browser-assets.json"), &browser); err != nil {
 		return err

@@ -4,7 +4,7 @@
 
 Your Claude and Codex agents, terminals, files, and diffs, together in a browser. See the moment an agent needs you. Fix what they write right on the rendered page, while Mermaid, Graphviz, SVG, and LaTeX redraw as you type. Host it on your laptop or a remote server and pick up where you left off from anywhere.
 
-[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](#license) [![Version 0.12.0](https://img.shields.io/badge/version-0.12.0-2ea44f)](version.yaml) [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)](docs/USAGE.md#requirements) [![19 languages](https://img.shields.io/badge/languages-19-lightgrey)](docs/USAGE.md#daily-use)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](#license) [![Version 0.12.1](https://img.shields.io/badge/version-0.12.1-2ea44f)](version.yaml) [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)](docs/USAGE.md#requirements) [![19 languages](https://img.shields.io/badge/languages-19-lightgrey)](docs/USAGE.md#daily-use)
 
 [Quickstart](#quickstart) · [Why YOmux](#why-yomux) · [Full guide](docs/USAGE.md)
 

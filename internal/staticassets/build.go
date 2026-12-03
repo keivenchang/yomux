@@ -442,3 +442,10 @@ func ownedOutputPath(path string) error {
 	}
 	return nil
 }
+
+// canonicalRoot is the single entry point that resolves a caller-supplied tree
+// root. Symlinked ancestors of the root (macOS /var, a linked home) are accepted
+// here once; ownedOutputPath then rejects any symlink below the resolved root.
+func canonicalRoot(root string) (string, error) {
+	return mutablefs.Canonical(root)
+}
