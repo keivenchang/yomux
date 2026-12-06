@@ -56,28 +56,61 @@ alias(
     actual = ":yomux-go",
 )
 
+# The settings writer imports checkout Python and the capacity test runs a mock client.
+_FULL_TEST_SRCS = [
+    "go_capacity_mock_test.go",
+    "settings_native_test.go",
+]
+
+_TEST_DEPS = [
+    "//internal/cache:cache_lib",
+    "//internal/productenv:productenv_lib",
+    "//internal/testsupport:testsupport_lib",
+    SQLITE,
+    "@org_golang_x_sys//unix",
+]
+
 go_test_pair(
-    name = "yomux_go",
+    name = "yomux_go_full",
+    size = "medium",
+    timeout = "moderate",
+    srcs = _FULL_TEST_SRCS + ["test_environment_test.go"],
+    data = ["//:go_cmd_test_support"],
+    embed = [":yomux_go_lib"],
+    repo_root_runfile = "yomux/go_cmd_test_support",
+    deps = _TEST_DEPS,
+)
+
+go_test_pair(
+    name = "yomux_go_lean",
     # Each shard aggregates dozens of tests with their own operation deadlines.
     size = "medium",
     timeout = "moderate",
     srcs = glob(
         ["*_test.go"],
-        exclude = ["agent_window_browser_test.go"],
+        exclude = _FULL_TEST_SRCS + ["agent_window_browser_test.go"],
     ),
-    data = [
-        "//:go_cmd_test_support",
-    ],
+    data = ["//:go_cmd_lean_test_support"],
     embed = [":yomux_go_lib"],
     race_shard_count = 8,
-    repo_root_runfile = "yomux/go_cmd_test_support",
+    repo_root_runfile = "yomux/go_cmd_lean_test_support",
     shard_count = 8,
-    deps = [
-        "//internal/cache:cache_lib",
-        "//internal/productenv:productenv_lib",
-        "//internal/testsupport:testsupport_lib",
-        SQLITE,
-        "@org_golang_x_sys//unix",
+    deps = _TEST_DEPS,
+)
+
+test_suite(
+    name = "yomux_go_test",
+    tests = [
+        ":yomux_go_full_test",
+        ":yomux_go_lean_test",
+    ],
+)
+
+test_suite(
+    name = "yomux_go_race_test",
+    tests = [
+        ":yomux_go_full_race_test",
+        ":yomux_go_lean_race_test",
     ],
 )
 

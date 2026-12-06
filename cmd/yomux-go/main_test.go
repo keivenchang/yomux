@@ -9758,3 +9758,19 @@ func TestNativeProcessMetricsCarryStartIdentity(t *testing.T) {
 		t.Error("child process lost native process start identity")
 	}
 }
+
+func TestPrivateTestEnvironmentPropagatesShortTempRoot(t *testing.T) {
+	tempRoot := os.Getenv("TMPDIR")
+	if tempRoot == "" || os.TempDir() != tempRoot {
+		t.Fatalf("private temp root = %q, os.TempDir() = %q", tempRoot, os.TempDir())
+	}
+	for _, entry := range testsupport.SyntheticEnvironment() {
+		if strings.HasPrefix(entry, "TMPDIR=") {
+			if got := strings.TrimPrefix(entry, "TMPDIR="); got != tempRoot {
+				t.Fatalf("synthetic child TMPDIR = %q, want %q", got, tempRoot)
+			}
+			return
+		}
+	}
+	t.Fatal("synthetic child environment omitted private TMPDIR")
+}

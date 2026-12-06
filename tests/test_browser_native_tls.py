@@ -8,7 +8,7 @@ import ssl
 import yaml
 
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_console import acknowledge_browser_diagnostic_receipts
 from tests.browser_helpers.browser_console import retire_browser_after_strict_diagnostic_gate

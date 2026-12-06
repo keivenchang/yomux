@@ -82,7 +82,9 @@ def sha256_file(path: Path) -> str:
 
 def synthetic_server_environment(overrides: dict[str, str]) -> dict[str, str]:
     """Remove ambient product/client roots before launching the fixture server."""
-    return isolated_test_environment(overrides)
+    # The journey keeps TextEdit drafts unsaved to build save conflicts, so it needs the product
+    # autosave delay rather than the fast test one.
+    return isolated_test_environment({"YOMUX_TEST_AUTOSAVE_DELAY_MS": "0", **overrides})
 
 
 def resolve_source_root() -> Path:

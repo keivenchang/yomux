@@ -60,6 +60,8 @@ def _frontend_impl(ctx):
     args.add("--source-root", ".")
     args.add("--output-directory", output.path)
     args.add("--bazel-output")
+    if ctx.attr.locales_only:
+        args.add("--locales-only")
     ctx.actions.run(
         executable = ctx.executable.builder,
         inputs = ctx.files.srcs,
@@ -74,6 +76,7 @@ frontend_assets = rule(
     attrs = {
         "srcs": attr.label_list(allow_files = True),
         "builder": attr.label(executable = True, cfg = "exec", default = "//tools/staticgen:staticgen"),
+        "locales_only": attr.bool(),
     },
 )
 

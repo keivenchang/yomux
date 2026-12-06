@@ -74,7 +74,8 @@ def test_n3_existing_settings_survive_new_defaults_after_upgrade(tmp_path):
         assert set(defaults) <= set(settings[section]), section
 
 
-@pytest.mark.browser
+# It drives native launches only; the browser lane is the gate's long pole, so keep it out.
+@pytest.mark.no_browser
 def test_n4_live_source_revision_change_restarts_without_orphaning_old_backends(authenticated_native_launch_environment, monkeypatch, tmp_path):
     """A pinned local source upgrade replaces the real listener with the matching native binary."""
     binary, environment = authenticated_native_launch_environment

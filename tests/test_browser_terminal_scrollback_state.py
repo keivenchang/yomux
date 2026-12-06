@@ -3,7 +3,7 @@
 
 import pytest
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import *  # noqa: F401,F403
 from tests.browser_helpers.browser_layout import browser  # noqa: F401

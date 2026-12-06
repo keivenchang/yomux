@@ -37,11 +37,14 @@ func TestAgentWindowMetadataRefreshBrowser(t *testing.T) {
 		t.Fatalf("private tmux: %v %s", err, out)
 	}
 	defer exec.Command("tmux", "-S", socket, "kill-server").Run()
-	paneBytes, err := exec.Command("tmux", "-S", socket, "display-message", "-p", "-t", "working:0", "#{pane_id}").Output()
+	target, err := exec.Command("tmux", "-S", socket, "display-message", "-p", "-t", "working:0", "#{pane_id} #{window_id}").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pane := strings.TrimSpace(string(paneBytes))
+	pane, windowID, ok := strings.Cut(strings.TrimSpace(string(target)), " ")
+	if !ok || pane == "" || windowID == "" {
+		t.Fatalf("missing tmux pane or window identity: %q", target)
+	}
 	store, err := newGoYoloStore(private)
 	if err != nil {
 		t.Fatal(err)
@@ -65,25 +68,40 @@ func TestAgentWindowMetadataRefreshBrowser(t *testing.T) {
 	s := &server{root: root, config: private, yolo: store, statsService: service, capabilities: capabilities.New("fixture"), events: newEventBroker(),
 		tmuxWindowActivityFn: func() (map[string]float64, error) { return map[string]float64{}, nil }}
 	s.capabilities.Set("yolo.auto-approve.v1", capabilities.Entry{Available: true})
-	info := func() map[string]map[string]any {
+	if _, err := s.saveTabberDescription(context.Background(), windowID, "Before save", true); err != nil {
+		t.Fatal(err)
+	}
+	info := func() (map[string]map[string]any, error) {
+		raw, err := s.tmuxCommand("show-options", "-wqv", "-t", windowID, "@yomux_description").Output()
+		if err != nil {
+			return nil, err
+		}
+		window := map[string]any{"window_id": windowID, "window": "0", "window_index": 0, "window_name": "codex", "pane_target": pane}
+		tabberDescriptionFields(window, strings.TrimSpace(string(raw)))
 		return map[string]map[string]any{"working": {
-			"panes":  []map[string]any{{"target": pane, "pane_id": pane, "window_index": 0, "window_active": true, "active": true, "command": "codex", "window_name": "codex"}},
-			"agents": []map[string]any{{"window_index": 0, "pane_target": pane, "kind": "codex", "status": "working", "status_observed_at": float64(time.Now().UnixNano()) / 1e9, "process_instance_id": "fixture:codex:1", "current": true, "window_active": true}},
-		}}
+			"panes":           []map[string]any{{"target": pane, "pane_id": pane, "window": "0", "window_id": windowID, "window_index": 0, "window_active": true, "active": true, "command": "codex", "window_name": "codex"}},
+			"agents":          []map[string]any{{"window_index": 0, "pane_target": pane, "kind": "codex", "status": "working", "status_observed_at": float64(time.Now().UnixNano()) / 1e9, "process_instance_id": "fixture:codex:1", "current": true, "window_active": true}},
+			"window_metadata": []map[string]any{window},
+		}}, nil
 	}
 	started, release := make(chan struct{}), make(chan struct{})
 	var startedOnce, releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(release) })
 	s.metadataEnrichmentFn = func([]string) (map[string]map[string]any, error) {
+		captured, err := info()
 		startedOnce.Do(func() { close(started) })
 		<-release
-		return info(), nil
+		return captured, err
 	}
 	topology, err := s.tmuxTopologySnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := info()["working"]
+	sessions, err := info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := sessions["working"]
 	initial["session_identity"] = goTmuxSessionIdentity("working", topology.identities["working"])
 	s.metadataPayload = map[string]any{"sessions": map[string]any{"working": initial}, "session_order": []string{"working"}, "topology_generation": topology.generation, "metadata_generation": uint64(1)}
 	s.metadataGeneration, s.metadataBuiltAt = 1, time.Now()
@@ -97,6 +115,15 @@ func TestAgentWindowMetadataRefreshBrowser(t *testing.T) {
 	mux.HandleFunc("/api/activity", s.activity)
 	mux.HandleFunc("/api/auto-approve", s.autoApprove)
 	mux.HandleFunc("/api/session-metadata", s.sessionMetadata)
+	mux.HandleFunc("/api/tabber-description", s.tabberDescription)
+	mux.HandleFunc("/fixture/hold", func(w http.ResponseWriter, r *http.Request) {
+		s.queueMetadataRefresh(false, topology.sessions, topology.identities, nil, topology.generation)
+		select {
+		case <-started:
+			jsonResponse(w, 200, map[string]any{"pending": true})
+		case <-r.Context().Done():
+		}
+	})
 	mux.HandleFunc("/fixture/expire", func(w http.ResponseWriter, r *http.Request) {
 		s.metadataMu.Lock()
 		s.metadataBuiltAt = time.Now().Add(-3 * goMetadataCacheTTL)
@@ -162,18 +189,50 @@ for flag in ('--headless=new','--no-sandbox','--disable-dev-shm-usage','--window
  options.add_argument(flag)
 options.add_argument('--user-data-dir='+sys.argv[2]+'/chrome')
 driver=webdriver.Chrome(service=Service(os.environ['CHROMEDRIVER_BIN']),options=options)
+
+def tabber_description(browser):
+ return browser.execute_script("""
+  const window = typeof transcriptMetadataState !== 'undefined'
+    && transcriptMetadataState.payload.sessions?.working?.window_metadata?.[0];
+  const row = document.querySelector('.file-tree-row[data-tabber-type="normal"][data-tabber-session="working"][data-tabber-window="0"]');
+  return window && row && {id:window.window_id, model:window.description,
+    rendered:row.querySelector('.tabber-normal-description')?.textContent.trim() || '',
+    generation:transcriptMetadataState.generation};
+ """)
+
 try:
  driver.get(sys.argv[1]+'/?tabs=working&layout=1')
  WebDriverWait(driver,15).until(lambda d:d.execute_script("return typeof applyAutoApprovePayload==='function' && typeof sessionAgentWindowStatusModel==='function' && document.querySelector('.pane-tab')!==null"))
  trace=[]
  failures=[]
  for phase in ('warm','refresh-pending','complete'):
+  if phase=='refresh-pending':
+   before=WebDriverWait(driver,15).until(tabber_description)
+   assert before['model']==before['rendered']=='Before save',before
+   saved=driver.execute_async_script("""
+    const [windowId, done] = arguments;
+    (async () => {
+      const hold = await fetch('/fixture/hold');
+      if (!hold.ok) throw new Error('metadata fixture did not hold the build');
+      const response = await fetch('/api/tabber-description', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({session:'working', window:'0', window_id:windowId, description:'After save'}),
+      });
+      return {status:response.status, body:await response.json()};
+    })().then(done,error=>done({error:String(error)}));
+   """,before['id'])
+   assert saved.get('status')==200 and saved['body']['description']=='After save',saved
+   driver.refresh()
+   reloaded=WebDriverWait(driver,15).until(tabber_description)
+   assert reloaded['generation']==before['generation'],reloaded
+   assert reloaded['model']==reloaded['rendered']=='After save',reloaded
   result=driver.execute_async_script('''
    const phase=arguments[0], done=arguments[arguments.length-1];
    (async()=>{
     if(phase==='refresh-pending') await fetch('/fixture/expire');
     const collector=await (await fetch('/fixture/sample')).json();
     if(phase==='complete') await fetch('/fixture/release');
+    const metadata=phase==='complete' ? await (await fetch('/api/session-metadata')).json() : null;
     const activity=await (await fetch('/api/activity')).json();
     const auto=await (await fetch('/api/auto-approve')).json();
     await fetchTabberActivity({visible:true,allowHidden:true});
@@ -186,7 +245,7 @@ try:
     const animation=dot?.getAnimations({subtree:true}).find(a=>a.animationName==='agent-status-spinner-rotate');
     let paint=[];
     if(animation){animation.pause();const duration=animation.effect.getTiming().duration;for(const fraction of [0,0.25,0.5,0.75]){animation.currentTime=duration*fraction;paint.push(getComputedStyle(dot,'::before').transform);}}
-    return {phase,collector,activity,auto,model,refresh,dom:tab?.outerHTML||'',animation:animation?.animationName,paint,tabberOpen:!!document.querySelector('#panel-__tabber__')};
+    return {phase,collector,metadata,activity,auto,model,refresh,dom:tab?.outerHTML||'',animation:animation?.animationName,paint,tabberOpen:!!document.querySelector('#panel-__tabber__')};
    })().then(done,error=>done({error:String(error),stack:error.stack}));
   ''',phase)
   trace.append(result)
@@ -200,6 +259,14 @@ try:
   if result['auto']['sessions']['working']['enabled'] or not result['tabberOpen']: failures.append((phase,'layout'))
   if phase=='refresh-pending' and not (result['activity']['cache']['stale'] and result['activity']['cache']['refreshing']): failures.append((phase,'barrier'))
   if phase=='complete' and (result['activity']['cache']['stale'] or result['activity']['cache']['generation']<=1): failures.append((phase,'publication'))
+  if phase=='complete':
+   snapshot=result['metadata']
+   window=snapshot['sessions']['working']['window_metadata'][0]
+   if (snapshot['metadata_generation'] < saved['body']['cache']['pending_identity']['generation']
+       or window.get('description')!='After save' or window.get('description_manual') is not True):
+    failures.append((phase,'published description',snapshot['metadata_generation'],window))
+   final=tabber_description(driver)
+   if not final or final['model']!='After save' or final['rendered']!='After save': failures.append((phase,'description',final))
  print(json.dumps(trace,sort_keys=True))
  assert not failures,failures
 finally:

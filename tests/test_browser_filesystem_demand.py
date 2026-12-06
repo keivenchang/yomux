@@ -4,7 +4,7 @@
 import pytest
 
 from tests.browser_helpers.browser_layout import browser, load_live_runtime_boot_fixture
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 pytestmark = [pytest.mark.browser, pytest.mark.socket]
 

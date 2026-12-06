@@ -24,19 +24,6 @@ import (
 	"github.com/keivenchang/yomux/internal/testsupport"
 )
 
-func nativeSettingsFixtureServer(t *testing.T) *server {
-	t.Helper()
-	testsupport.PreserveProductEnvironment(t)
-	for _, prefix := range []string{"YOMUX_", "YOLOMUX_"} {
-		for _, suffix := range []string{"SUMMARY_MODEL", "SUMMARY_EFFORT", "SUMMARY_SERVICE_TIER", "FILE_TRANSFER_MAX_BYTES", "UPLOAD_MAX_BYTES"} {
-			if err := os.Unsetenv(prefix + suffix); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	return &server{root: testsupport.RepoRoot(t), config: t.TempDir()}
-}
-
 func TestNativeSettingsMatchesRetainedContract(t *testing.T) {
 	s := nativeSettingsFixtureServer(t)
 	schema, err := s.nativeSettingsSchema()
@@ -84,6 +71,25 @@ func TestNativeSettingsMatchesRetainedContract(t *testing.T) {
 		}
 		if !reflect.DeepEqual(coerced, example.Coerced) {
 			t.Errorf("case %d coerced = %v; want %v", index, coerced, example.Coerced)
+		}
+	}
+}
+
+func TestNativeSettingsKeepsHalfSecondAutosaveDelay(t *testing.T) {
+	s := nativeSettingsFixtureServer(t)
+	schema, err := s.nativeSettingsSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The default is whole (6) but Preferences allows 0.5-second steps; saving must not round them away.
+	for _, test := range []struct{ saved, want float64 }{{0.5, 0.5}, {1.5, 1.5}, {2.5, 2.5}, {0.1, 0.5}, {7, 7}} {
+		coerced := []string{}
+		loaded, err := schema.sanitize(map[string]any{"editor": map[string]any{"autosave_delay_seconds": test.saved}}, &coerced)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := settingsObject(loaded["editor"])["autosave_delay_seconds"]; got != test.want {
+			t.Errorf("autosave delay %v saved as %v; want %v", test.saved, got, test.want)
 		}
 	}
 }

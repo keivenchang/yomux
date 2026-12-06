@@ -126,7 +126,7 @@ tools/run_bazel_tests.sh --jobs "$(getconf _NPROCESSORS_ONLN)"
 
 Options: `--jobs N` (default: online CPU count), `--memory-mb N`, `--target LABEL`, `--execution auto|native|qualified-native|docker`, `--cache=on|off`, `--reuse-test-results`, `--rerun-tests`, and Bazel arguments after `--`. Options that weaken the execution contract are rejected.
 
-`//:go_tests` covers Go unit and race suites for the server, capabilities, Finder, stats, fake LLM, and scheduler; Go binary, API, and Bazel action-environment contracts; Docker runtime contracts; Chromium Finder, editor, Differ, and YO!stats end-to-end tests; and agent-status integration. The command-server package runs as eight normal and eight race shards with the medium timeout class. The stats restart check keeps the last good snapshot from the current server generation across pending or retryable responses, uses a 15-second publication deadline, and keeps error bodies as failure evidence.
+`//:go_tests` covers Go unit and race suites for the server, capabilities, Finder, stats, fake LLM, and scheduler; Go binary, API, and Bazel action-environment contracts; Docker runtime contracts; Chromium Finder, editor, Differ, and YO!stats end-to-end tests; and agent-status integration. The command-server tests use eight lean shards and one shard for the Python-backed cases in each of the normal and race builds. The lean shards use generated locale catalogs and reuse test results across edits to the JS and CSS bundles. The stats restart check keeps the last good snapshot from the current server generation across pending or retryable responses, uses a 15-second publication deadline, and keeps error bodies as failure evidence.
 
 Docker mode:
 

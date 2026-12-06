@@ -16,10 +16,10 @@ import (
 // Build actions and self-update own private output trees. Development tooling
 // publishes into the shared checkout under its separate writer lease.
 func run(source, output string, check bool) error {
-	return runWithPolicy(source, output, check, false)
+	return runWithPolicy(source, output, check, false, false)
 }
 
-func runWithPolicy(source, output string, check, bazelOutput bool) error {
+func runWithPolicy(source, output string, check, bazelOutput, localesOnly bool) error {
 	if bazelOutput && !isBazelOutputPath(output) {
 		return fmt.Errorf("Bazel output publication must stay under bazel-out")
 	}
@@ -43,7 +43,11 @@ func runWithPolicy(source, output string, check, bazelOutput bool) error {
 			}
 		}
 	}
-	outputs, err := staticassets.Build(root)
+	build := staticassets.Build
+	if localesOnly {
+		build = staticassets.BuildLocales
+	}
+	outputs, err := build(root)
 	if err != nil {
 		return err
 	}
@@ -78,12 +82,13 @@ func main() {
 	output := flag.String("output-directory", "", "private generated output directory (required)")
 	check := flag.Bool("check", false, "fail if generated output differs")
 	bazelOutput := flag.Bool("bazel-output", false, "allow publication into Bazel's declared output tree")
+	localesOnly := flag.Bool("locales-only", false, "build the locale catalogs without JS or CSS")
 	flag.Parse()
 	if *output == "" || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "--output-directory is required; positional arguments are unsupported")
 		os.Exit(2)
 	}
-	if err := runWithPolicy(*source, *output, *check, *bazelOutput); err != nil {
+	if err := runWithPolicy(*source, *output, *check, *bazelOutput, *localesOnly); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -466,3 +466,15 @@ func TestNativeRequestLocalePreferenceUsesSavedLanguageAndValidatesCookies(t *te
 		t.Fatalf("malformed settings prevented default login shell: %v", err)
 	}
 }
+
+func TestTestAutosaveDelayIsOnlyAPositiveTestOverride(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		want  int
+	}{{"", 0}, {"0", 0}, {"-5", 0}, {"fast", 0}, {"100", 100}} {
+		t.Setenv("YOMUX_TEST_AUTOSAVE_DELAY_MS", test.value)
+		if got := testAutosaveDelayMs(); got != test.want {
+			t.Errorf("YOMUX_TEST_AUTOSAVE_DELAY_MS=%q gives %d; want %d", test.value, got, test.want)
+		}
+	}
+}

@@ -92,6 +92,11 @@ def synthetic_test_environment(overrides: Mapping[str, str] | None = None) -> di
         and key not in {"HOME", "TMPDIR", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "PYTHONPATH", "PYTHONHOME", "PYTHONPYCACHEPREFIX"}
     }
     environment["YOMUX_TEST_DISABLE_PRICING_REFRESH"] = "1"
+    # Test servers talk over loopback: compressing ~17 MB of static text per server is pure cost.
+    environment["YOMUX_TEST_DISABLE_STATIC_GZIP"] = "1"
+    # Browser tests wait for editor serialization and autosave; 100 ms instead of product delays.
+    # A test that needs the real delay passes YOMUX_TEST_AUTOSAVE_DELAY_MS="0" in its overrides.
+    environment["YOMUX_TEST_AUTOSAVE_DELAY_MS"] = "100"
     environment.update(overrides or {})
     for protected in (TEST_PROCESS_SCOPE_ENV, "YOMUX_NATIVE_SHORT_TMPDIR"):
         if protected in os.environ:

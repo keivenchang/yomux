@@ -165,13 +165,24 @@ filegroup(
 )
 
 filegroup(
-    name = "go_test_python_support",
+    name = "go_test_runtime_inputs",
     testonly = True,
     srcs = [
         "version.yaml",
-        ":developer_python_modules",
         ":runtime_assets",
         "//cmd/yomux-go:runtime_limits.json",
+    ],
+)
+
+filegroup(
+    name = "go_mock_client_inputs",
+    testonly = True,
+    srcs = [
+        "tools/mockers/claude.py",
+        "tools/mockers/codex.py",
+        "tools/mockers/common.py",
+        "tools/mockers/process_identity.py",
+        "tools/mockers/text_client_common.py",
     ],
 )
 
@@ -183,16 +194,39 @@ filegroup(
         "tools/generate_go_version.py",
         "tools/go_binary.py",
         "tools/instance_isolation.py",
-        "tools/mockers/claude.py",
-        "tools/mockers/codex.py",
-        "tools/mockers/common.py",
-        "tools/mockers/process_identity.py",
-        "tools/mockers/text_client_common.py",
         "tools/product_environment.py",
         "tools/product_namespace.json",
         "tools/tls_san.py",
         "tools/tmux_paths.py",
+        ":go_mock_client_inputs",
     ],
+)
+
+filegroup(
+    name = "go_cmd_lean_test_support_inputs",
+    testonly = True,
+    srcs = [
+        ":go_test_runtime_inputs",
+        "//internal/yoagent:builtin_files",
+    ],
+)
+
+frontend_assets(
+    name = "go_test_locale_assets",
+    srcs = [
+        "assets/runtime/locale-registry.json",
+        "static_src/pseudo-locale.json",
+    ] + glob(["static_src/locales/*.json"]),
+    locales_only = True,
+)
+
+runtime_tree(
+    name = "go_cmd_lean_test_support",
+    testonly = True,
+    srcs = [":go_cmd_lean_test_support_inputs"],
+    frontend = ":go_test_locale_assets",
+    runtime_groups = ["git_tmux"],
+    visibility = ["//visibility:public"],
 )
 
 filegroup(
@@ -200,9 +234,9 @@ filegroup(
     testonly = True,
     srcs = [
         "tests/fixtures/settings_native_contract.json",
-        ":go_test_python_support",
+        ":developer_python_modules",
+        ":go_cmd_lean_test_support_inputs",
         ":go_test_tool_inputs",
-        "//internal/yoagent:builtin_files",
     ],
 )
 
@@ -215,6 +249,62 @@ runtime_tree(
     visibility = ["//visibility:public"],
 )
 
+# Python imports of the stats interoperability fixture and the live mock clients.
+filegroup(
+    name = "go_stats_python_support",
+    testonly = True,
+    srcs = [
+        "tools/agent_comms/__init__.py",
+        "tools/agent_comms/codex_app_server.py",
+        "tools/agent_comms/exceptions.py",
+        "tools/agent_comms/json_rpc.py",
+        "tools/agent_comms/process_stream.py",
+        "tools/agent_comms/stream_events.py",
+        "tools/auth.py",
+        "tools/diagnostic_redaction.py",
+        "tools/filesystem/__init__.py",
+        "tools/filesystem/errors.py",
+        "tools/filesystem/exclusions.py",
+        "tools/filesystem/git_ops.py",
+        "tools/filesystem/io_ops.py",
+        "tools/filesystem/listing.py",
+        "tools/filesystem/paths.py",
+        "tools/filesystem/search.py",
+        "tools/infra/cache.py",
+        "tools/infra/common.py",
+        "tools/infra/host_partition.py",
+        "tools/infra/refresh_outcome.py",
+        "tools/infra/runtime_env.py",
+        "tools/infra/shared_config_lock.py",
+        "tools/local_services/__init__.py",
+        "tools/local_services/rpc.py",
+        "tools/polling_policy.py",
+        "tools/product_version.py",
+        "tools/prune_policy.py",
+        "tools/search/__init__.py",
+        "tools/search/file_index.py",
+        "tools/stats_current/__init__.py",
+        "tools/stats_current/browser_family.py",
+        "tools/stats_current/collectors.py",
+        "tools/stats_current/families.py",
+        "tools/stats_current/families_constants.py",
+        "tools/stats_current/family_values.py",
+        "tools/stats_current/identity.py",
+        "tools/stats_current/process_memory.py",
+        "tools/stats_current/resolution.py",
+        "tools/stats_current/storage.py",
+        "tools/stats_current/usage.py",
+        "tools/tmux/__init__.py",
+        "tools/tmux/process_group_ownership.py",
+        "tools/tmux/tmux_utils.py",
+        "tools/workspace/__init__.py",
+        "tools/workspace/locales.py",
+        "tools/workspace/settings.py",
+        ":go_mock_client_inputs",
+        ":python_infra_bootstrap",
+    ],
+)
+
 filegroup(
     name = "go_stats_test_support_inputs",
     testonly = True,
@@ -222,7 +312,8 @@ filegroup(
         "tests/fixtures/current_model_usage/observed.claude.jsonl",
         "tests/fixtures/current_model_usage/observed.codex.jsonl",
         ":agent_status_prompt_fixtures",
-        ":go_cmd_test_support_inputs",
+        ":go_stats_python_support",
+        ":go_test_runtime_inputs",
     ],
 )
 

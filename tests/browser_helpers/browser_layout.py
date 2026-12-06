@@ -251,8 +251,13 @@ def browser_wait_timeout(timeout, worker=None):
     return max(requested, XDIST_BROWSER_WAIT_FLOOR_SECONDS)
 
 
+# Selenium polls every 0.5 s, so a wait that is not ready on its first check overshoots by up to half a
+# second. Browser tests wait thousands of times per gate; a 0.1 s poll keeps that overshoot small.
+BROWSER_WAIT_POLL_SECONDS = 0.1
+
+
 class WebDriverWait(SeleniumWebDriverWait):
-    def __init__(self, driver, timeout, poll_frequency=0.5, ignored_exceptions=None):
+    def __init__(self, driver, timeout, poll_frequency=BROWSER_WAIT_POLL_SECONDS, ignored_exceptions=None):
         # `-n auto` starts one Chrome per worker. A five-second assertion budget is enough for an
         # isolated browser but randomly expires before an unrelated fixture gets CPU under the full
         # pool. Keep local focused tests fast while giving xdist one shared, still-bounded floor.
@@ -470,6 +475,27 @@ def register_browser_new_document_script(driver, source: str, *, reset_after_tes
             driver._yomux_test_script_ids = identifiers
         identifiers.append((driver.current_window_handle, identifier))
     return identifier
+
+
+def start_with_empty_session_storage(driver) -> str:
+    """Give the next page this test opens an empty sessionStorage, as a fresh server's page gets.
+
+    The worker's browser keeps one tab, and a tab keeps sessionStorage across navigations to one origin;
+    the profile reset's Storage.clearDataForOrigin does not reach it. That never mattered while every test
+    had its own server, since each server is a new origin. A server shared between tests repeats its origin,
+    so without this a page would inherit the previous test's browser client id and Tabber item activity.
+    The token is unique per call, so only the first top-level document of this test clears: later
+    documents, including same-origin frames, keep what the page stored in the meantime.
+    """
+    token = uuid.uuid4().hex
+    return register_browser_new_document_script(driver, f"""
+        try {{
+          if (window === window.top && sessionStorage.getItem('yomux.test.sessionToken') !== '{token}') {{
+            sessionStorage.clear();
+            sessionStorage.setItem('yomux.test.sessionToken', '{token}');
+          }}
+        }} catch (_) {{}}
+    """)
 
 
 def remove_browser_new_document_script(driver, identifier: str, *, window_handle: str | None = None):
@@ -3580,6 +3606,9 @@ def render_browser_boot_scenario(scenario: BrowserBootScenario) -> str:
           window.__fixtureAutoApprovePayload = {json.dumps(auto_approve_payload, separators=(",", ":")) if auto_approve_payload is not None else "null"};
           window.__fixtureHoldAutoApprove = {json.dumps(bool(hold_auto_approve))};
           window.__fixtureStatsOnly = {json.dumps(bool(stats_only))};
+          // Stats-only pages model a server without YO!share. With the client left in place the page
+          // polls /api/share every 1.5 s, the fixture rejects it, and any page open that long logs an error.
+          if (window.__fixtureStatsOnly) window.YOmuxShare = undefined;
           window.__fixtureReleaseAutoApprove = null;
           window.__fixtureYoagentChatMode = {json.dumps(yoagent_chat_mode)};
           window.__fixtureBackgroundStatusPayload = {json.dumps(background_status_payload, separators=(",", ":")) if background_status_payload is not None else "null"};
@@ -3964,7 +3993,11 @@ def start_native_go_boot_proxy(browser, native_server, scenario: BrowserBootScen
 
     proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NativeGoBootProxyHandler)
     proxy.daemon_threads = True
-    thread = threading.Thread(target=proxy.serve_forever, name="native-go-boot-proxy", daemon=True)
+    # serve_forever checks for shutdown every poll_interval (default 0.5 s), so every browser test
+    # teardown waited about 0.25 s here on average. A short interval makes shutdown prompt.
+    thread = threading.Thread(
+        target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, name="native-go-boot-proxy", daemon=True,
+    )
     proxy._yomux_thread = thread
     thread.start()
     browser._yomux_native_go_boot_proxy = proxy

@@ -4,7 +4,7 @@
 from PIL import Image
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import BROWSER_WAIT_HELPER_SOURCE, load_dockview_runtime_boot_fixture, select_current_value
@@ -557,7 +557,8 @@ def test_html_preview_image_push_refreshes_in_place_and_reconciles_when_visible(
         },{timeoutMs:15000,description:'initial HTML image and external SVG use'});
         const frame=htmlEditorPreviewFrame(panel);
         await syncServerWatchRoots({immediate:true,force:true});
-        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight,
+        await window.__yomuxTestWaitFor(()=>serverWatchRootsState.registered && !serverWatchRootsState.inFlight
+          && serverWatchRootsState.timer === null && Object.keys(serverWatchRootsState.pendingOptions).length === 0,
           {timeoutMs:10000,description:'HTML preview media roots registered'});
         const doc=frame._htmlPreviewDocument;
         window.__htmlRefreshFrame=frame;window.__htmlRefreshDocument=doc;

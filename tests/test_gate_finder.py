@@ -2,7 +2,7 @@ from __future__ import annotations
 
 
 import pytest
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tools import static_build
 from tests.browser_helpers.browser_console import assert_only_expected_browser_warning

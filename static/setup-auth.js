@@ -57,7 +57,13 @@ function setWaitingStatus(text) {
   setupStatus.append(dots);
 }
 
+// Submitting the first-admin form creates the account before its redirect (and login cookie) reach
+// the browser. A poll that lands in between must not reload the page, which would cancel that redirect.
+let setupSubmitting = false;
+document.getElementById('setupForm')?.addEventListener('submit', () => { setupSubmitting = true; });
+
 async function checkAuthSetup() {
+  if (setupSubmitting) return;
   try {
     const response = await fetch('/api/auth-setup', {cache: 'no-store'});
     if (!response.ok) {
@@ -65,6 +71,7 @@ async function checkAuthSetup() {
       return;
     }
     const payload = await response.json();
+    if (setupSubmitting) return;
     if (payload.setup_required === false) {
       if (setupStatus) setupStatus.textContent = SETUP_STRINGS.authUpdated;
       window.location.reload();

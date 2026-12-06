@@ -5,7 +5,7 @@ import json
 
 import pytest
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_console import assert_only_expected_browser_warning
 from tests.gate_harness import run_fixture_cleanup_phases

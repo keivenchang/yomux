@@ -43,7 +43,7 @@ func TestAllowsDeclaredBazelOutputTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "static_src", "build-manifest.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := runWithPolicy(root, output, false, true)
+	err := runWithPolicy(root, output, false, true, false)
 	if err == nil || !strings.Contains(err.Error(), "empty asset manifest") {
 		t.Fatalf("Bazel output policy did not reach asset validation: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestBazelOutputPolicyRejectsCheckoutPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "static_src", "build-manifest.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := runWithPolicy(root, filepath.Join(root, "static"), false, true)
+	err := runWithPolicy(root, filepath.Join(root, "static"), false, true, false)
 	if err == nil || !strings.Contains(err.Error(), "must stay under bazel-out") {
 		t.Fatalf("Bazel output policy accepted a checkout destination: %v", err)
 	}

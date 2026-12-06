@@ -17,7 +17,8 @@ from PIL import Image
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.saved_file import disk_text
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import browser_auth_yaml, new_chrome_driver, remove_browser_test_new_document_scripts
@@ -237,7 +238,7 @@ printf %s "$pdf" | /usr/bin/base64 -d > "$3/texput.pdf"
         assert published_pdf(browser, 3) == {'status': 200, 'pdf': encoded}
         _share_mode(guest, 'edit')
         _share_type(guest, 'Z')
-        WebDriverWait(guest, 10).until(lambda _: 'Z' in source.read_text(encoding='utf-8'))
+        WebDriverWait(guest, 10).until(lambda _: 'Z' in (disk_text(source) or ''))
         assert published_pdf(browser, 2) == {'status': 200, 'pdf': edited_pdf}
         _share_mode(guest, 'preview')
         assert published_pdf(guest, 2) == {'status': 200, 'pdf': edited_pdf}
@@ -890,7 +891,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         """)
         _share_type(guests[0], 'one')
         _share_type(guests[1], 'two')
-        WebDriverWait(guests[0], 10).until(lambda _: 'one' in path.read_text() and 'two' in path.read_text())
+        WebDriverWait(guests[0], 10).until(lambda _: 'one' in (disk_text(path) or '') and 'two' in (disk_text(path) or ''))
         _expand_share(browser, default_name)
         browser.execute_async_script("refreshShareManager().then(arguments[arguments.length - 1]);")
         assert len(browser.find_elements(By.CSS_SELECTOR, '[data-share-peers] .share-peer-connected')) == 2
@@ -1080,7 +1081,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
                 """, surface, previous, priority)
         guests[0].find_element(By.CSS_SELECTOR, '.file-editor-panel .cm-content').click()
         native_logical_key(guests[0], 'z', modifiers=(native_editor_modifier(guests[0]),))
-        WebDriverWait(guests[0], 10).until(lambda _: 'one' not in path.read_text() and 'two' in path.read_text())
+        WebDriverWait(guests[0], 10).until(lambda _: 'one' not in (disk_text(path) or '') and 'two' in (disk_text(path) or ''))
         browser.execute_script("setFileEditorViewMode(arguments[0],'split',arguments[1])",str(path),opened['item'])
         WebDriverWait(browser,10).until(lambda d:d.execute_script("const panel=panelNodes.get(arguments[0]);return panel._pmView?.editable && panel._pmView.dom.textContent.includes('shared')",opened['item']))
         browser.execute_script("""
@@ -1100,7 +1101,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         WebDriverWait(browser,10).until(lambda d:d.execute_script('return window.__shareBlameApplied'))
         assert browser.execute_script("const panel=panelNodes.get(arguments[0]);return panel._cmView===window.__sharedHostView && panel._shareConnection.pending()>0 && panel._cmView.state.doc.toString().includes('host')",opened['item'])
         browser.execute_script("window.__hostHold=false;for(const release of window.__hostPendingFetch.splice(0))release();")
-        WebDriverWait(browser,10).until(lambda _: 'host' in path.read_text())
+        WebDriverWait(browser,10).until(lambda _: 'host' in (disk_text(path) or ''))
         WebDriverWait(browser,10).until(lambda d:d.execute_script("return panelNodes.get(arguments[0]).querySelector('.file-editor-preview-pane-panel').textContent.includes('host')",opened['item']))
         _open_share_manager(browser)
         guest = guests[0]
@@ -1292,7 +1293,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         _select_guest_tab(guest, 'other.dot')
         assert guest.find_element(By.CSS_SELECTOR, '.share-sidebar-chat').is_displayed()
         guest.execute_script("window.__shareHold=false;for(const release of window.__shareHeld.splice(0))release();")
-        WebDriverWait(guest, 10).until(lambda _: path.read_text().count('retained') == 1)
+        WebDriverWait(guest, 10).until(lambda _: (disk_text(path) or '').count('retained') == 1)
         _select_guest_tab(guest, 'shared.md')
         guest.execute_cdp_cmd('Network.enable', {})
         guest.execute_cdp_cmd('Network.emulateNetworkConditions', {'offline':True,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
@@ -1303,7 +1304,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         finally:
             guest.execute_cdp_cmd('Network.emulateNetworkConditions', {'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
         WebDriverWait(browser, 10).until(lambda d: d.find_element(By.CSS_SELECTOR, count).text == '1 / 2 guests')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text().count('offline') == 1)
+        WebDriverWait(guest, 10).until(lambda _: (disk_text(path) or '').count('offline') == 1)
         for filename in ('other.dot', 'shared.md'):
             for checked in (False, True):
                 _set_share_tab(browser, default_name, filename, checked)
@@ -1467,7 +1468,7 @@ def test_scoped_guests_coedit_chat_reconnect_switch_and_recover(browser, isolate
         _toggle_host_permission(browser, str(path))
         WebDriverWait(guest, 10).until(_share_editor)
         _share_type(guest, 'upgraded')
-        WebDriverWait(guest, 10).until(lambda _: 'upgraded' in path.read_text())
+        WebDriverWait(guest, 10).until(lambda _: 'upgraded' in (disk_text(path) or ''))
         # Hold the actual draft POST and background readers so a clean poll
         # cannot import the external text before the conflicting draft arrives.
         for driver, endpoint, host_path in (

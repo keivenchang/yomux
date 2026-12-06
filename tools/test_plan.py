@@ -51,11 +51,23 @@ BAZEL_GO_BROWSER_TESTS: Final[tuple[str, ...]] = (
 # These nodes are deliberately promoted within pytest collection so xdist can
 # start the longest units first. Static phase catalogs consume this same order;
 # otherwise a lane's argv and its runtime collection disagree about owner order.
+# Ordered by setup + call + teardown seconds in a 20-worker gate (2026-12-05): each
+# takes 30-115 s, so one started last would hold its worker after the rest finish.
 SLOWEST_FIRST_TESTS: Final[tuple[str, ...]] = (
-    "tests/test_browser_dockview.py::test_dockview_wrapped_tab_rows_share_one_control_reserved_flex_grid",
-    "tests/test_browser_dockview.py::test_differ_reopen_keeps_dragged_file_tab_home",
-    "tests/test_browser_layout.py::test_mock_agent_prompt_payload_renders_ask_attention_in_live_browser",
-    "tests/test_browser_dockview.py::test_dockview_yellow_window_ball_click_switches_and_acknowledges",
+    "tests/test_browser_ring_landing_verify.py::test_ring_landing_real_page_restart_and_zero_gap",
+    "tests/test_gate_findings.py::test_n4_live_source_revision_change_restarts_without_orphaning_old_backends",
+    "tests/test_browser_stats_widen.py::test_stats_area_legend_key_is_a_thick_block",
+    "tests/test_share_browser.py::test_scoped_guests_coedit_chat_reconnect_switch_and_recover",
+    "tests/test_browser_ring_landing_verify.py::test_ring_landing_republishes_rebuildable_and_gaps_unrebuildable_owed_cells",
+    "tests/test_browser_dockview.py::test_cached_large_differ_does_not_block_terminal_activation",
+    "tests/test_browser_html_viewedit.py::test_shared_html_viewedit_keeps_accepting_clicks_across_repeated_mode_switches",
+    "tests/test_share_workspace_browser.py::test_shared_markdown_viewedit_merges_with_textedit",
+    "tests/test_gate_tmux.py::test_go_tab_and_body_activation_coalesces_work_and_preserves_native_echo",
+    "tests/test_browser_html_viewedit.py::test_writable_guest_html_viewedit_merges_while_source_sync_is_held",
+    "tests/test_browser_editor.py::test_editor_search_hover_and_focus_preserve_selected_and_disabled_states",
+    "tests/test_share_workspace_browser.py::test_guest_normal_workspace_scope_theme_find_and_retained_draft",
+    "tests/test_gate_aged_state.py::test_browser_journey_error_gate_observes_fifteen_second_late_error",
+    "tests/test_gate_interaction.py::test_i3b_drag_render_panels_completes_every_layout_load_exactly_once",
     "tests/test_node_suite.py::test_node_layout_suite_passes",
 )
 SLOWEST_FIRST_RANK: Final[dict[str, int]] = {

@@ -149,7 +149,10 @@ def test_codex_capacity_live_composer_in_private_tmux(monkeypatch, tmp_path, sce
             sent = tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "continue", "Enter")
             assert sent.returncode == 0, sent.stderr
             if scenario == "pending":
-                detected = classify_mockcase_until({"pane_target": session, "agent_kind": "codex"}, "input-draft", include_composer=True, expected_composer_key="draft")
+                detected = classify_mockcase_until(
+                    {"pane_target": session, "agent_kind": "codex"}, "input-draft", include_composer=True,
+                    expected_composer_key="draft", expected_composer_text="continue",
+                )
                 assert detected.composer.text.strip() == "continue"
                 sent = tmux_cmd(tmux_binary, socket_path, "send-keys", "-t", session, "Enter")
                 assert sent.returncode == 0, sent.stderr
@@ -284,14 +287,16 @@ def case_agent(case):
     return "codex"
 
 
-def classify_mockcase_until(target, expected_screen_key, *, timeout=3, expected_composer_key=None, **kwargs):
+def classify_mockcase_until(target, expected_screen_key, *, timeout=3, expected_composer_key=None, expected_composer_text=None, **kwargs):
     deadline = time.time() + timeout
     last_state = None
     while time.time() < deadline:
         last_state = classify_agent_pane(target, **kwargs)
         screen_matches = last_state.screen["key"] == expected_screen_key
         composer_matches = expected_composer_key is None or last_state.composer.key == expected_composer_key
-        if screen_matches and composer_matches:
+        # A typed draft is echoed a few characters at a time; a partial draft is not the draft yet.
+        text_matches = expected_composer_text is None or last_state.composer.text.strip() == expected_composer_text
+        if screen_matches and composer_matches and text_matches:
             return last_state
         time.sleep(0.1)
     return last_state or classify_agent_pane(target, **kwargs)

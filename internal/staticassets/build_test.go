@@ -13,6 +13,7 @@ import (
 	"github.com/keivenchang/yomux/internal/atomicfile"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -45,6 +46,23 @@ func TestFixedAssetContract(t *testing.T) {
 	}
 	if err := readJSON(filepath.Join(root, "tests", "fixtures", "static_assets_contract.json"), &contract); err != nil {
 		t.Fatal(err)
+	}
+	localeOutputs, err := BuildLocales(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedLocales := 0
+	for name := range contract.SHA256 {
+		if !strings.HasPrefix(name, "locales/") {
+			continue
+		}
+		expectedLocales++
+		if !bytes.Equal(localeOutputs[name], outputs[name]) {
+			t.Errorf("locale-only build differs at %s", name)
+		}
+	}
+	if len(localeOutputs) != expectedLocales {
+		t.Fatalf("locale-only output count = %d, want %d", len(localeOutputs), expectedLocales)
 	}
 	expected := contract.SHA256
 	if len(contract.Baseline["source_commit"]) != 40 || len(contract.Baseline["builder_blob"]) != 40 {

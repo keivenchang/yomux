@@ -17,7 +17,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
@@ -171,17 +171,23 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
         const elapsed=performance.now()-started;
         const pingStarted=performance.now();
         const ping=fetch('/api/ping').then(response=>{if(!response.ok)throw new Error('ping failed');return performance.now()-pingStarted;});
-        const terminal=terminals.get('1');
+        // Moving the terminal into the right pane can replace its socket. Probe the socket that is
+        // open now; a reference taken before the move may already be closing.
+        await window.__yomuxTestWaitFor(()=>terminals.get('1')?.socket?.readyState===WebSocket.OPEN,{timeoutMs:10000});
+        const socket=terminals.get('1').socket;
         const terminalStarted=performance.now();
         const terminalLatency=new Promise((resolve,reject)=>{
           let output='';
-          const timeout=setTimeout(()=>{terminal.socket.removeEventListener('message',receive);reject(new Error('terminal response timeout'));},5000);
+          const timeout=setTimeout(()=>{
+            socket.removeEventListener('message',receive);
+            reject(new Error(`terminal response timeout: socket state ${socket.readyState}, still current ${terminals.get('1')?.socket===socket}`));
+          },5000);
           function receive(event){
             output+=typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-            if(output.includes('DIFFERPONG')){clearTimeout(timeout);terminal.socket.removeEventListener('message',receive);resolve(performance.now()-terminalStarted);}
+            if(output.includes('DIFFERPONG')){clearTimeout(timeout);socket.removeEventListener('message',receive);resolve(performance.now()-terminalStarted);}
           }
-          terminal.socket.addEventListener('message',receive);
-          terminal.socket.send(JSON.stringify({type:'input',data:'printf "DIFFER%s" PONG\\r'}));
+          socket.addEventListener('message',receive);
+          socket.send(JSON.stringify({type:'input',data:'printf "DIFFER%s" PONG\\r'}));
         });
         const [ping_ms,terminal_ms]=await Promise.all([ping,terminalLatency]);
         // The Differ draws in stages. Read the payload and the text together once its drawing finishes.

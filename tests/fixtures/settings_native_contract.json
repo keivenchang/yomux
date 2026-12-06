@@ -1358,7 +1358,7 @@
       "requires_confirmation": false,
       "section": "editor",
       "sensitivity": "normal",
-      "type": "integer",
+      "type": "number",
       "units": "seconds",
       "write_role": "admin"
     },
@@ -7468,7 +7468,7 @@
         },
         "editor": {
           "autosave": false,
-          "autosave_delay_seconds": 10,
+          "autosave_delay_seconds": 9.5,
           "blame_all_lines": false,
           "ensure_final_newline_on_save": false,
           "trim_trailing_whitespace_on_save": false,

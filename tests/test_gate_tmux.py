@@ -655,20 +655,41 @@ def _run_go_tab_and_body_activation(browser, isolated_dev_server_factory, mode="
         browser.execute_async_script("const done=arguments[arguments.length-1]; requestAnimationFrame(() => requestAnimationFrame(() => done(true)));")
         browser.execute_script(
             r"""
-            const probe = window.__activationProbe = {samples: [], disposables: [], originals: [], echoes: new Map(), metadataTabStripRefreshes: [], metadataTabberTreeRefreshes: []};
+            const probe = window.__activationProbe = {samples: [], disposables: [], originals: [], echoes: new Map(), metadataTabStripRefreshes: [], metadataTabberTreeRefreshes: [], activeMetadataCalls: []};
             const now = () => performance.now();
-            for (const name of ['applyLayoutSlots', 'refreshTabberPanels', 'syncTabberTreeActiveSelection', 'syncTabberTreeLayoutState', 'scheduleTabberTreeLayoutStateSync', 'renderPaneTabStrips', 'refreshTerminal', 'dockviewRefreshTabs', 'dockviewBeginTabPointerDrag', 'captureDockviewPaneBeforeDetach', 'capturePaneViewState', 'dockviewCommitPanelActivation', 'activateTab', 'setFocusedTerminal', 'focusTerminalDom', 'closeOtherSessionPopovers', 'dockviewRootBoundaryEdgesAtPoint']) {
+            for (const name of ['applyLayoutSlots', 'refreshTabberPanels', 'syncTabberTreeActiveSelection', 'syncTabberTreeLayoutState', 'scheduleTabberTreeLayoutStateSync', 'renderPaneTabStrips', 'renderPaneTabStripsMeasured', 'updatePaneTabStrip', 'reconcilePaneTabChildren', 'refreshTerminal', 'dockviewRefreshTabs', 'dockviewSyncMountedPanels', 'dockviewBeginTabPointerDrag', 'captureDockviewPaneBeforeDetach', 'capturePaneViewState', 'dockviewCommitPanelActivation', 'activateTab', 'setFocusedTerminal', 'focusTerminalDom', 'closeOtherSessionPopovers', 'dockviewRootBoundaryEdgesAtPoint']) {
               const original = eval(name);
               const wrapper = (...args) => {
                 const started = now();
                 const metadataTabStripRefresh = name === 'renderPaneTabStrips' && args[0]?.deferDuringTerminalActivation === true;
                 const metadataTabberTreeRefresh = name === 'scheduleTabberTreeLayoutStateSync' && args[0]?.refreshTree === true;
                 const activationPending = Boolean(dockviewLayoutState.tabActivationPerf);
-                try { return original(...args); }
+                const call = {name, nestedCalls: []};
+                if (name === 'syncTabberTreeActiveSelection') call.modelOnly = args[1]?.modelOnly === true;
+                for (const active of probe.activeMetadataCalls) active.nestedCalls.push(call);
+                if (metadataTabStripRefresh || metadataTabberTreeRefresh) {
+                  call.at = started;
+                  call.activationPending = activationPending;
+                  probe.activeMetadataCalls.push(call);
+                }
+                let result;
+                try {
+                  result = original(...args);
+                  return result;
+                }
                 finally {
                   const elapsed = now()-started;
-                  if (metadataTabStripRefresh) probe.metadataTabStripRefreshes.push({at: started, elapsedMs: elapsed, activationPending});
-                  if (metadataTabberTreeRefresh) probe.metadataTabberTreeRefreshes.push({at: started, elapsedMs: elapsed, activationPending});
+                  call.result = result;
+                  if (metadataTabStripRefresh) {
+                    call.elapsedMs = elapsed;
+                    probe.metadataTabStripRefreshes.push(call);
+                    probe.activeMetadataCalls.pop();
+                  }
+                  if (metadataTabberTreeRefresh) {
+                    call.elapsedMs = elapsed;
+                    probe.metadataTabberTreeRefreshes.push(call);
+                    probe.activeMetadataCalls.pop();
+                  }
                   const sample=probe.samples.at(-1);
                   if (sample) {
                     (sample.work ||= []).push({name, at:started, ms:elapsed});
@@ -848,8 +869,15 @@ def _run_go_tab_and_body_activation(browser, isolated_dev_server_factory, mode="
         metadata_tab_strip_refreshes = browser.execute_script("return window.__activationProbe.metadataTabStripRefreshes;")
         metadata_tabber_tree_refreshes = browser.execute_script("return window.__activationProbe.metadataTabberTreeRefreshes;")
         if mode == "tabber":
-            assert all(not refresh["activationPending"] or refresh["elapsedMs"] < 2 for refresh in metadata_tab_strip_refreshes), metadata_tab_strip_refreshes
-            assert all(not refresh["activationPending"] or refresh["elapsedMs"] < 2 for refresh in metadata_tabber_tree_refreshes), metadata_tabber_tree_refreshes
+            pending_tab_strips = [refresh for refresh in metadata_tab_strip_refreshes if refresh["activationPending"]]
+            pending_tabber_trees = [refresh for refresh in metadata_tabber_tree_refreshes if refresh["activationPending"]]
+            real_tab_strip_renderers = {"dockviewRefreshTabs", "dockviewSyncMountedPanels", "updatePaneTabStrip", "reconcilePaneTabChildren"}
+            assert all(refresh["result"] is False for refresh in pending_tab_strips), pending_tab_strips
+            assert all(any(call["name"] == "renderPaneTabStripsMeasured" and call["result"] is False for call in refresh["nestedCalls"]) for refresh in pending_tab_strips), pending_tab_strips
+            assert all(not any(call["name"] in real_tab_strip_renderers for call in refresh["nestedCalls"]) for refresh in pending_tab_strips), pending_tab_strips
+            assert all(refresh["result"] is False for refresh in pending_tabber_trees), pending_tabber_trees
+            assert all(any(call["name"] == "syncTabberTreeActiveSelection" and call["modelOnly"] for call in refresh["nestedCalls"]) for refresh in pending_tabber_trees), pending_tabber_trees
+            assert all(not any(call["name"] in {"refreshTabberPanels", "syncTabberTreeLayoutState"} for call in refresh["nestedCalls"]) for refresh in pending_tabber_trees), pending_tabber_trees
             for refreshes in (metadata_tab_strip_refreshes, metadata_tabber_tree_refreshes):
                 deferred = [refresh for refresh in refreshes if refresh["activationPending"]]
                 flushed = [refresh for refresh in refreshes if not refresh["activationPending"]]

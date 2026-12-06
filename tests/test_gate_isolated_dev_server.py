@@ -25,6 +25,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from http import HTTPStatus
 from pathlib import Path
@@ -154,6 +155,26 @@ def test_server_output_drains_after_readiness_without_blocking_child():
     finally:
         if process.poll() is None:
             process.kill()
+        finish_server_output(process, output, reader)
+
+
+def test_serving_line_in_the_same_chunk_as_the_line_before_it_is_seen():
+    # The Go server prints the first-run setup link and its serving line back to back. A reader that
+    # waits for the pipe to become readable again after each readline never sees the second line.
+    program = (
+        "import sys, time; sys.stdout.write('setup link\\nYOmux Go backend version=test addr=127.0.0.1:1234 scheme=http\\n'); "
+        "sys.stdout.flush(); time.sleep(30)"
+    )
+    process = subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True)
+    output = []
+    reader = None
+    try:
+        started = time.monotonic()
+        reader = wait_until_serving(process, 1234, output, timeout_seconds=10)
+        assert time.monotonic() - started < 5
+        assert output[:2] == ['setup link', 'YOmux Go backend version=test addr=127.0.0.1:1234 scheme=http']
+    finally:
+        process.kill()
         finish_server_output(process, output, reader)
 
 # Every writable location the instance is told about, and the `BuildPaths` attribute that owns it.

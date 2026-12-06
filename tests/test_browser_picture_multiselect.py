@@ -15,13 +15,13 @@ from contextlib import contextmanager
 
 import pytest
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.saved_file import wait_saved_text
+from tests.browser_helpers.browser_layout import WebDriverWait, start_with_empty_session_storage
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.image_cases import GIF, JPEG, PNG, WEBP
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key
 from tests.browser_helpers.native_pointer import CdpDragSpy, cdp_drag_hold, cdp_release, settle_native_frames
-from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
 
 
 pytestmark = pytest.mark.browser
@@ -268,6 +268,7 @@ def _press_key(browser, key):
 def _open_workspace(browser, server, request, documents, finder_root=None):
     """Open *documents* ([(path, mode)]) side by side, with Finder at *finder_root* when given."""
     request.addfinalizer(lambda: _leave_page(browser))
+    start_with_empty_session_storage(browser)
     browser.get(server.base_url)
     WebDriverWait(browser, 20).until(lambda driver: driver.execute_script(
         "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && "
@@ -442,18 +443,7 @@ class Workspace:
 
     def wait_saved(self, expected, path=None):
         """Wait for autosave alone to write *expected*; nothing here saves explicitly."""
-        path = path or self.path
-        last = None
-
-        def saved(_driver):
-            nonlocal last
-            last = path.read_text(encoding='utf-8')
-            return last == expected
-
-        try:
-            WebDriverWait(self.browser, 15).until(saved)
-        except TimeoutException as error:
-            raise AssertionError(f'{path.name} on disk should be {expected!r}; autosave left {last!r}') from error
+        wait_saved_text(self.browser, path or self.path, expected)
 
     def wait_order(self, alts, item=None):
         """ViewEdit shows exactly these pictures, in this order."""
@@ -515,9 +505,8 @@ def native_drag(browser, start, end, *, steps, modifiers=0):
             cdp_release(browser, end, modifiers=modifiers)
 
 
-def _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, label, **options):
-    server = isolated_dev_server_factory(f'multiselect-{label}-{fmt}-{mode}')
-    return Workspace(browser, server, request, tmp_path, fmt, mode, **options)
+def _workspace(browser, picture_server, tmp_path, request, fmt, mode, **options):
+    return Workspace(browser, picture_server, request, tmp_path, fmt, mode, **options)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -541,8 +530,8 @@ GESTURES = [
 
 @pytest.mark.parametrize(('steps', 'expected'), GESTURES)
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_selection_gestures(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, steps, expected):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'select')
+def test_selection_gestures(browser, picture_server, tmp_path, request, fmt, mode, steps, expected):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     for step in steps:
         if step[0] == 'click':
             work.press(step[1], step[2])
@@ -559,8 +548,8 @@ def test_selection_gestures(browser, isolated_dev_server_factory, tmp_path, requ
 
 
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_shift_click_on_text_still_extends_the_text_range(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'shift-text')
+def test_shift_click_on_text_still_extends_the_text_range(browser, picture_server, tmp_path, request, fmt, mode):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.press_text(2)
     work.press_text(8, ('shift',))
     work.wait_selected([])
@@ -577,8 +566,8 @@ def test_shift_click_on_text_still_extends_the_text_range(browser, isolated_dev_
 
 @pytest.mark.parametrize('key', ['Delete', 'Backspace'])
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_delete_removes_every_selected_picture_in_one_undo_step(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, key):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'delete')
+def test_delete_removes_every_selected_picture_in_one_undo_step(browser, picture_server, tmp_path, request, fmt, mode, key):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.select([0, 2])
     native_logical_key(browser, key)
     work.settled(_without(fmt, [0, 2]), [], 2)
@@ -586,8 +575,8 @@ def test_delete_removes_every_selected_picture_in_one_undo_step(browser, isolate
 
 
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_typing_replaces_every_selected_picture_with_the_text(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'typing')
+def test_typing_replaces_every_selected_picture_with_the_text(browser, picture_server, tmp_path, request, fmt, mode):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.select([0, 2])
     native_logical_key(browser, 'x')
     work.settled(_without(fmt, [0, 2], 'x'), [], 2)
@@ -608,8 +597,8 @@ DRAGS = [
 @pytest.mark.parametrize(('operation', 'selected', 'grab', 'alt'), DRAGS)
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
 def test_drag_within_the_document_moves_or_copies_every_selected_picture(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, operation, selected, grab, alt):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'drag')
+        browser, picture_server, tmp_path, request, fmt, mode, operation, selected, grab, alt):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.select(list(selected))
     start = work.points()[PICTURES[grab][0]]
     end = _probe(browser, 'textPoint', work.item, fmt, 6)
@@ -635,9 +624,9 @@ def test_drag_within_the_document_moves_or_copies_every_selected_picture(
 @pytest.mark.parametrize('target_fmt', ['md', 'html'])
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
 def test_drag_into_another_tab_copies_every_selected_picture(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, target_fmt):
+        browser, picture_server, tmp_path, request, fmt, mode, target_fmt):
     target_text = 'Target text here.' if target_fmt == 'md' else '<p id=second>Target text here.</p>'
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, f'cross-{target_fmt}',
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode,
                       extra_documents=[(f'dst/target.{target_fmt}', target_text)])
     [target_item] = work.extra_items
     work.ready(target_item, target_fmt, 0)
@@ -665,8 +654,8 @@ FINDER_TARGETS = [pytest.param('folder', 'out', id='folder-row'), pytest.param('
 @pytest.mark.parametrize(('target', 'row_name'), FINDER_TARGETS)
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
 def test_drag_onto_finder_saves_every_selected_picture(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, target, row_name):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, f'finder-{target}', finder=True)
+        browser, picture_server, tmp_path, request, fmt, mode, target, row_name):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode, finder=True)
     # A name already taken in the destination opens Save As for that picture only.
     destination = work.root / 'out' if target == 'folder' else work.root
     (work.root / 'row.png').write_bytes(PICTURES[0][2])
@@ -680,10 +669,13 @@ def test_drag_onto_finder_saves_every_selected_picture(
         WebDriverWait(browser, 5).until(lambda driver: driver.execute_script('return window.__pms.held().active'))
         release()
     saved_first, saved_third = destination / 'p1.png', destination / 'p3-2.jpg'
+    # A saved file exists, empty, before its bytes arrive, so wait for the bytes themselves.
     try:
-        WebDriverWait(browser, 15).until(lambda _driver: saved_first.is_file() and saved_third.is_file())
+        WebDriverWait(browser, 15).until(lambda _driver: (
+            saved_first.is_file() and saved_first.read_bytes() == PICTURES[0][2]
+            and saved_third.is_file() and saved_third.read_bytes() == PICTURES[2][2]))
     except TimeoutException as error:
-        raise AssertionError(f'saved files {sorted(path.name for path in destination.iterdir())!r}; '
+        raise AssertionError(f'saved files {sorted((path.name, path.stat().st_size) for path in destination.iterdir())!r}; '
                              f'Save As prompts {browser.execute_script("return window.__pmsPrompts")!r}') from error
     assert saved_first.read_bytes() == PICTURES[0][2]
     assert saved_third.read_bytes() == PICTURES[2][2]
@@ -696,9 +688,9 @@ def test_drag_onto_finder_saves_every_selected_picture(
 
 
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_drag_out_to_the_system_carries_only_the_grabbed_picture(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode):
+def test_drag_out_to_the_system_carries_only_the_grabbed_picture(browser, picture_server, tmp_path, request, fmt, mode):
     """Chromium's DownloadURL drag data holds one file, so the OS receives the grabbed picture alone."""
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'os-drag')
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.select([0, 2])
     start = work.points()[PICTURES[2][0]]
     end = {'x': start['x'], 'y': start['y'] + 60}
@@ -731,8 +723,8 @@ def _copied_pictures(browser, work):
 @pytest.mark.parametrize('operation', ['copy', 'cut', 'copy-then-paste'])
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
 def test_copy_cut_and_paste_take_every_selected_picture_in_order(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, operation):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, 'clipboard')
+        browser, picture_server, tmp_path, request, fmt, mode, operation):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     work.select([0, 2])
     if operation == 'cut':
         result = browser.execute_script('return window.__pms.clipboard(arguments[0], arguments[1], "cut")', work.item, fmt)
@@ -806,8 +798,8 @@ MENU_CASES = [pytest.param(fmt, mode, action, id=f'{fmt}-{mode}-{action}')
 
 
 @pytest.mark.parametrize(('fmt', 'mode', 'action'), MENU_CASES)
-def test_context_menu_acts_on_every_selected_picture(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, action):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, f'menu-{action}')
+def test_context_menu_acts_on_every_selected_picture(browser, picture_server, tmp_path, request, fmt, mode, action):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode)
     browser.execute_script('window.__pms.recordDownloads()')
     work.select([0, 2])
     menu = _context_menu(browser, work, 2)
@@ -842,10 +834,10 @@ def test_context_menu_acts_on_every_selected_picture(browser, isolated_dev_serve
 
 @pytest.mark.parametrize('action', ['delete', 'cut', 'menu'])
 @pytest.mark.parametrize(('fmt', 'mode'), CELLS)
-def test_read_only_files_select_but_refuse_changes(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, action):
+def test_read_only_files_select_but_refuse_changes(browser, picture_server, tmp_path, request, fmt, mode, action):
     if os.geteuid() == 0:
         pytest.skip('root ignores file permissions')
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, f'readonly-{action}', writable=False)
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, mode, writable=False)
     browser.execute_script('window.__pms.recordStatus()')
     work.select([0, 2])
     if action == 'delete':
@@ -892,8 +884,8 @@ refreshSharedProseMirrorAccess(panel);
 
 @pytest.mark.parametrize('operation', ['delete', 'move'])
 def test_markdown_split_undoes_a_picture_change_textedit_cannot_take(
-        browser, isolated_dev_server_factory, tmp_path, request, operation):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, 'md', 'split', f'unmapped-{operation}')
+        browser, picture_server, tmp_path, request, operation):
+    work = _workspace(browser, picture_server, tmp_path, request, 'md', 'split')
     browser.execute_script(WATCH_STATUS, work.item)
     work.select([0, 2])
     # Every candidate document without the first picture's reference is rejected by the parser.
@@ -933,8 +925,8 @@ def _drag_group_into_textedit(browser, work, grab, selected, target_item, needle
 @pytest.mark.parametrize('operation', ['move', 'alt-copy'])
 @pytest.mark.parametrize('fmt', ['md', 'html'])
 def test_drag_into_textedit_of_the_same_file_moves_or_copies_every_selected_picture(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, operation):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, 'split', 'textedit-same')
+        browser, picture_server, tmp_path, request, fmt, operation):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, 'split')
     copy = operation == 'alt-copy'
     moved = (0, 2)
     _drag_group_into_textedit(browser, work, 2, moved, work.item, 'Target', 6, alt=copy)
@@ -951,8 +943,8 @@ def test_drag_into_textedit_of_the_same_file_moves_or_copies_every_selected_pict
 
 @pytest.mark.parametrize('fmt', ['md', 'html'])
 def test_drag_into_textedit_inside_a_selected_picture_changes_nothing(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt):
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, 'split', 'textedit-inside')
+        browser, picture_server, tmp_path, request, fmt):
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, 'split')
     # The first "p3" is the third picture's alt text: a point inside that picture's own source range.
     _drag_group_into_textedit(browser, work, 0, (0, 2), work.item, 'p3', 1)
     work.wait_document(work.original, pictures=4)
@@ -963,9 +955,9 @@ def test_drag_into_textedit_inside_a_selected_picture_changes_nothing(
 @pytest.mark.parametrize('target_fmt', ['md', 'html'])
 @pytest.mark.parametrize('fmt', ['md', 'html'])
 def test_drag_into_textedit_of_another_file_copies_every_selected_picture(
-        browser, isolated_dev_server_factory, tmp_path, request, fmt, target_fmt):
+        browser, picture_server, tmp_path, request, fmt, target_fmt):
     target_text = 'Target text here.' if target_fmt == 'md' else '<p id=second>Target text here.</p>'
-    work = _workspace(browser, isolated_dev_server_factory, tmp_path, request, fmt, 'split', f'textedit-cross-{target_fmt}',
+    work = _workspace(browser, picture_server, tmp_path, request, fmt, 'split',
                       extra_documents=[(f'dst/target.{target_fmt}', target_text)])
     [target_item] = work.extra_items
     work.ready(target_item, target_fmt, 0)

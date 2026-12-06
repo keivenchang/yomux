@@ -188,7 +188,8 @@ function commitCodeMirrorSource(panel, path) {
   const state = fileEditorPanelState(panel);
   if (!state || state.historical === true) return false;
   if (state._shareActive) { shareHostLocalChanged(panel, path); return true; }
-  const next = panel._cmView.state.doc.toString();
+  const doc = panel._cmView.state.doc;
+  const next = doc.toString();
   const preview = previewKindForPath(path) === 'html' && scheduleCodeMirrorSplitPreview(panel, path)
     ? fileEditorPanelPreviewPane(panel) : null;
   if (next === state.content) {
@@ -198,7 +199,10 @@ function commitCodeMirrorSource(panel, path) {
     }
     return true;
   }
-  handleFileEditorContentChanged(panel, path, next, {syntax: false, sourceSurface: 'text-editor', skipPreviewPanel: preview});
+  // Picture edits mirrored from ViewEdit serialize through CodeMirror. Keep any newer ViewEdit
+  // draft when publishing that mirror. A new TextEdit transaction has a different document.
+  const sourceSurface = doc === panel._pmSharedSourceDoc ? 'view-editor' : 'text-editor';
+  handleFileEditorContentChanged(panel, path, next, {syntax: false, sourceSurface, skipPreviewPanel: preview});
   return true;
 }
 
@@ -210,7 +214,7 @@ function scheduleCodeMirrorSource(panel, path) {
     if (generation !== panel._cmSerializeGeneration || panel._cmPath !== path || !panel._cmView?.dom?.isConnected) return;
     panel._cmSerializeTimer = null;
     commitCodeMirrorSource(panel, path);
-  }, PROSEMIRROR_SERIALIZE_DELAY_MS);
+  }, editorSerializeDelayMs());
 }
 
 function flushCodeMirrorSource(panel, path) {

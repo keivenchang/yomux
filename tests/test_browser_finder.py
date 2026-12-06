@@ -2604,6 +2604,8 @@ def test_finder_context_file_actions_share_one_dirty_editor_tab(browser, tmp_pat
         """
         const path = arguments[0];
         const done = arguments[arguments.length - 1];
+        // The tab must stay unsaved while Finder acts on it, so use the product delay, not the fast test one.
+        delete bootstrap.testAutosaveDelayMs;
         const originalFetch = window.fetch.bind(window);
         const requests = [];
         const waitFor = window.__yomuxTestWaitFor;

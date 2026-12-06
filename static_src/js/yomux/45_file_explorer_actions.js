@@ -2501,6 +2501,9 @@ function openFileStatus(state) {
 }
 
 function fileEditorAutosaveDelayMs() {
+  // Test servers may set a shorter delay than Preferences allows; real installs never send it.
+  const testDelayMs = Number(bootstrap?.testAutosaveDelayMs);
+  if (Number.isFinite(testDelayMs) && testDelayMs > 0) return testDelayMs;
   const seconds = Number(fileEditorAutosaveDelaySeconds || 6);
   const clamped = Math.max(0.5, Math.min(60, Number.isFinite(seconds) ? seconds : 6));
   return Math.round(clamped * 1000);

@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Keiven Chang. All rights reserved.
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import ast
 from pathlib import Path
 import shutil
 import shlex
@@ -10,6 +9,7 @@ import sys
 
 import pytest
 
+from tests.helpers.bazel_filegroups import literal_filegroup_sources
 from tools.go_binary import find_go_backend_binary
 from tools.go_binary import go_backend_binary_candidates
 from tools.go_binary import go_test_server_binary
@@ -174,16 +174,8 @@ def test_go_fixture_binary_uses_shared_namespace_owner(tmp_path, monkeypatch, pr
 def test_go_discovery_imports_with_only_declared_test_tool_inputs(tmp_path, monkeypatch):
     monkeypatch.setenv("YOMUX_GO_BINARY", sys.executable)
     source_root = Path(__file__).resolve().parents[1]
-    declarations = ast.parse((source_root / "BUILD.bazel").read_text(encoding="utf-8"))
-    group = next(
-        node for node in ast.walk(declarations)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "filegroup"
-        and any(keyword.arg == "name" and isinstance(keyword.value, ast.Constant)
-                and keyword.value.value == "go_test_tool_inputs" for keyword in node.keywords)
-    )
-    inputs = next(keyword.value for keyword in group.keywords if keyword.arg == "srcs")
-    for entry in inputs.elts:
-        relative = Path(entry.value)
+    for entry in literal_filegroup_sources(source_root, "go_test_tool_inputs"):
+        relative = Path(entry)
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source_root / relative, destination)
