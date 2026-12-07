@@ -74,12 +74,12 @@ func Build(root string) (map[string][]byte, error) {
 		}
 		outputs[asset] = []byte(value)
 	}
-	catalogs, err := buildLocales(root)
+	catalogs, err := BuildLocales(root)
 	if err != nil {
 		return nil, err
 	}
 	for name, data := range catalogs {
-		outputs[filepath.Join("locales", name+".json")] = data
+		outputs[name] = data
 	}
 	return outputs, nil
 }
@@ -98,7 +98,8 @@ func readJSON(path string, destination any) error {
 	return nil
 }
 
-func buildLocales(root string) (map[string][]byte, error) {
+// BuildLocales validates and builds the shipped catalogs without loading JS or CSS.
+func BuildLocales(root string) (map[string][]byte, error) {
 	registry, err := locales.Load(root)
 	if err != nil {
 		return nil, err
@@ -194,7 +195,7 @@ func buildLocales(root string) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		outputs[locale] = data
+		outputs[filepath.Join("locales", locale+".json")] = data
 	}
 	return outputs, nil
 }

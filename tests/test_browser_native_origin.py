@@ -52,7 +52,7 @@ def private_browser_origin(server):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(str(certificate), str(certificate.with_name("self-signed.key")))
         origin.socket = context.wrap_socket(origin.socket, server_side=True)
-    worker = threading.Thread(target=origin.serve_forever, daemon=True)
+    worker = threading.Thread(target=origin.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     worker.start()
     try:
         yield ("https" if server.tls else "http") + f"://127.0.0.1:{origin.server_port}"

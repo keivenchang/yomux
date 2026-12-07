@@ -128,6 +128,7 @@ type Service struct {
 	mu                 sync.Mutex
 	nativeMu           work.ContextMutex
 	watches            map[string]watchRecord
+	watchStreams       map[string]int
 	reviewClock        func() time.Time
 	reviews            map[string]*fileReview
 	openFiles          map[string]*openFileRecord
@@ -186,7 +187,28 @@ type watchRecord struct {
 	Signatures          map[string]string
 	UpdatedAt           time.Time
 	ExpiresAt           time.Time
+	DisconnectedAt      time.Time
+	Admission           *watchAdmission
 	Generation          uint64
+}
+
+type watchAdmission struct {
+	previous *watchRecord
+	done     chan struct{}
+}
+
+func (record watchRecord) pendingNewClient() bool {
+	return record.Admission != nil && record.Admission.previous == nil
+}
+
+func (record watchRecord) committed() (watchRecord, bool) {
+	if record.Admission == nil {
+		return record, true
+	}
+	if record.Admission.previous == nil {
+		return watchRecord{}, false
+	}
+	return *record.Admission.previous, true
 }
 
 type watchChange struct {
@@ -323,7 +345,7 @@ func newService(root string, publish EventPublisher, native nativeWatchControlle
 	watchContext, watchCancel := context.WithCancel(context.Background())
 	s := &Service{
 		watchContext: watchContext, watchCancel: watchCancel,
-		root: root, uploadLimits: uploadLimits, publish: publish, watches: make(map[string]watchRecord), openFiles: make(map[string]*openFileRecord),
+		root: root, uploadLimits: uploadLimits, publish: publish, watches: make(map[string]watchRecord), watchStreams: make(map[string]int), openFiles: make(map[string]*openFileRecord),
 		native: native, nativeStatus: nativeStatus, epoch: fmt.Sprintf("finder-%d", time.Now().UnixNano()),
 		demandChanged: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		gitHistoryCache:      cache.NewLRU[string, map[string]any](maxGitProductCacheEntries),
@@ -1144,38 +1166,69 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 	signaturePaths := watchSignaturePaths(normalized, files, watchPayload.BackgroundFiles)
 	signatures := make(map[string]string, len(signaturePaths))
 	s.mu.Lock()
-	priorRecord := s.watches[clientID]
+	for pending := s.watches[clientID].Admission; pending != nil && pending.done != nil; pending = s.watches[clientID].Admission {
+		s.mu.Unlock()
+		select {
+		case <-pending.done:
+		case <-ctx.Done():
+			return nil, cancelled("")
+		}
+		s.mu.Lock()
+	}
+	if ctx.Err() != nil {
+		s.mu.Unlock()
+		return nil, cancelled("")
+	}
+	s.pruneExpiredReservationsLocked(time.Now())
+	installed, exists := s.watches[clientID]
+	previous, hadPrevious := installed.committed()
+	hadPrevious = hadPrevious && exists
 	for _, path := range signaturePaths {
-		if signature, exists := priorRecord.Signatures[path]; exists {
+		if signature, exists := installed.Signatures[path]; exists {
 			signatures[path] = signature
 		}
 	}
-	s.mu.Unlock()
-
-	s.mu.Lock()
-	if _, exists := s.watches[clientID]; !exists && len(s.watches) >= maxActiveWatchClients {
-		s.mu.Unlock()
-		return nil, &Error{Status: http.StatusTooManyRequests, Code: "watch_capacity_exceeded", MessageKey: "fs.error.watchCapacity", Retryable: true, Message: "watch client capacity exceeded"}
-	}
+	activeClients := 0
 	activeRoots := 0
 	activeFiles := 0
 	for existingID, record := range s.watches {
-		if existingID != clientID {
-			activeRoots += len(record.Roots)
-			activeFiles += len(record.Files) + len(record.BackgroundFiles)
+		if existingID != clientID && !s.disconnectedWatchLocked(existingID, record) {
+			activeClients++
+			committed, _ := record.committed()
+			// A tentative reduction cannot make room until it can no longer roll back.
+			activeRoots += max(len(record.Roots), len(committed.Roots))
+			activeFiles += max(len(record.Files)+len(record.BackgroundFiles), len(committed.Files)+len(committed.BackgroundFiles))
 		}
+	}
+	if !hadPrevious && activeClients >= maxActiveWatchClients {
+		s.mu.Unlock()
+		return nil, watchCapacityExceeded("watch client capacity exceeded")
 	}
 	if activeRoots+len(normalized) > maxActiveWatchRoots {
 		s.mu.Unlock()
-		return nil, &Error{Status: http.StatusTooManyRequests, Code: "watch_capacity_exceeded", MessageKey: "fs.error.watchCapacity", Retryable: true, Message: "watch root capacity exceeded"}
+		return nil, watchCapacityExceeded("watch root capacity exceeded")
 	}
 	if activeFiles+len(files)+len(watchPayload.BackgroundFiles) > maxActiveWatchFiles {
 		s.mu.Unlock()
-		return nil, &Error{Status: http.StatusTooManyRequests, Code: "watch_capacity_exceeded", MessageKey: "fs.error.watchCapacity", Retryable: true, Message: "watch file capacity exceeded"}
+		return nil, watchCapacityExceeded("watch file capacity exceeded")
 	}
-	previous, hadPrevious := s.watches[clientID]
-	removedRoots := removedWatchRoots(previous.Roots, normalized)
-	rootsChanged := hadPrevious && !sameWatchRoots(previous.Roots, normalized)
+	admission := installed.Admission
+	if admission == nil {
+		admission = &watchAdmission{}
+		if hadPrevious {
+			admission.previous = &previous
+		}
+		if !hadPrevious || !previous.DisconnectedAt.IsZero() {
+			// Let same-client requests wait for a new or reconnecting lease
+			// to settle. Ordinary active updates can still supersede.
+			admission.done = make(chan struct{})
+			defer close(admission.done)
+		}
+	}
+	// Journal changes from the installed demand. The committed record is
+	// the rollback and capacity baseline for competing registrations.
+	removedRoots := removedWatchRoots(installed.Roots, normalized)
+	rootsChanged := exists && !sameWatchRoots(installed.Roots, normalized)
 	now := time.Now()
 	s.watchGeneration++
 	generation := s.watchGeneration
@@ -1183,7 +1236,7 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 		OpenFiles: previous.OpenFiles, Roots: normalized, RootScopes: rootScopes, SearchRoots: searchRoots, SignaturePaths: signaturePaths, Files: files, BackgroundFiles: watchPayload.BackgroundFiles,
 		RootSurfacesVersion: watchPayload.RootSurfacesVersion, RootSurfaces: watchPayload.RootSurfaces, ContextItems: watchPayload.ContextItems,
 		SessionFiles: watchPayload.SessionFiles, ActivitySummary: watchPayload.ActivitySummary,
-		Signatures: signatures, UpdatedAt: now, ExpiresAt: now.Add(watchLeaseDuration), Generation: generation,
+		Signatures: signatures, UpdatedAt: now, ExpiresAt: now.Add(watchLeaseDuration), Admission: admission, Generation: generation,
 	}
 	s.mu.Unlock()
 	if err := s.reconfigureNative(ctx, false); err != nil {
@@ -1200,11 +1253,12 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 		// SetRoots may have applied a partial registration before observing cancellation. Restore
 		// the native state for the surviving watch set before returning the cancelled request.
 		_ = s.reconfigureNative(context.Background(), true)
+		s.notifyDemandChanged()
 		return nil, cancelled("")
 	}
 	s.establishWatchBaselines(ctx, clientID, generation)
-	s.notifyDemandChanged()
 	s.mu.Lock()
+	s.pruneExpiredReservationsLocked(time.Now())
 	// Registration can yield to a newer request for this client. Only the surviving
 	// generation may journal removals or publish a root replacement.
 	current, exists := s.watches[clientID]
@@ -1215,7 +1269,7 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 	var rootChangePayload map[string]any
 
 	if ownsGeneration {
-		refs, openErr := s.registerOpenFilesLocked(clientID, payload["open_files"])
+		refs, openErr := s.registerOpenFilesLocked(ctx, clientID, payload["open_files"])
 		if openErr != nil {
 			if hadPrevious {
 				s.watches[clientID] = previous
@@ -1225,15 +1279,17 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 			s.releaseUnusedOpenFilesLocked()
 			s.mu.Unlock()
 			_ = s.reconfigureNative(context.Background(), true)
+			s.notifyDemandChanged()
 			return nil, openErr
 		}
 		current.OpenFiles = refs
+		current.Admission = nil
 		s.watches[clientID] = current
 		s.releaseUnusedOpenFilesLocked()
 	}
 	if ownsGeneration && rootsChanged {
 		s.revision++
-		changedRoots := append(append([]string{}, previous.Roots...), normalized...)
+		changedRoots := append(append([]string{}, installed.Roots...), normalized...)
 		changedRoots = uniqueWatchPaths(changedRoots)
 		s.changes = append(s.changes, watchChange{revision: s.revision, paths: changedRoots, removedRoots: append([]string(nil), removedRoots...)})
 		if len(s.changes) > watchHistoryLimit {
@@ -1261,6 +1317,7 @@ func (s *Service) WatchRoots(ctx context.Context, payload map[string]any) (map[s
 	result["watch_degraded"] = s.nativeStatus.degraded
 	result["watch_degradation_reason"] = s.nativeStatus.reason
 	s.mu.Unlock()
+	s.notifyDemandChanged()
 	if rootChangePayload != nil && s.publish != nil {
 		_ = s.publish("fs_changed", rootChangePayload)
 		_ = s.publish("files_changed", rootChangePayload)
@@ -1738,20 +1795,43 @@ func (s *Service) activeWatchRootsLocked() []string {
 	return roots
 }
 
-func (s *Service) pruneExpiredWatches(now time.Time) {
-	s.mu.Lock()
+func (s *Service) removeWatchLocked(clientID string) {
+	delete(s.watches, clientID)
+	for id, review := range s.reviews {
+		if review.client == clientID {
+			delete(s.reviews, id)
+		}
+	}
+	s.watchGeneration++
+}
+
+func watchCapacityExceeded(message string) *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: "watch_capacity_exceeded", MessageKey: "fs.error.watchCapacity", Retryable: true, Message: message}
+}
+
+func (s *Service) pruneExpiredReservationsLocked(now time.Time) {
+	// Released leases have no native scopes to reconfigure. Leave hot
+	// watch expiry to the regular sweeper, which also updates those scopes.
+	if s.pruneExpiredWatchesLocked(now, true) {
+		s.releaseUnusedOpenFilesLocked()
+		s.notifyDemandChanged()
+	}
+}
+
+func (s *Service) pruneExpiredWatchesLocked(now time.Time, reservationsOnly bool) bool {
 	removed := false
 	for clientID, record := range s.watches {
-		if !record.ExpiresAt.IsZero() && !record.ExpiresAt.After(now) {
-			delete(s.watches, clientID)
-			for id, r := range s.reviews {
-				if r.client == clientID {
-					delete(s.reviews, id)
-				}
-			}
+		if (!reservationsOnly || !record.DisconnectedAt.IsZero()) && !record.ExpiresAt.IsZero() && !record.ExpiresAt.After(now) {
+			s.removeWatchLocked(clientID)
 			removed = true
 		}
 	}
+	return removed
+}
+
+func (s *Service) pruneExpiredWatches(now time.Time) {
+	s.mu.Lock()
+	removed := s.pruneExpiredWatchesLocked(now, false)
 	s.releaseUnusedOpenFilesLocked()
 	s.mu.Unlock()
 	if removed {
@@ -1823,6 +1903,16 @@ func (s *Service) watchModeLocked() string {
 	return "polling-fallback"
 }
 
+func (s *Service) committedWatchClientsLocked() int {
+	count := 0
+	for _, record := range s.watches {
+		if !record.pendingNewClient() {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *Service) watchStatusPayloadLocked() map[string]any {
 	return map[string]any{
 		"available":             s.nativeStatus.available,
@@ -1834,7 +1924,7 @@ func (s *Service) watchStatusPayloadLocked() map[string]any {
 		"signature_scans":       s.signatureScans,
 		"registration_rebuilds": s.registrationRebuilds,
 		"lease_seconds":         int(watchLeaseDuration / time.Second),
-		"active_clients":        len(s.watches),
+		"active_clients":        s.committedWatchClientsLocked(),
 		"active_roots":          len(s.activeWatchRootsLocked()),
 	}
 }

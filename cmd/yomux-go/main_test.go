@@ -5828,7 +5828,9 @@ func TestMetadataRefreshSkipsPublicationWhenNewerTopologyIsQueued(t *testing.T) 
 	}
 	s.events.mu.Lock()
 	defer s.events.mu.Unlock()
-	if len(s.events.events) != 1 || s.events.events[0].Type != "transcripts_changed" {
+	// One build publishes its metadata and then the status refresh that follows it; the obsolete
+	// build publishes neither.
+	if len(s.events.events) != 2 || s.events.events[0].Type != "transcripts_changed" || s.events.events[1].Type != "auto_approve_changed" {
 		t.Fatalf("published events = %#v, want only the current build", s.events.events)
 	}
 }
@@ -9757,4 +9759,20 @@ func TestNativeProcessMetricsCarryStartIdentity(t *testing.T) {
 	if children[0].Identity == "" {
 		t.Error("child process lost native process start identity")
 	}
+}
+
+func TestPrivateTestEnvironmentPropagatesShortTempRoot(t *testing.T) {
+	tempRoot := os.Getenv("TMPDIR")
+	if tempRoot == "" || os.TempDir() != tempRoot {
+		t.Fatalf("private temp root = %q, os.TempDir() = %q", tempRoot, os.TempDir())
+	}
+	for _, entry := range testsupport.SyntheticEnvironment() {
+		if strings.HasPrefix(entry, "TMPDIR=") {
+			if got := strings.TrimPrefix(entry, "TMPDIR="); got != tempRoot {
+				t.Fatalf("synthetic child TMPDIR = %q, want %q", got, tempRoot)
+			}
+			return
+		}
+	}
+	t.Fatal("synthetic child environment omitted private TMPDIR")
 }

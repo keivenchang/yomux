@@ -6,7 +6,7 @@ import time
 from urllib.request import urlopen
 
 import pytest
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser
 from tests.browser_helpers.browser_layout import load_live_runtime_boot_fixture

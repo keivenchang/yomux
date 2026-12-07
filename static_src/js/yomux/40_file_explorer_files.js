@@ -6959,7 +6959,17 @@ async function applyTabberNormalSelections(active = '', revision = tabberModeRev
   if (tabberIsAdvanced() || revision !== tabberModeRevision) return false;
   if (activationRevision !== tabberNormalPointerPreviewState.activationRevision) return false;
   installTabberSidebarResizeObserver();
-  if (!itemInLayout(tabberItemId) && typeof openFileSurfacePane === 'function') await openFileSurfacePane(tabberItemId);
+  if (!itemInLayout(tabberItemId) && typeof openFileSurfacePane === 'function') {
+    // Opening Tabber (absent in a narrow single pane) lays out only the previously visible item, and
+    // adoptNormalTabberLayoutSelections then replaces the requested selection with it, so a file
+    // opened from a terminal menu never became visible. The requested selection is the intent.
+    const requested = tabberNormalSelections === null ? null : tabberNormalSelections.slice();
+    await openFileSurfacePane(tabberItemId);
+    if (requested && JSON.stringify(tabberNormalSelections) !== JSON.stringify(requested)
+        && revision === tabberModeRevision && activationRevision === tabberNormalPointerPreviewState.activationRevision) {
+      storeTabberNormalSelections(requested, {syncLayout: false});
+    }
+  }
   if (tabberIsAdvanced() || revision !== tabberModeRevision || activationRevision !== tabberNormalPointerPreviewState.activationRevision) return false;
   return applyTabberNormalSelectionLayout(active);
 }
@@ -7226,7 +7236,8 @@ function sendTabberItemActivityTouch(item) {
 
 function noteTabberItemActivity(item) {
   const activityItem = String(item || '');
-  if (!activityItem || (!isFileEditorItem(activityItem) && !gitDiffItemPath(activityItem))) return false;
+  // The server accepts file, filecopy, filediff, filehistory and gitdiff items; an image viewer item is a 400.
+  if (!activityItem || isImageViewerItem(activityItem) || (!isFileEditorItem(activityItem) && !gitDiffItemPath(activityItem))) return false;
   tabberLocalItemActivity.set(activityItem, Date.now() / 1000);
   while (tabberLocalItemActivity.size > 256) tabberLocalItemActivity.delete(tabberLocalItemActivity.keys().next().value);
   // Retain the latest local edit even when the bounded server touch is throttled or still in flight.

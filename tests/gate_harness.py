@@ -678,6 +678,7 @@ def start_fixture_live_server(
         track_fixture_http_requests(server)
         thread = threading.Thread(
             target=server.serve_forever,
+            kwargs={"poll_interval": 0.05},
             name=options.thread_name,
             daemon=True,
         )
@@ -2590,6 +2591,7 @@ class FixtureStatefulJourney:
                 raise RuntimeError("local background scheduler failed to start")
             thread = threading.Thread(
                 target=server.serve_forever,
+                kwargs={"poll_interval": 0.05},
                 name=f"aged-state-http-{self.starts + 1}",
                 daemon=True,
             )

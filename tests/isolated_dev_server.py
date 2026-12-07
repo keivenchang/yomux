@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import selectors
 import signal
 import ssl
 import subprocess
@@ -237,38 +236,38 @@ def wait_until_serving(
     assert stdout is not None
     expected = f"Serving {product_name} on {scheme}://127.0.0.1:{port}/"
     go_expected = "YOmux Go backend version="
+    serving = threading.Event()
+
+    def is_serving_line(line: str) -> bool:
+        return expected in line or (
+            go_expected in line and f"addr=127.0.0.1:{port}" in line and f"scheme={scheme}" in line.split()
+        )
+
+    # One thread owns the pipe from the start and checks every line it reads. A select-then-readline
+    # loop misses a serving line that arrives in the same chunk as the line before it: readline
+    # buffers both, the pipe is then empty, and select never wakes again. The thread keeps draining
+    # after readiness too, because repeated status requests otherwise fill stdout and block the
+    # server inside its logger.
+    def drain() -> None:
+        with stdout as stream:
+            for raw in stream:
+                line = raw.rstrip("\r\n")
+                output.append(line)
+                if not serving.is_set() and is_serving_line(line):
+                    serving.set()
+
+    reader = threading.Thread(target=drain, name=f"server-output-{process.pid}", daemon=True)
+    reader.start()
     deadline = time.monotonic() + timeout_seconds
-    with selectors.DefaultSelector() as selector:
-        selector.register(stdout, selectors.EVENT_READ)
-        while True:
-            exit_code = process.poll()
-            if exit_code is not None:
-                remainder = stdout.read()
-                if remainder:
-                    output.extend(remainder.splitlines())
-                raise AssertionError(
-                    f"{label} exited before serving with {exit_code}: " + "\n".join(output[-20:])
-                )
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise AssertionError(
-                    f"{label} did not serve within {timeout_seconds}s: " + "\n".join(output[-20:])
-                )
-            if not selector.select(remaining):
-                continue
-            line = stdout.readline()
-            if not line:
-                continue
-            line = line.rstrip("\r\n")
-            output.append(line)
-            if expected in line or (
-                go_expected in line
-                and f"addr=127.0.0.1:{port}" in line
-                and f"scheme={scheme}" in line.split()
-            ):
-                # Keep the pipe owned after readiness. Repeated status requests
-                # otherwise fill stdout and block the server inside its logger.
-                return capture_server_output(process, output)
+    while not serving.wait(0.05):
+        if process.poll() is not None:
+            reader.join(timeout=SERVER_STOP_TIMEOUT_SECONDS)
+            if serving.is_set():
+                break
+            raise AssertionError(f"{label} exited before serving with {process.returncode}: " + "\n".join(output[-20:]))
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{label} did not serve within {timeout_seconds}s: " + "\n".join(output[-20:]))
+    return reader
 
 
 def signal_server_exactly(

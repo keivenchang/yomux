@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/keivenchang/yomux/internal/productenv"
 )
 
 // Text assets are large (the app bundle is about 5 MB) and gzip to about a quarter of that, which
@@ -108,9 +110,19 @@ func staticContentType(path string) string {
 	return "application/octet-stream"
 }
 
+// staticGzipDisabledForTests reports whether a test server should skip static compression. Each
+// browser test starts its own server, and compressing the ~17 MB of text assets cost about 0.6 CPU
+// seconds per server on a link (loopback) where the smaller bytes buy nothing.
+func staticGzipDisabledForTests() bool {
+	return productenv.Value("TEST_DISABLE_STATIC_GZIP") == "1"
+}
+
 // serveStaticGzip writes the compressed file and reports whether it did. Range requests keep the
 // plain file, because a byte range of compressed data is not a range of the asset.
 func (s *server) serveStaticGzip(w http.ResponseWriter, r *http.Request, path string) bool {
+	if staticGzipDisabledForTests() {
+		return false
+	}
 	if r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		return false
 	}
@@ -149,6 +161,9 @@ func (s *server) applyStaticGzipSettings(payload map[string]any) {
 // warmStaticGzip compresses the text assets at startup so the first page load after a restart
 // does not wait for them. The bundles every page loads go first, in case the budget runs out.
 func (s *server) warmStaticGzip(ctx context.Context) {
+	if staticGzipDisabledForTests() {
+		return
+	}
 	started := time.Now()
 	payload, err := s.nativeSettingsPayload(ctx, nil, false)
 	if err != nil {

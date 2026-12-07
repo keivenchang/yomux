@@ -1821,6 +1821,18 @@ while True:
 		srv.metadataBuiltAt = now
 		srv.metadataMu.Unlock()
 	}
+	// The status route rebuilds stale metadata itself, so a rebuild must find the same agent the
+	// fixture publishes by hand rather than rediscover it from the private tmux server.
+	srv.metadataEnrichmentFn = func([]string) (map[string]map[string]any, error) {
+		status := "idle"
+		if _, statErr := os.Stat(workingPath); statErr == nil {
+			status = "working"
+		}
+		return map[string]map[string]any{session: {"agents": []map[string]any{{
+			"kind": "codex", "pane_target": target, "pid": pid, "command": "codex fixture", "executable": "/bin/codex", "process_instance_id": goYoloTestProcessID(pid, "fixture"), "status": status,
+			"status_observed_at": float64(time.Now().UnixNano()) / 1e9,
+		}}}}, nil
+	}
 	muxMux := http.NewServeMux()
 	muxMux.HandleFunc("/api/auto-approve", srv.autoApprove)
 	httpServer := httptest.NewServer(muxMux)

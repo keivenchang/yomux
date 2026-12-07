@@ -286,7 +286,8 @@ def coerce_number(value: Any, default: int | float, lower: float, upper: float) 
     if not math.isfinite(number):
         return default
     clamped = max(lower, min(upper, number))
-    if isinstance(default, int):
+    # Whole seconds only when the allowed range is whole too: a 0.5 s minimum must survive saving.
+    if isinstance(default, int) and float(lower).is_integer() and float(upper).is_integer():
         return int(round(clamped))
     return round(clamped, 3)
 

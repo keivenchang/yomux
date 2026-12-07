@@ -9,7 +9,8 @@ import pytest
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.saved_file import disk_text
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import browser_auth_yaml, new_chrome_driver, register_browser_new_document_script, remove_browser_test_new_document_scripts
@@ -105,10 +106,10 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
               view.dispatch({selection: {anchor: 0}});
             """, item)
             native_logical_key(browser, 'H')
-            WebDriverWait(browser, 10).until(lambda _: path.read_text(encoding='utf-8') == 'H' + original)
+            WebDriverWait(browser, 10).until(lambda _: disk_text(path) == 'H' + original)
         finally:
             guest.execute_script('window.__releaseRichSync?.()')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == 'HMiddleG' + remainder)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == 'HMiddleG' + remainder)
         WebDriverWait(guest, 5).until(lambda _: rich.find_element(By.CSS_SELECTOR, 'p').text == 'HMiddleG')
         WebDriverWait(guest, 8).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.share-rich-caret[data-share-caret-name="keivenc"]'))
         WebDriverWait(browser, 8).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.share-remote-caret[data-share-caret-name="RichWriter"]'))
@@ -149,7 +150,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         _workspace_mode(guest, 'preview')
         guest.execute_script("document.querySelector('.file-editor-panel')._pmView.focus()")
         native_logical_key(guest, 'z', [native_editor_modifier(guest)])
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == 'H' + original)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == 'H' + original)
         guest.execute_script("""
           const view = [...document.querySelectorAll('.file-editor-panel')].find(p => p._pmView?.editable)._pmView;
           view.focus();
@@ -157,7 +158,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         """)
         native_logical_key(guest, 'b', [native_editor_modifier(guest)])
         expected = 'H**Middle**' + remainder
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         assert rich.find_element(By.TAG_NAME, 'strong').text == 'Middle'
         _workspace_mode(browser, 'preview')
         WebDriverWait(browser, 10).until(lambda d: d.execute_script("""
@@ -239,16 +240,16 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
             """, item)
             native_logical_key(browser, 'R')
             expected = expected.replace('ordinary', 'Rordinary')
-            WebDriverWait(browser, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+            WebDriverWait(browser, 10).until(lambda _: disk_text(path) == expected)
         finally:
             guest.execute_script('window.__releaseRichSync?.()')
         expected = expected.rstrip('\n') + 'Q\n'
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         WebDriverWait(guest, 5).until(lambda _: rich.find_elements(By.CSS_SELECTOR, 'p')[-1].text.endswith('Rordinary textQ'))
         native_logical_key(guest, 'Enter')
         native_logical_key(guest, 'B')
         expected += '\nB\n'
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         for select_letter in (False, True):
             guest.execute_script("""
               const view = document.querySelector('.file-editor-panel')._pmView;
@@ -269,7 +270,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
             assert rich.find_element(By.CSS_SELECTOR, 'ul > li:first-child').text == ''
             assert rich.find_element(By.CSS_SELECTOR, 'ul > li:last-child').text == 'next item'
             expected = expected.replace('\n- h\n', '\n- \n')
-            WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+            WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
             WebDriverWait(browser, 8).until(lambda d: d.execute_script("""
               const panel = panelNodes.get(arguments[0]);
               return panel?._pmView?.dom.querySelector('ul > li')?.textContent === '' &&
@@ -279,7 +280,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
                 native_logical_key(guest, 'h')
                 assert rich.find_element(By.CSS_SELECTOR, 'ul > li:first-child').text == 'h'
                 expected = expected.replace('\n- \n', '\n- h\n', 1)
-                WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+                WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         for key, command, remaining in (('Backspace', 'deleteBackward', 3), ('Delete', 'deleteForward', 2)):
             guest.execute_script("""
               const view = document.querySelector('.file-editor-panel')._pmView;
@@ -294,7 +295,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
             assert len(rich.find_elements(By.CSS_SELECTOR, ':scope > ul:first-of-type > li')) == remaining
             assert rich.find_element(By.CSS_SELECTOR, 'ul > li:last-child').text == 'next item'
             expected = expected.replace('\n- \n', '\n', 1)
-            WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+            WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         guest.execute_script("""
           const view = document.querySelector('.file-editor-panel')._pmView;
           let target;
@@ -313,7 +314,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
             list.child(2).textContent === '' && caret.index(1) === 2 && caret.parentOffset === 0;
         """)
         expected = expected.replace(mixed, '* hello\n\n* \n\n* \n- next group')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         WebDriverWait(browser, 8).until(lambda d: d.execute_script("""
           const panel = panelNodes.get(arguments[0]);
           const list = [...panel._pmView.dom.querySelectorAll(':scope > ul')]
@@ -324,9 +325,9 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         before_enter = expected.replace('* hello\n\n* \n\n* \n- next group', mixed)
         modifier = native_editor_modifier(guest)
         native_logical_key(guest, 'z', [modifier])
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == before_enter)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == before_enter)
         native_logical_key(guest, 'z', [modifier, 'shift'])
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         guest.execute_script("""
           const view = document.querySelector('.file-editor-panel')._pmView;
           let target;
@@ -339,7 +340,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         native_logical_key(guest, 'Z')
         assert rich.find_element(By.CSS_SELECTOR, 'details p').text == 'detail-bodyZ'
         expected = expected.replace('detail-body', 'detail-bodyZ')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         guest.execute_script("""
           const editor = document.querySelector('.file-editor-panel')._pmView.dom;
           window.__richComposition = [];
@@ -355,7 +356,7 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         assert composition[0] == ['compositionstart', True]
         assert [event[0] for event in composition] == ['compositionstart', 'compositionend']
         expected = expected.replace('detail-bodyZ', 'detail-bodyZ日本')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         WebDriverWait(browser, 8).until(lambda d: d.execute_script("""
           const panel = panelNodes.get(arguments[0]);
           return panel._pmView?.dom.querySelector('details p')?.textContent === 'detail-bodyZ日本';
@@ -364,14 +365,14 @@ def test_shared_markdown_viewedit_merges_with_textedit(browser, isolated_dev_ser
         _button(guest, '.markdown-table-context-menu', 'Insert column right').click()
         assert len(rich.find_elements(By.CSS_SELECTOR, 'th')) == 3
         table_edit = expected.replace(table, '| A | B |  |\n| :--- | ---: | --- |\n| C | D |  |')
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == table_edit)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == table_edit)
         WebDriverWait(browser, 8).until(lambda d: d.execute_script("""
           const panel = panelNodes.get(arguments[0]);
           return panel._pmView?.dom.querySelectorAll('th').length === 3 &&
             panel._cmView.state.doc.toString() === arguments[1];
         """, item, table_edit))
         native_logical_key(guest, 'z', [native_editor_modifier(guest)])
-        WebDriverWait(guest, 10).until(lambda _: path.read_text(encoding='utf-8') == expected)
+        WebDriverWait(guest, 10).until(lambda _: disk_text(path) == expected)
         guest.execute_script("""
           const original = window.fetch;
           window.fetch = (input, options) => {
@@ -552,7 +553,7 @@ def test_guest_editor_follows_external_atomic_save(browser, isolated_dev_server_
             assert source.read_text(encoding='utf-8') == updated
         finally:
             guest.execute_script("window.__releaseTypingSync()")
-        WebDriverWait(guest, 10).until(lambda d: source.read_text(encoding='utf-8') == updated + 'x')
+        WebDriverWait(guest, 10).until(lambda d: disk_text(source) == updated + 'x')
         assert editor_text(guest) == updated + 'x'
     finally:
         try:

@@ -4,6 +4,7 @@
 package finder
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,31 +32,15 @@ type openFileRecord struct {
 	pathAmbiguous bool
 }
 
-func (s *Service) registerOpenFilesLocked(clientID string, value any) (map[string]string, *Error) {
+func (s *Service) registerOpenFilesLocked(ctx context.Context, clientID string, value any) (map[string]string, *Error) {
 	refs := map[string]string{}
-	if value == nil {
-		return refs, nil
-	}
 	rows, ok := watchAnySlice(value)
-	if !ok || len(rows) > maxActiveWatchFiles {
+	if value != nil && (!ok || len(rows) > maxActiveWatchFiles) {
 		return nil, invalid("", "open files must be a bounded list")
 	}
+	clientCount, protected, reservations := s.watchAdmissionCapacityLocked(clientID)
 	staged := map[string]*openFileRecord{}
-	// Capacity belongs to the replacement registration and surviving clients.
-	// Keep outgoing descriptors until validation succeeds so rejection is atomic.
-	retained := map[string]bool{}
-	for _, review := range s.reviews {
-		if review.expiresAt.After(s.reviewTimeLocked()) {
-			retained[review.tracking] = true
-		}
-	}
-	for id, record := range s.watches {
-		if id != clientID {
-			for trackingID := range record.OpenFiles {
-				retained[trackingID] = true
-			}
-		}
-	}
+	var aliasInfos []os.FileInfo
 	success := false
 	defer func() {
 		if !success {
@@ -65,6 +50,9 @@ func (s *Service) registerOpenFilesLocked(clientID string, value any) (map[strin
 		}
 	}()
 	for _, raw := range rows {
+		if ctx.Err() != nil {
+			return nil, cancelled("")
+		}
 		row, ok := raw.(map[string]any)
 		if !ok {
 			return nil, invalid("", "open file must be an object")
@@ -124,18 +112,116 @@ func (s *Service) registerOpenFilesLocked(clientID string, value any) (map[strin
 		if statErr != nil {
 			return nil, filesystemError(path, statErr)
 		}
-		retained[entry.id] = true
-		if len(retained) > maxActiveWatchFiles {
-			return nil, &Error{Status: http.StatusTooManyRequests, Code: "watch_capacity_exceeded", MessageKey: "fs.error.watchCapacity", Retryable: true, Message: "open file capacity exceeded"}
+		protected[entry.id] = true
+		if len(protected) > maxActiveWatchFiles {
+			return nil, watchCapacityExceeded("open file capacity exceeded")
 		}
-		s.observeOpenFileIdentityLocked(info, staged)
+		if descriptorPathMayAlias(info) {
+			aliasInfos = append(aliasInfos, info)
+		}
 		refs[entry.id] = path
+	}
+	evictions, capacityErr := s.watchReservationEvictionsLocked(clientCount, protected, reservations)
+	if capacityErr != nil {
+		return nil, capacityErr
+	}
+	if ctx.Err() != nil {
+		return nil, cancelled("")
+	}
+	for _, id := range evictions {
+		s.removeWatchLocked(id)
+	}
+	for _, info := range aliasInfos {
+		s.observeOpenFileIdentityLocked(info, staged)
 	}
 	for id, entry := range staged {
 		s.openFiles[id] = entry
 	}
 	success = true
 	return refs, nil
+}
+
+// Only a new client can reclaim a disconnected lease. Record the surviving
+// descriptors separately so staging can refuse a request that cannot fit.
+func (s *Service) watchAdmissionCapacityLocked(clientID string) (int, map[string]bool, map[string][]string) {
+	protected := map[string]bool{}
+	reservations := map[string][]string{}
+	newClient := s.watches[clientID].pendingNewClient()
+	clientCount := s.committedWatchClientsLocked()
+	if newClient {
+		clientCount++
+	}
+	for id, record := range s.watches {
+		if id == clientID {
+			continue
+		}
+		if newClient && s.disconnectedWatchLocked(id, record) {
+			var files []string
+			for tracking := range record.OpenFiles {
+				files = append(files, tracking)
+			}
+			reservations[id] = files
+		} else {
+			for tracking := range record.OpenFiles {
+				protected[tracking] = true
+			}
+		}
+	}
+	now := s.reviewTimeLocked()
+	for _, review := range s.reviews {
+		if review.expiresAt.After(now) {
+			if files, evictable := reservations[review.client]; evictable {
+				reservations[review.client] = append(files, review.tracking)
+			} else {
+				protected[review.tracking] = true
+			}
+		}
+	}
+	return clientCount, protected, reservations
+}
+
+// Account for shares across leases before choosing the minimum oldest-first
+// prefix. Disconnected leases have already dropped their native watch demand.
+func (s *Service) watchReservationEvictionsLocked(clientCount int, protected map[string]bool, reservations map[string][]string) ([]string, *Error) {
+	reclaimable := map[string]int{}
+	for _, files := range reservations {
+		for _, tracking := range files {
+			if !protected[tracking] {
+				reclaimable[tracking]++
+			}
+		}
+	}
+	if clientCount <= maxActiveWatchClients && len(protected)+len(reclaimable) <= maxActiveWatchFiles {
+		return nil, nil
+	}
+	prefix := make([]string, 0, len(reservations))
+	for id := range reservations {
+		prefix = append(prefix, id)
+	}
+	sort.Slice(prefix, func(i, j int) bool {
+		left := s.watches[prefix[i]].DisconnectedAt
+		right := s.watches[prefix[j]].DisconnectedAt
+		if left.Equal(right) {
+			return prefix[i] < prefix[j]
+		}
+		return left.Before(right)
+	})
+	for index, id := range prefix {
+		for _, tracking := range reservations[id] {
+			if reclaimable[tracking] == 1 {
+				delete(reclaimable, tracking)
+			} else if reclaimable[tracking] > 1 {
+				reclaimable[tracking]--
+			}
+		}
+		if clientCount-index-1 <= maxActiveWatchClients && len(protected)+len(reclaimable) <= maxActiveWatchFiles {
+			return prefix[:index+1], nil
+		}
+	}
+	if clientCount-len(reservations) > maxActiveWatchClients {
+		return nil, watchCapacityExceeded("watch client capacity exceeded")
+	}
+	return nil, watchCapacityExceeded("open file capacity exceeded")
 }
 
 func (s *Service) observeOpenFileIdentityLocked(info os.FileInfo, staged map[string]*openFileRecord) {

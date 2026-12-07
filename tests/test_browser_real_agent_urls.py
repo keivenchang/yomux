@@ -16,7 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.native_pointer import terminal_menu_action
 from tests.browser_helpers.browser_console import assert_only_expected_browser_network_error
@@ -126,7 +126,7 @@ def test_real_agent_url_menu(browser, isolated_dev_server_factory, request, tmp_
                 super().do_POST()
 
     fake = ThreadingHTTPServer(('127.0.0.1', 0), HeldResponseHandler)
-    thread = threading.Thread(target=fake.serve_forever, daemon=True)
+    thread = threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     request.addfinalizer(lambda: (fake.shutdown(), fake.server_close(), thread.join(timeout=5)))
     request.addfinalizer(release_response.set)

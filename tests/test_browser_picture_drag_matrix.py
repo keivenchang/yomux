@@ -11,21 +11,24 @@ whether a native HTML drag starts, exactly as it does for a user.
 """
 
 import base64
+import json
 import re
 import threading
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 import pytest
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait, reset_reused_browser_after_test, start_with_empty_session_storage
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
+from tests.browser_helpers.saved_file import disk_bytes, wait_saved_text
 from tests.browser_helpers.image_cases import GIF, JPEG, PNG, SVG, WEBP
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key
 from tests.browser_helpers.native_pointer import CdpDragSpy, cdp_drag_hold, cdp_release
-from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
+from tests.isolated_dev_server import isolated_dev_server, isolated_dev_server_factory  # noqa: F401
 
 
 pytestmark = pytest.mark.browser
@@ -54,12 +57,23 @@ INLINE_SVG_STANDALONE = INLINE_SVG.replace('<svg', f'<svg xmlns="{SVG_NS}"', 1)
 MARKDOWN_KINDS = ('file-png', 'file-gif', 'file-jpg', 'file-webp', 'file-svg', 'data-png', 'data-svg', 'url-png')
 HTML_KINDS = MARKDOWN_KINDS + ('inline-svg',)
 MODES = (('md', 'preview'), ('md', 'split'), ('html', 'preview'), ('html', 'split'))
+# GIF, JPEG and WebP files take the same drag and insert code as PNG; only the browser's decoder and
+# the saved file's extension differ. The Save-a-copy route checks both, so it keeps every file
+# format, and the other routes keep PNG plus SVG, which renders and serializes differently.
+ROUTE_FILE_KINDS = ('file-png', 'file-svg')
 
 
-def _cells(*extra):
+def _route_kinds(fmt, *, all_file_formats=False):
+    kinds = MARKDOWN_KINDS if fmt == 'md' else HTML_KINDS
+    if all_file_formats:
+        return kinds
+    return tuple(kind for kind in kinds if not kind.startswith('file-') or kind in ROUTE_FILE_KINDS)
+
+
+def _cells(*extra, all_file_formats=False):
     cells = []
     for fmt, mode in MODES:
-        for kind in (MARKDOWN_KINDS if fmt == 'md' else HTML_KINDS):
+        for kind in _route_kinds(fmt, all_file_formats=all_file_formats):
             if extra:
                 for value in extra[0]:
                     cells.append(pytest.param(fmt, mode, kind, value, id=f'{fmt}-{mode}-{kind}-{value}'))
@@ -88,7 +102,7 @@ class _WebPicture(BaseHTTPRequestHandler):
 @pytest.fixture(scope='module')
 def web_picture_url():
     server = ThreadingHTTPServer(('127.0.0.1', 0), _WebPicture)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     worker.start()
     try:
         yield f'http://127.0.0.1:{server.server_address[1]}/web/diagram.png'
@@ -477,6 +491,7 @@ def _open_workspace(browser, server, request, documents, finder_root=None, finde
     new user) follows the focused tab.
     """
     request.addfinalizer(lambda: _leave_page(browser))
+    start_with_empty_session_storage(browser)
     browser.get(server.base_url)
     WebDriverWait(browser, 20).until(lambda driver: driver.execute_script(
         "return initialAppShellPainted && typeof openFileExplorerAt === 'function' && "
@@ -584,9 +599,8 @@ def _native_drag(browser, start, end, *, steps, modifiers=0):
 
 
 @pytest.mark.parametrize(('fmt', 'mode', 'kind', 'operation'), _cells(('move', 'alt-copy')))
-def test_picture_drag_inside_one_tab(browser, isolated_dev_server_factory, tmp_path, request, web_picture_url,
+def test_picture_drag_inside_one_tab(browser, picture_server, tmp_path, request, web_picture_url,
                                      fmt, mode, kind, operation):
-    server = isolated_dev_server_factory(f'picture-move-{fmt}-{mode}')
     workspace = tmp_path / 'ws'
     workspace.mkdir()
     picture = Picture(kind, workspace / 'pics', web_picture_url)
@@ -594,7 +608,7 @@ def test_picture_drag_inside_one_tab(browser, isolated_dev_server_factory, tmp_p
     document = workspace / f'doc.{fmt}'
     source = _source_document(fmt, picture.markup(fmt))
     document.write_text(source, encoding='utf-8')
-    [item] = _open_workspace(browser, server, request, [(document, mode)])
+    [item] = _open_workspace(browser, picture_server, request, [(document, mode)])
     _ready_editor(browser, item, fmt, mode, picture=True)
     start = _probe(browser, 'picture', item, fmt)
     end = _probe(browser, 'textPoint', item, fmt, 6)
@@ -637,23 +651,7 @@ def _wait_hosts(browser, item, fmt, expected):
 
 def _wait_saved(browser, path, expected):
     """Wait for autosave to leave exactly *expected* on disk."""
-    last = None
-
-    def saved(_driver):
-        nonlocal last
-        try:
-            last = path.read_text(encoding='utf-8')
-        except FileNotFoundError:
-            # The server write moves the old file aside before publishing the new one, so the name is
-            # briefly absent between those two steps. That is "not saved yet", not a failed save.
-            last = '<file absent>'
-            return False
-        return last == expected
-
-    try:
-        WebDriverWait(browser, 15).until(saved)
-    except TimeoutException as error:
-        raise AssertionError(f'{path.name} on disk should be {expected!r}; autosave left {last!r}') from error
+    wait_saved_text(browser, path, expected)
 
 
 def _undo_once(browser, item, fmt, path, original, hosts):
@@ -676,12 +674,11 @@ def _same_file_hosts(fmt, copy):
 
 @pytest.mark.parametrize(('fmt', 'kind', 'operation'), [
     pytest.param(fmt, kind, operation, id=f'{fmt}-{kind}-{operation}')
-    for fmt in ('md', 'html') for kind in (MARKDOWN_KINDS if fmt == 'md' else HTML_KINDS)
+    for fmt in ('md', 'html') for kind in _route_kinds(fmt)
     for operation in ('move', 'alt-copy')])
 def test_picture_drag_from_viewedit_into_textedit_of_the_same_file(
-        browser, isolated_dev_server_factory, tmp_path, request, web_picture_url, fmt, kind, operation):
+        browser, picture_server, tmp_path, request, web_picture_url, fmt, kind, operation):
     """In Split the picture's source text moves (Alt: copies) to the TextEdit drop point, as one undo step."""
-    server = isolated_dev_server_factory(f'picture-text-same-{fmt}')
     workspace = tmp_path / 'ws'
     workspace.mkdir()
     picture = Picture(kind, workspace / 'pics', web_picture_url)
@@ -689,7 +686,7 @@ def test_picture_drag_from_viewedit_into_textedit_of_the_same_file(
     document = workspace / f'doc.{fmt}'
     source = _source_document(fmt, picture.markup(fmt))
     document.write_text(source, encoding='utf-8')
-    [item] = _open_workspace(browser, server, request, [(document, 'split')])
+    [item] = _open_workspace(browser, picture_server, request, [(document, 'split')])
     _ready_editor(browser, item, fmt, 'split', picture=True)
     start = _probe(browser, 'picture', item, fmt)
     end = _probe(browser, 'textEditorPoint', item, 6)
@@ -711,11 +708,10 @@ def test_picture_drag_from_viewedit_into_textedit_of_the_same_file(
 @pytest.mark.parametrize(('fmt', 'target_fmt', 'kind'), [
     pytest.param(fmt, target_fmt, kind, id=f'{fmt}-to-{target_fmt}-{kind}')
     for fmt, target_fmt in (('md', 'md'), ('md', 'html'), ('html', 'md'))
-    for kind in (MARKDOWN_KINDS if fmt == 'md' else HTML_KINDS)])
+    for kind in _route_kinds(fmt)])
 def test_picture_drag_from_viewedit_into_textedit_of_another_file(
-        browser, isolated_dev_server_factory, tmp_path, request, web_picture_url, fmt, target_fmt, kind):
+        browser, picture_server, tmp_path, request, web_picture_url, fmt, target_fmt, kind):
     """Another file's TextEdit receives a copy in its own format; the source file is untouched."""
-    server = isolated_dev_server_factory(f'picture-text-cross-{fmt}-{target_fmt}')
     workspace = tmp_path / 'ws'
     (workspace / 'src').mkdir(parents=True)
     picture = Picture(kind, workspace / 'src' / 'pics', web_picture_url)
@@ -727,7 +723,7 @@ def test_picture_drag_from_viewedit_into_textedit_of_another_file(
     target_path.parent.mkdir()
     original = _target_document(target_fmt)
     target_path.write_text(original, encoding='utf-8')
-    source_item, target_item = _open_workspace(browser, server, request, [(source_path, 'split'), (target_path, 'split')])
+    source_item, target_item = _open_workspace(browser, picture_server, request, [(source_path, 'split'), (target_path, 'split')])
     _ready_editor(browser, source_item, fmt, 'split', picture=True)
     _ready_editor(browser, target_item, target_fmt, 'split', picture=False)
     start = _probe(browser, 'picture', source_item, fmt)
@@ -749,9 +745,8 @@ def test_picture_drag_from_viewedit_into_textedit_of_another_file(
 
 
 @pytest.mark.parametrize(('fmt', 'mode', 'kind', 'target_fmt'), _cells(('md', 'html')))
-def test_picture_drag_into_another_tab(browser, isolated_dev_server_factory, tmp_path, request, web_picture_url,
+def test_picture_drag_into_another_tab(browser, picture_server, tmp_path, request, web_picture_url,
                                        fmt, mode, kind, target_fmt):
-    server = isolated_dev_server_factory(f'picture-cross-{fmt}-{target_fmt}')
     workspace = tmp_path / 'ws'
     (workspace / 'src').mkdir(parents=True)
     picture = Picture(kind, workspace / 'src' / 'pics', web_picture_url)
@@ -762,7 +757,7 @@ def test_picture_drag_into_another_tab(browser, isolated_dev_server_factory, tmp
     target_path = workspace / 'dst' / f'target.{target_fmt}'
     target_path.parent.mkdir(parents=True)
     target_path.write_text(_target_document(target_fmt), encoding='utf-8')
-    source_item, target_item = _open_workspace(browser, server, request, [(source_path, mode), (target_path, mode)])
+    source_item, target_item = _open_workspace(browser, picture_server, request, [(source_path, mode), (target_path, mode)])
     _ready_editor(browser, source_item, fmt, mode, picture=True)
     _ready_editor(browser, target_item, target_fmt, mode, picture=False)
     start = _probe(browser, 'picture', source_item, fmt)
@@ -783,9 +778,8 @@ def test_picture_drag_into_another_tab(browser, isolated_dev_server_factory, tmp
 
 @pytest.mark.parametrize(('fmt', 'mode', 'extension'), [
     pytest.param(fmt, mode, extension, id=f'{fmt}-{mode}-file-{extension}')
-    for fmt, mode in MODES for extension in ('png', 'gif', 'jpg', 'webp', 'svg')])
-def test_finder_image_row_drag_into_tab(browser, isolated_dev_server_factory, tmp_path, request, fmt, mode, extension):
-    server = isolated_dev_server_factory(f'finder-row-{fmt}-{mode}')
+    for fmt, mode in MODES for extension in ('png', 'svg')])
+def test_finder_image_row_drag_into_tab(browser, picture_server, tmp_path, request, fmt, mode, extension):
     workspace = tmp_path / 'ws'
     workspace.mkdir()
     # The image sits beside the document, in the Finder folder the document's tab also follows.
@@ -794,7 +788,7 @@ def test_finder_image_row_drag_into_tab(browser, isolated_dev_server_factory, tm
     document = workspace / f'doc.{fmt}'
     document.write_text(_target_document(fmt), encoding='utf-8')
     before = sorted(path.relative_to(workspace) for path in workspace.rglob('*'))
-    [item] = _open_workspace(browser, server, request, [(document, mode)], finder_root=workspace)
+    [item] = _open_workspace(browser, picture_server, request, [(document, mode)], finder_root=workspace)
     _ready_editor(browser, item, fmt, mode, picture=False)
     start = _probe(browser, 'row', str(picture.path))
     end = _probe(browser, 'textPoint', item, fmt, 6)
@@ -807,6 +801,8 @@ def test_finder_image_row_drag_into_tab(browser, isolated_dev_server_factory, tm
     _wait_rendered_pictures(browser, item, fmt, 1)
     requests = browser.execute_script('return window.__pdmRequests')
     assert '/api/upload' not in requests, requests
+    # Autosave writes through a temporary file; list the folder only after that save has landed.
+    _wait_saved(browser, document, _target_document(fmt, picture.carried_reference(fmt, '')))
     # A reference, not a copy: no new file appears and the picture keeps its bytes.
     assert sorted(path.relative_to(workspace) for path in workspace.rglob('*')) == before
     assert picture.path.read_bytes() == picture.bytes
@@ -826,7 +822,7 @@ def _download_url_item(data):
 
 
 @pytest.mark.parametrize(('fmt', 'mode', 'kind', 'named'), _name_cells())
-def test_picture_has_one_file_name_everywhere(browser, isolated_dev_server_factory, tmp_path, request, web_picture_url,
+def test_picture_has_one_file_name_everywhere(browser, picture_server, tmp_path, request, web_picture_url,
                                               fmt, mode, kind, named):
     """Drag out to the OS file manager, Save As into Finder and right-click Download name the file alike.
 
@@ -835,7 +831,6 @@ def test_picture_has_one_file_name_everywhere(browser, isolated_dev_server_facto
     The drag-out data is what Chromium hands the OS (captured through DevTools drag interception;
     the macOS Finder itself cannot be driven from here).
     """
-    server = isolated_dev_server_factory(f'picture-name-{fmt}')
     workspace = tmp_path / 'ws'
     workspace.mkdir()
     picture = Picture(kind, workspace / 'pics', web_picture_url, named=named)
@@ -844,7 +839,7 @@ def test_picture_has_one_file_name_everywhere(browser, isolated_dev_server_facto
     document.write_text(_source_document(fmt, picture.markup(fmt)), encoding='utf-8')
     out = workspace / 'out'
     out.mkdir()
-    [item] = _open_workspace(browser, server, request, [(document, mode)], finder_root=workspace)
+    [item] = _open_workspace(browser, picture_server, request, [(document, mode)], finder_root=workspace)
     _ready_editor(browser, item, fmt, mode, picture=True)
     start = _probe(browser, 'picture', item, fmt)
     row = _probe(browser, 'row', str(out))
@@ -869,8 +864,8 @@ def test_picture_has_one_file_name_everywhere(browser, isolated_dev_server_facto
     assert suggestion == name, 'the Save As suggestion is the name the OS file manager would create'
     assert mime == {'png': 'image/png', 'gif': 'image/gif', 'jpg': 'image/jpeg', 'webp': 'image/webp', 'svg': 'image/svg+xml'}[extension]
     saved = out / name
-    WebDriverWait(browser, 10).until(lambda _driver: saved.is_file())
-    assert saved.read_bytes() == picture.bytes
+    # A saved file exists, empty, before its bytes arrive, so wait for the bytes themselves.
+    WebDriverWait(browser, 10).until(lambda _driver: disk_bytes(saved) == picture.bytes)
     # What the OS file manager would fetch is the picture itself.
     if picture.family in ('data', 'inline'):
         assert url.startswith('data:')
@@ -903,10 +898,13 @@ def _right_click_download(browser, item, fmt):
     WebDriverWait(browser, 5).until(lambda driver: driver.execute_script('return window.__pdmDownloads.length') == 1)
 
 
-@pytest.mark.parametrize(('fmt', 'mode', 'kind', 'finder'), _cells(('pinned', 'following')))
-def test_picture_drag_onto_finder_folder_saves_a_copy(browser, isolated_dev_server_factory, tmp_path, request, web_picture_url,
+# A pinned Finder only skips following the focused tab (the root mode); the picture kind never
+# reaches that code, so file-png covers pinned and every kind runs under following.
+@pytest.mark.parametrize(('fmt', 'mode', 'kind', 'finder'), [
+    cell for cell in _cells(('pinned', 'following'), all_file_formats=True)
+    if cell.values[3] == 'following' or cell.values[2] == 'file-png'])
+def test_picture_drag_onto_finder_folder_saves_a_copy(browser, picture_server, tmp_path, request, web_picture_url,
                                                      fmt, mode, kind, finder):
-    server = isolated_dev_server_factory(f'picture-save-{fmt}-{mode}')
     workspace = tmp_path / 'ws'
     workspace.mkdir()
     picture = Picture(kind, workspace / 'pics', web_picture_url)
@@ -920,7 +918,7 @@ def test_picture_drag_onto_finder_folder_saves_a_copy(browser, isolated_dev_serv
     taken.write_bytes(b'existing')
     # A pinned Finder keeps its folder; a following Finder (the default) tracks the focused tab, and
     # the folder the user aimed at must stay where it was for the whole gesture either way.
-    [item] = _open_workspace(browser, server, request, [(document, mode)], finder_root=workspace,
+    [item] = _open_workspace(browser, picture_server, request, [(document, mode)], finder_root=workspace,
                              finder_mode='fixed' if finder == 'pinned' else 'sync')
     _ready_editor(browser, item, fmt, mode, picture=True)
     start = _probe(browser, 'picture', item, fmt)
@@ -940,7 +938,7 @@ def test_picture_drag_onto_finder_folder_saves_a_copy(browser, isolated_dev_serv
         release(over)
     saved = out / f'diagram-2.{picture.save_extension}'
     try:
-        WebDriverWait(browser, 10).until(lambda _driver: saved.is_file() and saved.read_bytes() == picture.bytes)
+        WebDriverWait(browser, 10).until(lambda _driver: disk_bytes(saved) == picture.bytes)
     except TimeoutException as error:
         listing = {path.name: path.read_bytes()[:60] for path in out.iterdir()}
         prompts = browser.execute_script('return window.__saveAsPrompts')
@@ -952,3 +950,106 @@ def test_picture_drag_onto_finder_folder_saves_a_copy(browser, isolated_dev_serv
     assert taken.read_bytes() == b'existing'
     assert _document(browser, item)['content'] == source, 'saving a copy leaves the document unchanged'
     assert document.read_bytes() == source.encode()
+
+
+# ---------------------------------------------------------------------------------------------------
+# These tests share one server per worker (the picture_server fixture), so a case must start from
+# what a fresh server gives. The first case leaves as much behind as a picture test can: several open
+# documents, a Finder rooted in another folder in its follow-the-focused-tab mode, Tabber in advanced
+# mode, and a document the editor autosaved. The next case then loads the same shared server through the
+# harness's own page and profile reset, and must observe exactly what the same steps observe on a server
+# that never saw the first case.
+# ---------------------------------------------------------------------------------------------------
+
+OBSERVE = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  // The session token is this fixture's own. The repo info is a cache the page fills in when its git
+  // lookup answers, and the tip index is written when the startup tip appears, so whether either exists yet
+  // at the moment of observation is timing, not carried-over state (a reset leaves neither behind).
+  const ignored = key => key === 'yomux.test.sessionToken' || /\.(fileExplorer\.repoInfo|startupHelper\.index)\.v1$/.test(key);
+  const dump = storage => Object.fromEntries(Object.keys(storage).sort()
+    .filter(key => !ignored(key)).map(key => [key, storage.getItem(key)]));
+  const {mtime_ns: settingsMtime, ...settings} = await (await fetch('/api/settings')).json();
+  // Which server process answered, and when its settings file was written, differ between any two servers.
+  delete settings.index_settings_status.worker_incarnation;
+  return {
+    settingsMtime,
+    tabberMode, finderRoot: currentFileExplorerRoot(), finderRootMode: fileExplorerRootModeValue(),
+    items: activePaneItems(), localStorage: dump(localStorage), sessionStorage: dump(sessionStorage),
+    // The page's address records its layout; its state= part also holds scroll and caret positions that settle on their own schedule.
+    address: Object.fromEntries(['sessions', 'layout', 'tabs'].map(name => [name, new URLSearchParams(location.search).get(name)])), settings,
+  };
+})().then(done, error => done({error: String(error?.stack || error)}));
+"""
+
+
+def _observe(browser):
+    state = browser.execute_async_script(OBSERVE)
+    assert 'error' not in state, state
+    return state
+
+
+def _same_for_any_server(state, server, workspace):
+    """The observation as text with what is unique to one server (its directories, port, ids) named."""
+    text = unquote(json.dumps(state, sort_keys=True))
+    for value, name in ((workspace, '<workspace>'), (server.paths.root, '<server>'), (server.port, '<port>')):
+        text = text.replace(str(value), name)
+    text = re.sub(r'yt-\d+-[0-9a-f]+-1', '<tmux session>', text)
+    text = re.sub(r'client-[0-9a-z]+-[0-9a-f]+', '<client id>', text)
+    text = re.sub(r'\b1[0-9]{9}\.[0-9]+', '<epoch seconds>', text)
+    return json.loads(re.sub(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<id>', text))
+
+
+def _first_load(browser, request, server, workspace):
+    """What a case sees when it opens one document on *server*, with the page then left as a test leaves it."""
+    workspace.mkdir()
+    document = workspace / 'doc.md'
+    document.write_text('Target text here.\n', encoding='utf-8')
+    _open_workspace(browser, server, request, [(document, 'split')])
+    observed = _observe(browser)
+    client, settings_mtime = observed['sessionStorage']['yomux.browserClient'], observed.pop('settingsMtime')
+    _leave_page(browser)
+    reset_reused_browser_after_test(request)
+    return _same_for_any_server(observed, server, workspace), client, settings_mtime
+
+
+def _leave_everything_open(browser, request, server, workspace, elsewhere):
+    workspace.mkdir()
+    elsewhere.mkdir()
+    documents = [workspace / 'one.md', workspace / 'two.html', workspace / 'three.md']
+    for document, text in zip(documents, ('First.\n', '<p>Second.</p>', 'Third.\n'), strict=True):
+        document.write_text(text, encoding='utf-8')
+    (elsewhere / 'other.txt').write_text('other\n', encoding='utf-8')
+    items = _open_workspace(
+        browser, server, request, [(document, 'split') for document in documents],
+        finder_root=elsewhere)
+    assert _observe(browser)['finderRoot'] == str(elsewhere)
+    # Sync mode follows the focused tab, so this keeps the root set above only until the next focus change.
+    browser.execute_script("setFileExplorerRootMode('sync', {sync: false})")
+    _probe(browser, 'focusTextEdit', items[0])
+    browser.execute_cdp_cmd('Input.insertText', {'text': 'Edited. '})
+    _wait_saved(browser, documents[0], 'Edited. First.\n')
+    left = _observe(browser)
+    assert left['tabberMode'] == 'advanced' and left['finderRootMode'] == 'sync' and len(left['items']) >= 2, left
+    client = left['sessionStorage']['yomux.browserClient']
+    _leave_page(browser)
+    reset_reused_browser_after_test(request)
+    return client, left['settingsMtime']
+
+
+def test_a_case_on_the_shared_picture_server_starts_like_one_on_a_fresh_server(
+        browser, picture_server, isolated_dev_server, tmp_path, request):
+    fresh, _, _ = _first_load(browser, request, isolated_dev_server, tmp_path / 'fresh-workspace')
+    left_client, left_settings_mtime = _leave_everything_open(
+        browser, request, picture_server, tmp_path / 'busy-workspace', tmp_path / 'elsewhere')
+    reused, reused_client, reused_settings_mtime = _first_load(
+        browser, request, picture_server, tmp_path / 'next-workspace')
+    # Compare key by key so a failure names the part of the page's state that leaked.
+    assert reused.keys() == fresh.keys()
+    for key in fresh:
+        assert reused[key] == fresh[key], f'{key} differs on the reused server: {reused[key]!r} != {fresh[key]!r}'
+    # The server tracks watches and activity per browser client id, so the next case must be a new client.
+    assert reused_client != left_client
+    # The saved settings file is the one piece of server state a case could change, and it was not.
+    assert reused_settings_mtime == left_settings_mtime

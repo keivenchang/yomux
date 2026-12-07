@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,5 +192,162 @@ func TestAgentWindowProjectionKeepsAttentionAndCompletionDuringRefresh(t *testin
 				t.Fatalf("stale question retained: %#v", result)
 			}
 		})
+	}
+}
+
+// agentStartedAfterMetadataFixture is a session whose cached metadata lists one agent while the
+// collector also reports a second one that started afterwards. builds counts metadata rebuilds;
+// listNew says whether a rebuild finds the second agent.
+func agentStartedAfterMetadataFixture(t *testing.T, metadataAge time.Duration, listNew bool) (s *server, rows func() []any, builds *atomic.Int32) {
+	t.Helper()
+	now := time.Now()
+	service := stats.NewStatsService(nil, stats.StatsServiceConfig{AgentStatus: func(context.Context) (stats.AgentStatusSnapshot, error) {
+		return stats.AgentStatusSnapshot{Available: true, SourceGeneration: 23,
+			Freshness: &stats.AgentStatusFreshness{ObservedAt: float64(now.UnixNano()) / 1e9},
+			Agents: []any{
+				map[string]any{"session": "cached", "pane": "%7", "kind": "codex", "state": "run", "process_instance_id": "pid=42:start=100"},
+				map[string]any{"session": "cached", "pane": "%8", "kind": "claude", "state": "run", "process_instance_id": "pid=43:start=101"},
+			},
+		}, nil
+	}})
+	if err := service.RefreshAgentStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newGoYoloStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.close)
+	agent := func(window int, pane, kind, process string) map[string]any {
+		return map[string]any{"window_index": window, "pane_target": pane, "kind": kind, "status": "idle", "process_instance_id": process}
+	}
+	s = &server{statsService: service, yolo: store, events: newEventBroker(),
+		tmuxWindowActivityFn: func() (map[string]float64, error) { return map[string]float64{}, nil },
+		tmuxMetadataState: tmuxMetadataState{
+			metadataGeneration: 7, metadataTopologyGeneration: 7,
+			metadataTopologySignature: tmuxTopologySignature([]string{"cached"}, map[string]string{"cached": "cached"}),
+			tmuxSessionRosterFn:       func() ([]string, error) { return []string{"cached"}, nil },
+			tmuxSessionActivityFn:     func() (map[string]float64, error) { return map[string]float64{}, nil },
+			metadataPayload: map[string]any{"topology_generation": uint64(7), "sessions": map[string]any{"cached": map[string]any{
+				"session_identity": goTmuxSessionIdentity("cached", "cached"),
+				"agents":           []map[string]any{agent(0, "%7", "codex", "pid=42:start=100")},
+			}}},
+			metadataBuiltAt: now.Add(-metadataAge),
+		},
+	}
+	builds = new(atomic.Int32)
+	s.metadataEnrichmentFn = func([]string) (map[string]map[string]any, error) {
+		builds.Add(1)
+		listed := []map[string]any{agent(0, "%7", "codex", "pid=42:start=100")}
+		if listNew {
+			listed = append(listed, agent(1, "%8", "claude", "pid=43:start=101"))
+		}
+		return map[string]map[string]any{"cached": {"panes": []map[string]any{}, "window_metadata": []map[string]any{}, "agents": listed}}, nil
+	}
+	rows = func() []any {
+		record := httptest.NewRecorder()
+		s.autoApprove(record, httptest.NewRequest(http.MethodGet, "/api/auto-approve", nil))
+		var payload map[string]any
+		if err := json.Unmarshal(record.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		windows, _ := payload["sessions"].(map[string]any)["cached"].(map[string]any)["agent_windows"].([]any)
+		return windows
+	}
+	return s, rows, builds
+}
+
+// waitForStatusRefresh blocks until a metadata build has announced that status should be read
+// again. A build that never comes is the failure, so the only bound is the test deadline.
+func waitForStatusRefresh(t *testing.T, events *eventSubscription) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for {
+		select {
+		case <-events.ready:
+		case <-ctx.Done():
+			t.Fatal("the status route never rebuilt metadata or announced the new agent window")
+		}
+		for {
+			event, ok := events.dequeue()
+			if !ok {
+				break
+			}
+			if event.Type == "auto_approve_changed" && event.Payload["refresh"] == true {
+				return
+			}
+		}
+	}
+}
+
+// An agent that starts in a window after the last metadata build has a collector status but no
+// metadata row. The status route must request the rebuild itself and announce the result, because
+// nothing else rebuilds metadata between page loads.
+func TestAutoApproveStaleMetadataRebuildsAndPublishesNewAgentWindow(t *testing.T) {
+	s, rows, _ := agentStartedAfterMetadataFixture(t, 3*goMetadataCacheTTL, true)
+	events, unsubscribe := s.events.subscribe("status")
+	defer unsubscribe()
+	if got := rows(); len(got) != 1 {
+		t.Fatalf("stale metadata should show only the known agent, got %#v", got)
+	}
+	waitForStatusRefresh(t, events)
+	if got := rows(); len(got) != 2 {
+		t.Fatalf("new agent window missing after the rebuild: %#v", got)
+	}
+}
+
+// Fresh metadata can also predate an agent. The collector seeing an agent that metadata does not
+// list is itself the reason to rebuild, without waiting for the cache to expire.
+func TestAutoApproveFreshMetadataRebuildsForAgentItDoesNotList(t *testing.T) {
+	s, rows, builds := agentStartedAfterMetadataFixture(t, 0, true)
+	events, unsubscribe := s.events.subscribe("status")
+	defer unsubscribe()
+	if got := rows(); len(got) != 1 {
+		t.Fatalf("fresh metadata should show only the known agent, got %#v", got)
+	}
+	waitForStatusRefresh(t, events)
+	if got := rows(); len(got) != 2 {
+		t.Fatalf("new agent window missing after the rebuild: %#v", got)
+	}
+	if got := builds.Load(); got != 1 {
+		t.Fatalf("metadata builds = %d, want 1", got)
+	}
+}
+
+// An agent that the rebuilt metadata still does not list must not make every status read start
+// another rebuild.
+func TestAutoApproveUnlistedAgentRequestsOneRebuild(t *testing.T) {
+	s, rows, builds := agentStartedAfterMetadataFixture(t, 0, false)
+	events, unsubscribe := s.events.subscribe("status")
+	defer unsubscribe()
+	rows()
+	waitForStatusRefresh(t, events)
+	for range 5 {
+		if got := rows(); len(got) != 1 {
+			t.Fatalf("unlisted agent became a row: %#v", got)
+		}
+	}
+	s.metadataMu.Lock()
+	building := s.metadataBuilding
+	s.metadataMu.Unlock()
+	if got := builds.Load(); got != 1 || building {
+		t.Fatalf("metadata builds = %d (building=%v), want exactly 1", got, building)
+	}
+}
+
+// The publish and worker paths derive a status payload per session. They must read the cache and
+// start nothing: only the browser-facing status read asks for a rebuild.
+func TestYoloSessionPayloadStartsNoMetadataRebuild(t *testing.T) {
+	s, _, builds := agentStartedAfterMetadataFixture(t, 3*goMetadataCacheTTL, true)
+	before := func() uint64 {
+		s.metadataMu.Lock()
+		defer s.metadataMu.Unlock()
+		return s.metadataNextGeneration
+	}
+	generation := before()
+	s.goYoloSessionPayload("cached")
+	if after := before(); after != generation || builds.Load() != 0 {
+		t.Fatalf("a status payload queued a metadata rebuild: generation %d -> %d, builds=%d", generation, after, builds.Load())
 	}
 }

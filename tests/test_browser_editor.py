@@ -2803,6 +2803,8 @@ def test_markdown_prosemirror_typing_defers_autosave_until_after_pause(browser, 
     metrics = browser.execute_async_script(
         """
         const done = arguments[arguments.length - 1];
+        // This test is about autosave timing, so it needs the product delay, not the fast test one.
+        delete bootstrap.testAutosaveDelayMs;
         (async () => {
           try {
             const path = '/home/test/yolomux.dev/DEFERRED.md';
@@ -3004,6 +3006,8 @@ def test_markdown_prosemirror_inline_images_match_source_flow(browser, tmp_path)
 
 def test_codemirror_idle_draft_survives_background_render_without_cursor_reset(browser, tmp_path):
     load_live_runtime_boot_fixture(browser, tmp_path, "?sessions=1", sessions=["1"])
+    # This test checks that background rendering preserves a pending source-serialization timer.
+    browser.execute_script('delete bootstrap.testAutosaveDelayMs')
     metrics = browser.execute_async_script(
         """
         const done = arguments[arguments.length - 1];

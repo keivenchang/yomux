@@ -7,7 +7,7 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key, native_logical_text
 from tests.browser_helpers.native_pointer import _cdp_click_point, cdp_drag_hold, cdp_release
 from tests.browser_helpers.editor_mount import mount_split_file
@@ -35,6 +35,22 @@ def setup_formatting_editor(browser, tmp_path):
       })().catch(error => done(String(error.stack)));
     """)
     assert result is True, result
+
+
+def replace_split_source(browser, source):
+    """Put *source* in both TextEdit and ViewEdit, then wait until neither has a sync pending.
+
+    A TextEdit change schedules its own sync into ViewEdit. If the test acts in ViewEdit first,
+    that later sync replaces the result with the older TextEdit text.
+    """
+    browser.execute_script("""
+      const panel = formattingPanel, source = arguments[0];
+      fileEditorPanelState(panel).content = source;
+      panel._cmView.dispatch({changes:{from:0, to:panel._cmView.state.doc.length, insert:source}});
+      panel._pmView.updateState(YOmuxProseMirror.EditorState.create({doc: panel._pmParser.parse(source), plugins: panel._pmPlugins}));
+    """, source)
+    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(
+        'return !formattingPanel._cmSerializeTimer && !formattingPanel._pmSerializeTimer'))
 
 
 def mount_markdown_split(browser, tmp_path, markdown, *, math=False, before_mount=None):
@@ -703,7 +719,7 @@ def test_markdown_viewedit_drag_moves_image_backwards_within_paragraph(browser, 
     assert actual == moved, actual
 
 
-def test_markdown_viewedit_drag_moves_image_across_blocks_and_undoes_once(browser, tmp_path):
+def test_markdown_viewedit_drag_moves_image_across_blocks_and_undoes_once(browser, tmp_path, request):
     markup = '![Pixel](x.svg)'
     source = f'Before {markup} after.\n\nTarget block.'
     item = mount_markdown_split(browser, tmp_path, source)
@@ -722,6 +738,27 @@ def test_markdown_viewedit_drag_moves_image_across_blocks_and_undoes_once(browse
       const caret=document.querySelector('.file-editor-drop-caret');return {hidden:caret?.hidden,left:caret?.style.left};
     """)
     assert held['hidden'] is False and float(held['left'].removesuffix('px')) == pytest.approx(end['x'], abs=3), held
+    request.addfinalizer(lambda: browser.execute_script('window.__restoreMarkdownMovePublication?.()'))
+    browser.execute_script("""
+      const panel=panelNodes.get(arguments[0]);
+      const commitSource=commitCodeMirrorSource, updateSource=updateProseMirrorSource;
+      const restore=window.__restoreMarkdownMovePublication=()=>{
+        commitCodeMirrorSource=commitSource;
+        updateProseMirrorSource=updateSource;
+        delete window.__restoreMarkdownMovePublication;
+      };
+      // Hold the move's TextEdit mirror until ViewEdit accepts the next native keystroke.
+      commitCodeMirrorSource=(owner,path)=>{
+        if(owner===panel && owner._pmSharedSourceDoc===owner._cmView.state.doc) return true;
+        return commitSource(owner,path);
+      };
+      updateProseMirrorSource=(owner,path)=>{
+        updateSource(owner,path);
+        if(owner!==panel) return;
+        restore();
+        if(!flushCodeMirrorSource(owner,path)) throw new Error('Could not publish the image move');
+      };
+    """, item)
     cdp_release(browser, end)
     moved = f'Before  after.\n\nTarget block.{markup}'
     WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(
@@ -738,8 +775,23 @@ def test_markdown_viewedit_drag_moves_image_across_blocks_and_undoes_once(browse
     """, item), 'The Markdown image move must enter ProseMirror history'
     native_logical_text(browser, 'x')
     typed = f'Before  after.\n\nTarget block.{markup}x'
-    WebDriverWait(browser, 5).until(lambda driver: driver.execute_script(
-        'return serializeProseMirrorSource(panelNodes.get(arguments[0])) === arguments[1]', item, typed))
+    try:
+        WebDriverWait(browser, 5).until(lambda driver: driver.execute_script("""
+          const [item,expected]=arguments,panel=panelNodes.get(item);
+          return !window.__restoreMarkdownMovePublication && serializeProseMirrorSource(panel)===expected
+            && panel._cmView.state.doc.toString()===expected && fileEditorPanelState(panel).content===expected;
+        """, item, typed))
+    except TimeoutException as error:
+        observed = browser.execute_script("""
+          const panel=panelNodes.get(arguments[0]),view=panel?._pmView,active=document.activeElement;
+          return {source:serializeProseMirrorSource(panel),text:view?.state.doc.textContent,
+            selection:view?.state.selection.toJSON(),focused:view?.hasFocus(),
+            activeElement:active?.tagName,activeClass:active?.className,
+            serializePending:Boolean(panel?._pmSerializeTimer),serializeDelayMs:editorSerializeDelayMs(),
+            movePublicationHeld:Boolean(window.__restoreMarkdownMovePublication),
+            textEdit:panel?._cmView?.state.doc.toString(),canonical:fileEditorPanelState(panel)?.content};
+        """, item)
+        raise AssertionError({'expected': typed, 'observed': observed}) from error
     undo = browser.find_element(By.CSS_SELECTOR, '.file-editor-toolbar [data-editor-undo]')
     assert not undo.get_attribute('disabled'), 'The toolbar must expose the same available ViewEdit history'
     undo.click()
@@ -1822,12 +1874,10 @@ def test_markdown_preview_nested_list_can_be_outdented(browser, tmp_path):
 @pytest.mark.parametrize('surface', ['text-editor', 'view-editor'])
 def test_markdown_code_block_shortcut(browser, tmp_path, surface):
     setup_formatting_editor(browser, tmp_path)
+    replace_split_source(browser, 'first line\n\nsecond line\n')
     browser.execute_script("""
-      const panel = formattingPanel, api = YOmuxProseMirror;
-      const source = 'first line\\n\\nsecond line\\n';
-      const doc = panel._pmParser.parse(source);
-      panel._pmView.updateState(api.EditorState.create({doc, plugins: panel._pmPlugins}));
-      panel._cmView.dispatch({changes:{from:0, to:panel._cmView.state.doc.length, insert:source}, selection:{anchor:0, head:source.length}});
+      const panel = formattingPanel, api = YOmuxProseMirror, doc = panel._pmView.state.doc;
+      panel._cmView.dispatch({selection:{anchor:0, head:panel._cmView.state.doc.length}});
       panel._pmView.dispatch(panel._pmView.state.tr.setSelection(api.TextSelection.create(doc, 1, doc.content.size - 1)));
     """)
     if surface == 'view-editor':
@@ -2148,12 +2198,9 @@ def test_clear_at_caret_resets_heading_block_to_normal_text(browser, tmp_path, s
 ])
 def test_native_enter_preserves_structured_markdown_and_split_sync(browser, tmp_path, source, shift, expected):
     setup_formatting_editor(browser, tmp_path)
+    replace_split_source(browser, source)
     browser.execute_script("""
-      const panel = formattingPanel, api = YOmuxProseMirror, source = arguments[0];
-      fileEditorPanelState(panel).content = source;
-      panel._cmView.dispatch({changes:{from:0,to:panel._cmView.state.doc.length,insert:source}});
-      const doc = panel._pmParser.parse(source);
-      panel._pmView.updateState(api.EditorState.create({doc,plugins:panel._pmPlugins}));
+      const panel = formattingPanel, api = YOmuxProseMirror, doc = panel._pmView.state.doc;
       let caret;
       doc.descendants((node, position) => { if (node.isText && node.text === 'abc') caret = position + 1; });
       panel._pmView.dispatch(panel._pmView.state.tr.setSelection(api.TextSelection.create(doc,caret)));

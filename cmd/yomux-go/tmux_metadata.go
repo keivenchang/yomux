@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -249,9 +250,63 @@ func (s *server) metadataSnapshotWithBuiltAt() (map[string]any, uint64, bool, ti
 	return cloneMap(s.metadataPayload), s.metadataGeneration, s.metadataBuiltAt.IsZero() || time.Since(s.metadataBuiltAt) >= goMetadataCacheTTL, s.metadataBuiltAt
 }
 
+// refreshMetadataAfterDescriptionSave must run with tmuxRosterFetchMu held.
+func (s *server) refreshMetadataAfterDescriptionSave(windowID, raw string) uint64 {
+	topology, err := s.confirmTmuxTopologyAfterMutationLocked()
+	if err != nil {
+		slog.Warn("tmux topology refresh failed after description save", "error", err)
+	}
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	// A reload can read the warm snapshot before enrichment completes. Update
+	// its saved field and fence any pre-save build in the same critical section.
+	s.metadataPayload = metadataWithSavedDescription(s.metadataPayload, windowID, raw)
+	return s.queueMetadataRefreshLocked(true, topology.sessions, topology.identities, err, topology.generation)
+}
+
+func metadataWithSavedDescription(payload map[string]any, windowID, raw string) map[string]any {
+	sessions, _ := payload["sessions"].(map[string]any)
+	var updatedSessions map[string]any
+	for session, value := range sessions {
+		info, _ := value.(map[string]any)
+		windows, _ := info["window_metadata"].([]map[string]any)
+		var updatedWindows []map[string]any
+		for index, window := range windows {
+			if window["window_id"] != windowID {
+				continue
+			}
+			if updatedWindows == nil {
+				updatedWindows = slices.Clone(windows)
+			}
+			updated := cloneMap(window)
+			tabberDescriptionFields(updated, raw)
+			updatedWindows[index] = updated
+		}
+		if updatedWindows == nil {
+			continue
+		}
+		if updatedSessions == nil {
+			updatedSessions = cloneMap(sessions)
+		}
+		updatedInfo := cloneMap(info)
+		updatedInfo["window_metadata"] = updatedWindows
+		updatedSessions[session] = updatedInfo
+	}
+	if updatedSessions == nil {
+		return payload
+	}
+	updated := cloneMap(payload)
+	updated["sessions"] = updatedSessions
+	return updated
+}
+
 func (s *server) queueMetadataRefresh(force bool, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) uint64 {
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
+	return s.queueMetadataRefreshLocked(force, sessions, identities, rosterErr, topologyGeneration)
+}
+
+func (s *server) queueMetadataRefreshLocked(force bool, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) uint64 {
 	if s.backgroundWorkAdmissionClosed() {
 		return 0
 	}
@@ -349,6 +404,9 @@ func (s *server) buildMetadataRefresh(generation uint64, sessions []string, iden
 	s.metadataMu.Unlock()
 	if publish && s.events != nil {
 		_, _ = s.events.publish("transcripts_changed", map[string]any{"data": cloneMap(payload)})
+		// Agent windows come from this metadata. Status read while it was stale lacked any agent
+		// that started since the previous build, so tell browsers to read status again.
+		s.publishAgentStatusRefresh()
 	}
 	if queued != 0 {
 		s.buildMetadataRefresh(queued, queuedSessions, queuedIdentities, queuedRosterErr, queuedTopologyGeneration)
@@ -934,10 +992,12 @@ type tmuxMetadataState struct {
 	tmuxRosterWatchCancel context.CancelFunc
 	tmuxRosterWatchDone   chan struct{}
 	// The control client's lifecycle and health; see tmux_control.go.
-	tmuxControlCancel     context.CancelFunc
-	tmuxControlDone       chan struct{}
-	tmuxControlWake       chan struct{}
-	tmuxControlConnected  atomic.Bool
-	tmuxControlBackoffMax time.Duration
-	tmuxSessionActivityFn func() (map[string]float64, error)
+	// Agents the collector saw that metadata did not list, each already answered by one rebuild.
+	metadataUnlistedAgentRequests map[string]struct{}
+	tmuxControlCancel             context.CancelFunc
+	tmuxControlDone               chan struct{}
+	tmuxControlWake               chan struct{}
+	tmuxControlConnected          atomic.Bool
+	tmuxControlBackoffMax         time.Duration
+	tmuxSessionActivityFn         func() (map[string]float64, error)
 }

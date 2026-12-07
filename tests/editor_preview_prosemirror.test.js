@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'tools/prosemirror-bundle/package.json'), 'utf8'));
 const entry = fs.readFileSync(path.join(root, 'tools/prosemirror-bundle/prosemirror-entry.js'), 'utf8');
 const adapter = fs.readFileSync(path.join(root, 'static_src/js/yomux/93_prosemirror_editor.js'), 'utf8');
+const codeMirrorAdapter = fs.readFileSync(path.join(root, 'static_src/js/yomux/92_codemirror_editor.js'), 'utf8');
 const settingsRuntime = fs.readFileSync(path.join(root, 'static_src/js/yomux/50_editor_settings_runtime.js'), 'utf8');
 const changesEditor = fs.readFileSync(path.join(root, 'static_src/js/yomux/86_changes_editor.js'), 'utf8');
 
@@ -28,6 +29,15 @@ assert.match(adapter, /function syncProseMirrorPanelSource/);
 assert.match(adapter, /handleFileEditorContentChanged/);
 assert.match(adapter, /MarkdownParser/);
 assert.match(adapter, /PROSEMIRROR_SERIALIZE_DELAY_MS = 1250/);
+const sourceScheduleStart = adapter.indexOf('function updateProseMirrorSource(');
+const sourceScheduleEnd = adapter.indexOf('\nfunction scheduleProseMirrorAutosave(', sourceScheduleStart);
+const autosaveScheduleStart = sourceScheduleEnd + 1;
+const autosaveScheduleEnd = adapter.indexOf('\nfunction flushProseMirrorSource(', autosaveScheduleStart);
+const codeMirrorScheduleStart = codeMirrorAdapter.indexOf('function scheduleCodeMirrorSource(');
+const codeMirrorScheduleEnd = codeMirrorAdapter.indexOf('\nfunction flushCodeMirrorSource(', codeMirrorScheduleStart);
+assert.match(adapter.slice(sourceScheduleStart, sourceScheduleEnd), /editorSerializeDelayMs\(\)/);
+assert.match(adapter.slice(autosaveScheduleStart, autosaveScheduleEnd), /editorSerializeDelayMs\(\)/);
+assert.match(codeMirrorAdapter.slice(codeMirrorScheduleStart, codeMirrorScheduleEnd), /editorSerializeDelayMs\(\)/);
 assert.match(adapter, /'Shift-Enter': insertProseMirrorHardBreak\(api, schema\)/);
 assert.match(adapter, /Enter: insertProseMirrorEnter/);
 assert.match(adapter, /api\.baseKeymap\.Enter/);
@@ -147,6 +157,15 @@ assert.match(settingsRuntime, /const prosemirrorRoot = host\?\._pmView\?\.dom \|
 
 // Exercise real CodeMirror states and syntax trees, without substituting selected-word matching.
 const vm = require('node:vm');
+const serializeDelayStart = adapter.indexOf('function editorSerializeDelayMs() {');
+const serializeDelayEnd = adapter.indexOf('\nfunction ', serializeDelayStart + 1);
+const serializeDelayContext = vm.createContext({PROSEMIRROR_SERIALIZE_DELAY_MS: 1250});
+vm.runInContext(`${adapter.slice(serializeDelayStart, serializeDelayEnd)}\nthis.getEditorSerializeDelayMs = editorSerializeDelayMs;`, serializeDelayContext);
+assert.equal(serializeDelayContext.getEditorSerializeDelayMs(), 1250, 'Node tests without bootstrap keep product editor timing');
+serializeDelayContext.bootstrap = {testAutosaveDelayMs: 100};
+assert.equal(serializeDelayContext.getEditorSerializeDelayMs(), 100, 'test servers shorten editor serialization with the autosave setting');
+serializeDelayContext.bootstrap = {testAutosaveDelayMs: 0};
+assert.equal(serializeDelayContext.getEditorSerializeDelayMs(), 1250, 'a disabled test delay restores product editor timing');
 const sourceContext = {window: {}, console, setTimeout, clearTimeout};
 vm.createContext(sourceContext);
 vm.runInContext(fs.readFileSync(path.join(root, 'static/codemirror.js'), 'utf8'), sourceContext);

@@ -252,7 +252,7 @@ def test_default_check_lanes_keep_full_pytest_gate():
     assert browser_lane.steps[0].args == ["python3", "-m", "pytest", *check.pytest_files("boot"), "-m", "boot", "-q"]
     assert browser_lane.steps[0].env == (("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_TEST_CPU_COUNT", browser_single_cpu), ("YOMUX_TEST_MEMORY_MB", check.pytest_memory_limit_mb(1, phase="phase-one")))
     assert browser_lane.steps[2].args == ["python3", "-m", "pytest", *check.pytest_files("browser"), "-n", browser_phase_workers, "--dist", "worksteal", "-m", "browser and not e2e and not boot and not visual_golden and not real_agent_urls", "-q"]
-    assert browser_lane.steps[2].env == (("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_TEST_CPU_COUNT", str(int(browser_phase_workers) * 2)), ("YOMUX_TEST_MEMORY_MB", check.pytest_memory_limit_mb(int(browser_phase_workers), phase="browser")), ("YOMUX_CHECK_CAPTURE_CPU_SECONDS", "1"))
+    assert browser_lane.steps[2].env == (("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_TEST_CPU_COUNT", str(check.pytest_browser_phase_cpu_quota())), ("YOMUX_TEST_MEMORY_MB", check.pytest_memory_limit_mb(int(browser_phase_workers), phase="browser")), ("YOMUX_CHECK_CAPTURE_CPU_SECONDS", "1"))
     assert browser_lane.steps[3].args == ["python3", "-m", "pytest", *check.pytest_files("golden"), "-m", "visual_golden", "-q"]
     assert browser_lane.steps[3].env == (("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_TEST_CPU_COUNT", browser_single_cpu), ("YOMUX_TEST_MEMORY_MB", check.pytest_memory_limit_mb(1, phase="browser")), ("YOMUX_CHECK_CAPTURE_CPU_SECONDS", "1"))
     gate_serial_lane = next(lane for lane in lanes if lane.name == "pytest-gate-serial")
@@ -691,6 +691,7 @@ def test_requested_browser_lane_preflight_refuses_before_any_step(monkeypatch, c
         lambda _execution: check.BrowserCapabilityDiagnostic(False, "driver", "missing exact driver"),
     )
     monkeypatch.setattr(check, "run_parallel", lambda _lanes: pytest.fail("lane must not start"))
+    monkeypatch.setattr(check, "run_with_early_browser_phases", lambda *_args, **_kwargs: pytest.fail("lane must not start"))
     report = check.performance_report_path("")
     assert check.main(["--lane", "pytest-browser", "--no-tool-guard", "--performance-report", str(report)]) == check.EXIT_LANE_FAILED
     payload = json.loads(report.read_text())
@@ -870,10 +871,10 @@ def test_explicit_bazel_jobs_keep_pytest_worker_allocation_with_owned_container_
     pool_ids = (check.StepId.PYTEST_NONBROWSER, check.StepId.PYTEST_BROWSER, check.StepId.PYTEST_E2E)
     cpu_limits = tuple(dict(catalog[step_id].env)["YOMUX_TEST_CPU_COUNT"] for step_id in pool_ids)
     nonbrowser, browser, e2e = map(int, workers)
-    browser_phase_workers = int(check.pytest_browser_phase_worker_count())
-    assert cpu_limits == (str(nonbrowser), str(browser_phase_workers * 2), str(e2e * 2))
+    browser_phase_quota = check.pytest_browser_phase_cpu_quota()
+    assert cpu_limits == (str(nonbrowser), str(browser_phase_quota), str(e2e * 2))
     phase_one_cpu = check.phase_one_pytest_cpu_quota(workers) + bazel_jobs
-    browser_phase_cpu = 2 * browser_phase_workers + 4
+    browser_phase_cpu = browser_phase_quota + 4
     assert phase_one_cpu <= max(6, total_budget)
     if total_budget - bazel_jobs >= 5:
         assert phase_one_cpu == total_budget
@@ -1263,7 +1264,7 @@ def test_check_runner_launches_slowest_lanes_first(monkeypatch):
     assert [result.name for result in results] == ["parallel", "timing"]
 
 
-def test_full_gate_runs_browser_steps_after_phase_one_in_parallel(monkeypatch, tmp_path):
+def test_full_gate_starts_browser_steps_after_boot_smoke_in_parallel(monkeypatch, tmp_path):
     check = load_check_module()
     monkeypatch.delenv("YOLOMUX_PYTEST_WORKERS", raising=False)
     for name in product_env_names("TEST_MEMORY_MB"):
@@ -1275,37 +1276,33 @@ def test_full_gate_runs_browser_steps_after_phase_one_in_parallel(monkeypatch, t
         check.instrument_lane_for_evidence(lane, tmp_path / "evidence")
         for lane in selected
     ]
+    monkeypatch.setattr(check, "schedulable_memory_bytes", lambda: 128 * 1024**3)
     events = []
 
-    def fake_parallel(lanes, *, output_root=None):
-        names = [lane.name for lane in lanes]
-        events.append(("parallel", names))
-        return [
-            check.LaneResult(
-                lane.name,
-                lane.label,
-                True,
-                1.0,
-                "",
-                tuple(check.StepResult(step.label, check.command_text(step.args), 1.0, 0) for step in lane.steps),
-            )
-            for lane in lanes
-        ]
+    def fake_run_lane(lane, *, output_root=None):
+        events.append(lane.name)
+        return check.LaneResult(
+            lane.name,
+            lane.label,
+            True,
+            1.0,
+            "",
+            tuple(check.StepResult(step.label, check.command_text(step.args), 1.0, 0) for step in lane.steps),
+        )
 
     def fake_serial(lanes, *, output_root=None):
-        names = [lane.name for lane in lanes]
-        events.append(("serial", names))
+        events.append(("serial", [lane.name for lane in lanes]))
         return [check.LaneResult(lane.name, lane.label, True, 1.0, "") for lane in lanes]
 
-    monkeypatch.setattr(check, "run_parallel", fake_parallel)
+    monkeypatch.setattr(check, "run_lane", fake_run_lane)
+    monkeypatch.setattr(check, "run_parallel", lambda *_args, **_kwargs: pytest.fail("phases overlap in one pool"))
     monkeypatch.setattr(check, "run_serial", fake_serial)
     results = check.run_functional_lanes(selected, serial=False)
 
-    assert events == [
-        ("parallel", ["pytest", "pytest-browser-boot"]),
-        ("parallel", ["pytest-browser-real-agent-urls", "pytest-browser-suite", "pytest-browser-golden"]),
-        ("serial", ["pytest-gate-serial"]),
-    ]
+    phase_lanes = ["pytest-browser-real-agent-urls", "pytest-browser-suite", "pytest-browser-golden"]
+    assert sorted(events[:5]) == sorted(["pytest", "pytest-browser-boot", *phase_lanes])
+    assert all(events.index("pytest-browser-boot") < events.index(name) for name in phase_lanes)
+    assert events[5:] == [("serial", ["pytest-gate-serial"])]
     browser_result = next(result for result in results if result.name == "pytest-browser")
     assert [step.label for step in browser_result.steps] == [
         "pytest boot smoke",
@@ -1313,8 +1310,6 @@ def test_full_gate_runs_browser_steps_after_phase_one_in_parallel(monkeypatch, t
         "pytest browser",
         "pytest browser visual goldens",
     ]
-    phase_lanes = events[1][1]
-    assert phase_lanes == ["pytest-browser-real-agent-urls", "pytest-browser-suite", "pytest-browser-golden"]
     paths = [
         dict(step.env)[product_env_name("E2E_EVIDENCE_DIR")]
         for step in next(lane for lane in selected if lane.name == "pytest-browser").steps[1:]
@@ -1323,7 +1318,7 @@ def test_full_gate_runs_browser_steps_after_phase_one_in_parallel(monkeypatch, t
     assert [Path(path).name for path in paths] == ["1", "2", "3"]
 
 
-def test_functional_phases_join_and_declared_cpu_quotas_fit_host(monkeypatch):
+def test_browser_phases_start_when_boot_passes_while_phase_one_runs(monkeypatch):
     check = load_check_module()
     for key in ("PYTEST_WORKERS", "BAZEL_JOBS", "TEST_MEMORY_MB", "BAZEL_MEMORY_MB", "CHECK_CPU_PERCENT"):
         for name in product_env_names(key):
@@ -1349,40 +1344,35 @@ def test_functional_phases_join_and_declared_cpu_quotas_fit_host(monkeypatch):
     def quota(steps):
         return sum(int(dict(step.env)[cpu_name]) for step in steps)
 
+    # Each phase's declared CPU quota fits the host on its own; the phases may overlap.
     host_cpus = check.schedulable_cpu_count()
     assert quota(phase_one_steps) + bazel_jobs <= host_cpus
     assert quota(browser_steps) <= host_cpus
 
     selected = [lane for lane in check.lanes() if lane.name in {"pytest", "bazel-go", "pytest-browser"}]
-    original_parallel = check.run_parallel
-    phase_one_started = threading.Event()
-    release_phase_one = threading.Event()
-    phase_one_active = threading.Event()
-    phase_one_joined = threading.Event()
-    browser_phase_started = threading.Event()
+    budget_mb = 128 * 1024 * 80 // 100
+    release_boot = threading.Event()
+    release_pytest = threading.Event()
+    browser_started = threading.Event()
+    lock = threading.Lock()
+    live = {}
     failures = []
 
-    def tracked_parallel(lanes, *, output_root=None):
-        names = [lane.name for lane in lanes]
-        if "pytest-browser-boot" in names:
-            results = original_parallel(lanes, output_root=output_root)
-            phase_one_joined.set()
-            return results
-        if not phase_one_joined.is_set():
-            failures.append("browser phase started before phase one joined")
-        browser_phase_started.set()
-        return original_parallel(lanes, output_root=output_root)
-
     def fake_run_lane(lane, *, output_root=None):
-        if lane.name == "pytest":
-            phase_one_active.set()
-            phase_one_started.set()
-            if not release_phase_one.wait(timeout=5):
-                failures.append("phase one was not released")
-            phase_one_active.clear()
-        else:
-            if lane.name.startswith("pytest-browser") and lane.name != "pytest-browser-boot" and phase_one_active.is_set():
-                failures.append("browser lane ran while phase one was active")
+        with lock:
+            live[lane.name] = check.lane_memory_limit_mb(lane)
+            if lane.name.startswith("pytest-browser") and lane.name != "pytest-browser-boot":
+                if "pytest-browser-boot" in live:
+                    failures.append("browser phase started before boot smoke finished")
+                if sum(live.values()) > budget_mb:
+                    failures.append(f"live memory limits exceed the budget: {live}")
+                browser_started.set()
+        if lane.name == "pytest-browser-boot" and not release_boot.wait(timeout=5):
+            failures.append("boot smoke was not released")
+        if lane.name == "pytest" and not release_pytest.wait(timeout=5):
+            failures.append("phase one was not released")
+        with lock:
+            live.pop(lane.name)
         return check.LaneResult(
             lane.name,
             lane.label,
@@ -1392,7 +1382,6 @@ def test_functional_phases_join_and_declared_cpu_quotas_fit_host(monkeypatch):
             tuple(check.StepResult(step.label, check.command_text(step.args), 1.0, 0) for step in lane.steps),
         )
 
-    monkeypatch.setattr(check, "run_parallel", tracked_parallel)
     monkeypatch.setattr(check, "run_lane", fake_run_lane)
     result_errors = []
 
@@ -1404,17 +1393,71 @@ def test_functional_phases_join_and_declared_cpu_quotas_fit_host(monkeypatch):
 
     runner = threading.Thread(target=run_phases)
     runner.start()
-    phase_one_was_started = phase_one_started.wait(timeout=5)
-    browser_started_before_release = browser_phase_started.is_set()
-    release_phase_one.set()
+    started_before_boot = browser_started.wait(timeout=0.5)
+    release_boot.set()
+    started_while_phase_one_runs = browser_started.wait(timeout=5)
+    release_pytest.set()
     runner.join(timeout=5)
 
-    assert phase_one_was_started
-    assert not browser_started_before_release
+    assert not started_before_boot
+    assert started_while_phase_one_runs
     assert not runner.is_alive()
     assert result_errors == []
     assert failures == []
-    assert browser_phase_started.is_set()
+
+
+def test_browser_phases_wait_until_phase_one_frees_their_memory(monkeypatch):
+    check = load_check_module()
+    for name in product_env_names("TEST_MEMORY_MB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(check, "schedulable_memory_bytes", lambda: 128 * 1024**3)
+    selected = [lane for lane in check.lanes() if lane.name == "pytest-browser"]
+    browser = selected[0]
+    boot_lane = check.Lane("pytest-browser-boot", "boot", (browser.steps[0],))
+    phases = [check.Lane(f"phase-{index}", step.label, (step,)) for index, step in enumerate(browser.steps[1:])]
+    budget_mb = 128 * 1024 * 80 // 100
+    hog = check.Lane("hog", "hog", (check.Step("hog", ["true"], env=((product_env_name("TEST_MEMORY_MB"), str(budget_mb - 2048)),)),))
+    release_hog = threading.Event()
+    order = []
+
+    def fake_run_lane(lane, *, output_root=None):
+        order.append(("start", lane.name))
+        if lane.name == "hog":
+            assert release_hog.wait(timeout=5)
+        order.append(("end", lane.name))
+        return check.LaneResult(lane.name, lane.label, True, 1.0, "")
+
+    monkeypatch.setattr(check, "run_lane", fake_run_lane)
+    timer = threading.Timer(0.3, release_hog.set)
+    timer.start()
+    results, phase_results = check.run_with_early_browser_phases([hog, boot_lane], phases, boot_lane.name)
+    timer.join()
+
+    first_phase = min(order.index(("start", lane.name)) for lane in phases)
+    assert order.index(("end", "hog")) < first_phase
+    assert {result.name for result in phase_results} == {lane.name for lane in phases}
+    assert check.browser_phases_within_memory(phases, 2048) is None
+
+
+def test_early_browser_phases_never_squeeze_a_worker_below_its_measured_memory(monkeypatch):
+    check = load_check_module()
+    for name in product_env_names("TEST_MEMORY_MB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(check, "schedulable_memory_bytes", lambda: 128 * 1024**3)
+    browser = next(lane for lane in check.lanes() if lane.name == "pytest-browser")
+    phases = [check.Lane(f"phase-{index}", step.label, (step,)) for index, step in enumerate(browser.steps[1:])]
+
+    def workers(lane):
+        args = lane.steps[0].args
+        return int(args[args.index("-n") + 1]) if "-n" in args else 1
+
+    # The failing gate: Bazel still held its share, so 20 Chrome workers got about 40 GiB and crashed.
+    floors = [min(check.lane_memory_limit_mb(lane), workers(lane) * check.BROWSER_WORKER_MEMORY_FLOOR_MB) for lane in phases]
+    enough = sum(workers(lane) for lane in phases) * check.BROWSER_WORKER_MEMORY_FLOOR_MB
+    assert check.browser_phases_within_memory(phases, enough - 1024) is None
+    sized = check.browser_phases_within_memory(phases, enough)
+    assert sized is not None
+    assert all(check.lane_memory_limit_mb(lane) >= floor for lane, floor in zip(sized, floors))
 
 
 def test_browser_phase_cpu_and_memory_quotas_fit_released_24_cpu_budget(monkeypatch):
@@ -1700,9 +1743,14 @@ def test_pytest_catalog_ignores_marker_values_inside_parametrize_arguments(tmp_p
 def test_phase_catalog_and_runtime_share_slowest_first_owner_order(tmp_path):
     test_root = tmp_path / "tests"
     test_root.mkdir()
+    # The slowest promoted browser test's file sorts after test_browser_heavy.py, so only the
+    # promotion can put it first.
+    slow_path, slow_name = test_plan.SLOWEST_FIRST_TESTS[0].split("::")
+    slow_file = Path(slow_path).name
+    assert slow_file > "test_browser_heavy.py"
     for name, body in {
         "test_browser_heavy.py": "import pytest\npytestmark = pytest.mark.browser\ndef test_generated_surface_matrix(): pass\ndef test_after(): pass\n",
-        "test_browser_dockview.py": "import pytest\npytestmark = pytest.mark.browser\ndef test_dockview_wrapped_tab_rows_share_one_control_reserved_flex_grid(): pass\ndef test_differ_reopen_keeps_dragged_file_tab_home(): pass\n",
+        slow_file: f"import pytest\npytestmark = pytest.mark.browser\ndef {slow_name}(): pass\ndef test_after_slow(): pass\n",
         "test_plain.py": "def test_plain(): pass\n",
     }.items():
         (test_root / name).write_text(body, encoding="utf-8")
@@ -1710,7 +1758,7 @@ def test_phase_catalog_and_runtime_share_slowest_first_owner_order(tmp_path):
     catalog = discover_pytest_phase_files(test_root, repo_root=tmp_path)
 
     assert catalog["browser"] == (
-        "tests/test_browser_dockview.py",
+        slow_path,
         "tests/test_browser_heavy.py",
     )
     assert catalog["nonbrowser"] == ("tests/test_plain.py",)
@@ -1784,6 +1832,11 @@ def test_explicit_certification_uses_guard_without_lowering_priority(monkeypatch
     monkeypatch.setattr(check, "active_yomux_server_records", lambda: [{"port": 7772}, {"port": 7770}])
     monkeypatch.setattr(check.os, "nice", lambda _value: pytest.fail("development must not lower process priority"))
     monkeypatch.setattr(check, "run_parallel", fake_run_parallel)
+    monkeypatch.setattr(
+        check,
+        "run_with_early_browser_phases",
+        lambda parallel, phases, _boot, **_kwargs: (fake_run_parallel(parallel), fake_run_parallel(phases)),
+    )
     monkeypatch.setattr(check, "run_serial", fake_run_serial)
     monkeypatch.setattr(check, "run_certification_phase", fake_certification_phase)
     monkeypatch.setattr(check, "measure_functional_host", lambda _selected, *, evidence_dir: {"qualified": True})
@@ -1812,6 +1865,9 @@ def test_development_checks_run_under_pressure_without_latency_certification(mon
         return [check.LaneResult(lane.name, lane.label, True, 0.0, "") for lane in selected]
 
     monkeypatch.setattr(check, "run_parallel", run_lanes)
+    monkeypatch.setattr(
+        check, "run_with_early_browser_phases", lambda parallel, phases, _boot, **_kwargs: (run_lanes(parallel), run_lanes(phases))
+    )
     monkeypatch.setattr(check, "run_serial", run_lanes)
     monkeypatch.setattr(check, "run_certification_phase", lambda **_kwargs: pytest.fail("development must not request certification"))
     diagnostics = {
@@ -1835,8 +1891,10 @@ def test_development_checks_run_under_pressure_without_latency_certification(mon
 def test_default_check_gate_exits_nonzero_when_exact_sha_is_not_admitted(monkeypatch, capsys, reason, declared_native_agent_tools):
     check = load_check_module()
     monkeypatch.setattr(check, "active_yomux_server_records", lambda: [])
-    monkeypatch.setattr(check, "run_parallel", lambda selected, **_kwargs: [check.LaneResult(lane.name, lane.label, True, 0.0, "") for lane in selected])
-    monkeypatch.setattr(check, "run_serial", lambda selected, **_kwargs: [check.LaneResult(lane.name, lane.label, True, 0.0, "") for lane in selected])
+    passed = lambda selected, **_kwargs: [check.LaneResult(lane.name, lane.label, True, 0.0, "") for lane in selected]  # noqa: E731
+    monkeypatch.setattr(check, "run_parallel", passed)
+    monkeypatch.setattr(check, "run_with_early_browser_phases", lambda parallel, phases, _boot, **_kwargs: (passed(parallel), passed(phases)))
+    monkeypatch.setattr(check, "run_serial", passed)
     monkeypatch.setattr(check, "measure_functional_host", lambda _selected, *, evidence_dir: {"qualified": True})
     monkeypatch.setattr(
         check,
@@ -4472,6 +4530,20 @@ def test_bazel_stats_integration_has_explicit_normal_and_race_owners():
 def test_bazel_runtime_trees_are_consumer_scoped_and_frontend_is_generated():
     text = (REPO_ROOT / "BUILD.bazel").read_text(encoding="utf-8")
     assert 'name = "go_cmd_test_support"' in text
+    cmd_lean_tree = text.split('name = "go_cmd_lean_test_support"', 1)[1].split("\n)\n\n", 1)[0]
+    assert 'srcs = [":go_cmd_lean_test_support_inputs"]' in cmd_lean_tree
+    assert 'frontend = ":go_test_locale_assets"' in cmd_lean_tree
+    locale_assets = text.split('name = "go_test_locale_assets"', 1)[1].split("\n)", 1)[0]
+    assert "locales_only = True" in locale_assets
+    assert 'glob(["static_src/locales/*.json"])' in locale_assets
+    assert "frontend_source_inputs" not in locale_assets
+    cmd_lean_inputs = text.split('name = "go_cmd_lean_test_support_inputs"', 1)[1].split("\n)", 1)[0]
+    assert set(re.findall(r'"([^"]+)"', cmd_lean_inputs)) == {
+        ":go_test_runtime_inputs", "//internal/yoagent:builtin_files",
+    }
+    stats_inputs = text.split('name = "go_stats_test_support_inputs"', 1)[1].split("\n)", 1)[0]
+    assert '":go_stats_python_support"' in stats_inputs
+    assert '":go_cmd_test_support_inputs"' not in stats_inputs
     assert 'name = "go_stats_test_support"' in text
     assert 'name = "testsupport_runfiles"' in text
     assert 'name = "stats_browser_runtime"' in text

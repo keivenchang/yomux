@@ -15,7 +15,7 @@ from selenium.common.exceptions import ElementClickInterceptedException, Timeout
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import BROWSER_WAIT_HELPER_SOURCE, browser_screenshot_rgb, select_current_value
@@ -537,6 +537,8 @@ def test_external_disappearance_keeps_pending_native_text(browser, isolated_dev_
     path = server.paths.home_dir / 'pending.md'
     path.write_text('base\n', encoding='utf-8')
     item = _open_relocation_editor(browser, server, path)
+    # This test requires the serialize timer to remain pending immediately after native input.
+    browser.execute_script('delete bootstrap.testAutosaveDelayMs')
     if copied:
         item = browser.execute_async_script("""
           const path=arguments[0], done=arguments[arguments.length-1];
@@ -1229,17 +1231,32 @@ def test_editor_cursor_blink_delay_and_static_apply_live(browser, isolated_dev_s
         else:
             assert set(phases['values']) == {'1', '0'}, phases
     # Native typing resets the custom native caret animation synchronously.
+    typed = 'x'
     browser.execute_script("""
-      const view=window.__blinkPM;window.__blinkDispatch=view.dispatch;window.__blinkResets=[];
-      view.dispatch=function(...args){const result=window.__blinkDispatch.apply(this,args);
-        window.__blinkResets.push(this.dom.getAnimations().find(a=>a.animationName==='editor-native-cursor-blink')?.currentTime);return result;};
-    """)
+      const typed=arguments[0],view=window.__blinkPM,dispatch=view.dispatch;
+      window.__blinkResets=[];
+      view.dispatch=function(transaction){
+        // Deferred source-line metadata also dispatches. Sample the actual insertion.
+        const insertsTypedText=transaction.docChanged && transaction.steps.some(step=>
+          step.slice?.size===typed.length && step.slice.content.firstChild?.text===typed);
+        const result=dispatch.call(this,transaction);
+        if(insertsTypedText){
+          const animation=this.dom.getAnimations().find(a=>a.animationName==='editor-native-cursor-blink');
+          window.__blinkResets.push(animation?.currentTime ?? null);
+        }
+        return result;
+      };
+      window.__restoreBlinkProbe=()=>{
+        view.dispatch=dispatch;
+        delete window.__restoreBlinkProbe;
+      };
+    """, typed)
     try:
-        editor.send_keys('x')
+        editor.send_keys(typed)
         resets = browser.execute_script('return window.__blinkResets')
         assert resets and all(value is not None and value <= 2 for value in resets), resets
     finally:
-        browser.execute_script('window.__blinkPM.dispatch=window.__blinkDispatch')
+        browser.execute_script('window.__restoreBlinkProbe()')
     composition = browser.execute_script("""
       const view=window.__blinkPM;
       view.dom.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
@@ -1558,6 +1575,8 @@ def test_deleted_differ_row_preserves_pending_native_editor_buffer(browser, isol
       })().then(done,error=>done({error:String(error.stack||error)}));
     """, str(path), original, copied, session)
     assert isinstance(item, str), item
+    # The deleted-row assertion checks that CodeMirror still owns a pending serialize timer.
+    browser.execute_script('delete bootstrap.testAutosaveDelayMs')
     path.unlink()
     ready = browser.execute_async_script("""
       const [session,path,done]=arguments;
@@ -1620,6 +1639,8 @@ def test_editor_display_toggle_preserves_pending_native_buffer(browser, isolated
     path = server.paths.home_dir / 'pending.py'
     path.write_text('base\n', encoding='utf-8')
     item = _open_relocation_editor(browser, server, path)
+    # This test verifies a display toggle preserves an unsaved CodeMirror timer.
+    browser.execute_script('delete bootstrap.testAutosaveDelayMs')
     browser.execute_script('window.__pendingDisplayView=panelNodes.get(arguments[0])._cmView', item)
     _type_relocation_text(browser, item, 'new unsaved text')
     assert browser.execute_script('return Boolean(panelNodes.get(arguments[0])._cmSerializeTimer)', item)

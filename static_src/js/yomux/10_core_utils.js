@@ -7392,12 +7392,34 @@ function appendContextMenuButton(menu, label, handler, closeMenu, options = {}) 
     ariaLabel: options.ariaLabel || label,
     role: options.checked !== undefined ? 'menuitemcheckbox' : 'menuitem',
   });
+  const activate = () => {
+    if (!button.disabled) handler(button);
+    if (options.keepOpen !== true) closeMenu();
+  };
   button.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    if (!button.disabled) handler(button);
-    if (options.keepOpen !== true) closeMenu();
+    activate();
   });
+  // iPhone Safari can drop the click for a tap on a menu opened by a long press. A phone trace
+  // showed touchstart, touchend and mouseover reach the button with nothing prevented, then no
+  // mousedown, mouseup or click. Act on the tap's touchend, and cancel the click that may follow.
+  let touchStart = null;
+  button.addEventListener('touchstart', event => {
+    const touch = event.changedTouches?.[0];
+    touchStart = event.touches?.length === 1 && touch ? {x: touch.clientX, y: touch.clientY} : null;
+  }, {passive: true});
+  button.addEventListener('touchcancel', () => { touchStart = null; }, {passive: true});
+  button.addEventListener('touchend', event => {
+    const start = touchStart;
+    touchStart = null;
+    const touch = event.changedTouches?.[0];
+    if (!start || !touch || !event.cancelable || button.disabled) return;
+    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > TOUCH_CONTEXT_MENU_MOVE_TOLERANCE_PX) return;
+    event.preventDefault();
+    event.stopPropagation();
+    activate();
+  }, {passive: false});
   menu.appendChild(button);
   return button;
 }

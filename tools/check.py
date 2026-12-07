@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from dataclasses import replace
 from pathlib import Path
 from pathlib import PurePosixPath
-from typing import Callable
+from typing import Callable, Final
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -493,6 +493,19 @@ def phase_one_pytest_cpu_quota(workers: tuple[str, str, str]) -> int:
     return nonbrowser + 2 * e2e + 2
 
 
+# CPU tenths one main-suite browser worker (Chromium plus its fixture server) is planned at. Workers
+# mostly wait on pages, saves and servers: on 32 CPUs, 14 workers used about 145 CPU-minutes over a
+# 11.9-minute suite (about 0.9 CPU each). Planning 1.4 CPUs gives 20 workers there, which measured
+# 10.1 minutes with every case passing; 24 workers gained only 0.3 minutes more.
+BROWSER_WORKER_CPU_TENTHS = 14
+
+
+def pytest_browser_phase_cpu_quota(*, cpu_percent: int | None = None) -> int:
+    """CPUs for the main browser suite; the URL and golden phases beside it keep two each."""
+
+    return max(2, concurrent_test_cpu_budget(cpu_percent) - 4)
+
+
 def pytest_browser_phase_worker_count(*, serial: bool = False, cpu_percent: int | None = None) -> str:
     """Allocate browser workers after phase-one lanes have retired."""
 
@@ -502,9 +515,7 @@ def pytest_browser_phase_worker_count(*, serial: bool = False, cpu_percent: int 
     if override is not None:
         cpu_workers = int(override[1])
     else:
-        # The URL and golden phases each keep one browser plus fixture-server
-        # pair. They run beside the main browser suite, leaving other CPUs to xdist.
-        cpu_workers = max(1, (concurrent_test_cpu_budget(cpu_percent) - 4) // 2)
+        cpu_workers = max(1, pytest_browser_phase_cpu_quota(cpu_percent=cpu_percent) * 10 // BROWSER_WORKER_CPU_TENTHS)
     memory_slots = schedulable_memory_bytes() * 80 // 100 // (1024 * 1024 * 1024)
     available_workers = memory_slots - 2 if memory_slots >= 3 else memory_slots
     return str(max(1, min(cpu_workers, available_workers)))
@@ -590,7 +601,7 @@ def step_catalog(*, serial: bool = False, cpu_percent: int | None = None, whites
         StepId.PYTEST_NONBROWSER: Step("pytest non-browser", ["python3", "-m", "pytest", *pytest_files("nonbrowser"), *pytest_xdist_args(nonbrowser_workers, serial=serial), "-m", "not node_bridge and not gate_serial and not e2e and not browser", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), nonbrowser_cpu_limit), (product_env_name('TEST_MEMORY_MB'), nonbrowser_memory))),
         StepId.PYTEST_GATE_SERIAL: Step("pytest timing-sensitive serial", ["python3", "-m", "pytest", *pytest_files("gate_serial"), "-m", "gate_serial", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), single_cpu_limit), (product_env_name('TEST_MEMORY_MB'), final_serial_memory))),
         StepId.PYTEST_BOOT: Step("pytest boot smoke", ["python3", "-m", "pytest", *pytest_files("boot"), "-m", "boot", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), phase_one_single_worker_memory))),
-        StepId.PYTEST_BROWSER: Step("pytest browser", ["python3", "-m", "pytest", *pytest_files("browser"), *pytest_xdist_args(browser_phase_workers, serial=serial, worksteal=True), "-m", "browser and not e2e and not boot and not visual_golden and not real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), pytest_cpu_limit(int(browser_phase_workers), per_worker=2)), (product_env_name('TEST_MEMORY_MB'), browser_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
+        StepId.PYTEST_BROWSER: Step("pytest browser", ["python3", "-m", "pytest", *pytest_files("browser"), *pytest_xdist_args(browser_phase_workers, serial=serial, worksteal=True), "-m", "browser and not e2e and not boot and not visual_golden and not real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), str(pytest_browser_phase_cpu_quota(cpu_percent=cpu_percent)) if not serial else pytest_cpu_limit(1, per_worker=2, minimum=2)), (product_env_name('TEST_MEMORY_MB'), browser_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
         StepId.PYTEST_REAL_AGENT_URLS: Step("pytest real Codex and Claude URL menus", ["python3", "-m", "pytest", *pytest_files("real_agent_urls"), "-m", "real_agent_urls", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), ("YOMUX_BROWSER_BLOCK_EXTERNAL_DNS", "1"), ("YOMUX_URL_WIDTHS", "75"), ("YOMUX_URL_RANDOM", "0"), ("YOMUX_URL_NEGATIVE_CONTROL", "0"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), browser_single_worker_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
         StepId.PYTEST_BROWSER_GOLDEN: Step("pytest browser visual goldens", ["python3", "-m", "pytest", *pytest_files("golden"), "-m", "visual_golden", "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), browser_single_cpu), (product_env_name('TEST_MEMORY_MB'), browser_single_worker_memory), (product_env_name('CHECK_CAPTURE_CPU_SECONDS'), "1"))),
         StepId.PYTEST_E2E: Step("pytest e2e", ["python3", "-m", "pytest", *pytest_files("e2e"), *pytest_xdist_args(e2e_workers, serial=serial), "-m", "e2e", *[arg for nodeid in BAZEL_GO_BROWSER_TESTS for arg in ("--deselect", nodeid)], "-q"], env=(("YOMUX_CHECK_GO_ONLY", "1"), (product_env_name('TEST_CPU_COUNT'), e2e_cpu_limit), (product_env_name('TEST_MEMORY_MB'), e2e_memory))),
@@ -1541,6 +1552,97 @@ def run_serial(selected: list[Lane], *, output_root: Path | None = None) -> list
     return results
 
 
+def lane_memory_limit_mb(lane: Lane) -> int:
+    """The largest container memory limit any step of a lane declares; 0 when none is declared."""
+
+    limits = []
+    for step in lane.steps:
+        declared = dict(step.env).get(product_env_name("TEST_MEMORY_MB"))
+        if declared is None and "--memory-mb" in step.args:
+            declared = step.args[step.args.index("--memory-mb") + 1]
+        if declared is not None:
+            limits.append(int(declared))
+    return max(limits, default=0)
+
+
+# The 20-worker browser suite peaked at 44.1 GiB alone (2026-12-06), about 2.2 GiB per worker,
+# and Chrome tabs crashed when an early start squeezed it to about 40 GiB. A container is never
+# resized below this floor per worker; if that does not fit, the browser phases wait.
+BROWSER_WORKER_MEMORY_FLOOR_MB: Final[int] = 3072
+
+
+def browser_phases_within_memory(lanes: list[Lane], available_mb: int) -> list[Lane] | None:
+    """Resize browser containers to the memory phase-one lanes leave free, or None if they do not fit.
+
+    Each container keeps at most its own declared limit and at least its workers' measured need.
+    """
+
+    workers = [
+        int(lane.steps[0].args[lane.steps[0].args.index("-n") + 1]) if "-n" in lane.steps[0].args else 1
+        for lane in lanes
+    ]
+    limits = [
+        min(lane_memory_limit_mb(lane), available_mb * count // sum(workers))
+        for lane, count in zip(lanes, workers)
+    ]
+    floors = [max(1024, count * BROWSER_WORKER_MEMORY_FLOOR_MB) for count in workers]
+    if any(limit < min(floor, lane_memory_limit_mb(lane)) for limit, floor, lane in zip(limits, floors, lanes)) \
+            or sum(limits) > available_mb:
+        return None
+    memory_name = product_env_name("TEST_MEMORY_MB")
+    resized = []
+    for lane, limit in zip(lanes, limits):
+        step = lane.steps[0]
+        environment = tuple((name, str(limit) if name == memory_name else value) for name, value in step.env)
+        resized.append(replace(lane, steps=(replace(step, env=environment),)))
+    return resized
+
+
+def run_with_early_browser_phases(
+    parallel_lanes: list[Lane],
+    browser_phases: list[Lane],
+    boot_result_name: str,
+    *,
+    output_root: Path | None = None,
+) -> tuple[list[LaneResult], list[LaneResult]]:
+    """Run phase one, and start the browser phases once boot smoke passes and their memory fits.
+
+    Browser tests need only the boot smoke to pass, not the rest of phase one. Starting them then
+    overlaps the slow non-browser and e2e pools with the browser suite instead of leaving most CPUs
+    idle while those pools finish. Memory limits of all live containers stay within the 80% budget;
+    CPU quotas may overlap, since browser workers use about 0.9 of their planned 1.4 CPUs.
+    """
+
+    budget_mb = schedulable_memory_bytes() * 80 // 100 // (1024 * 1024)
+    phase_names = {lane.name for lane in browser_phases}
+    results: list[LaneResult] = []
+    phase_results: list[LaneResult] = []
+    boot_ok = False
+    started = False
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(parallel_lanes) + len(browser_phases)) as executor:
+        pending = {executor.submit(run_lane, lane, output_root=output_root): lane for lane in parallel_lanes}
+        live_memory = {lane.name: lane_memory_limit_mb(lane) for lane in parallel_lanes}
+        while pending:
+            done, _ = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in done:
+                lane = pending.pop(future)
+                result = future.result()
+                live_memory.pop(lane.name, None)
+                (phase_results if lane.name in phase_names else results).append(result)
+                print_result(result)
+                if lane.name == boot_result_name:
+                    boot_ok = result.ok
+            if boot_ok and not started:
+                sized = browser_phases_within_memory(browser_phases, budget_mb - sum(live_memory.values()))
+                if sized is not None:
+                    print("Starting browser phases: boot smoke passed and their memory fits", flush=True)
+                    started = True
+                    for lane in sized:
+                        live_memory[lane.name] = lane_memory_limit_mb(lane)
+                        pending[executor.submit(run_lane, lane)] = lane
+    return results, phase_results
+
+
 def run_functional_lanes(
     selected: list[Lane], *, serial: bool, output_root: Path | None = None
 ) -> list[LaneResult]:
@@ -1574,7 +1676,6 @@ def run_functional_lanes(
     if not any(lane.name == "pytest-boot" for lane in selected):
         parallel_lanes.append(boot_lane)
     final_lanes = [lane for lane in selected if lane.run_last]
-    results = run_parallel(parallel_lanes, output_root=output_root) if parallel_lanes else []
 
     step_names = {
         "pytest real Codex and Claude URL menus": "pytest-browser-real-agent-urls",
@@ -1586,32 +1687,36 @@ def run_functional_lanes(
         for index, step in enumerate(browser_steps, start=1)
     ]
     boot_result_name = "pytest-boot" if any(lane.name == "pytest-boot" for lane in selected) else boot_lane.name
+    browser_memory_limits = tuple(
+        dict(lane.steps[0].env)[product_env_name("TEST_MEMORY_MB")]
+        for lane in browser_phases
+    )
+    overlap = bool(browser_phases) and browser_phase_parallel_memory_fits(browser_memory_limits)
+    phase_results: list[LaneResult] = []
+    if overlap:
+        results, phase_results = run_with_early_browser_phases(
+            parallel_lanes, browser_phases, boot_result_name, output_root=output_root
+        )
+    else:
+        results = run_parallel(parallel_lanes, output_root=output_root) if parallel_lanes else []
     boot_result = next(result for result in results if result.name == boot_result_name)
     if boot_result_name == boot_lane.name:
         results = [result for result in results if result.name != boot_lane.name]
-    phase_results: list[LaneResult] = []
-    if browser_phases and boot_result.ok:
-        browser_memory_limits = tuple(
-            dict(lane.steps[0].env)[product_env_name("TEST_MEMORY_MB")]
-            for lane in browser_phases
-        )
-        if browser_phase_parallel_memory_fits(browser_memory_limits):
-            phase_results = run_parallel(browser_phases)
-        else:
-            if not browser_phase_has_minimum_memory():
-                raise ValueError("browser tests need at least 1024 MiB within the 80% memory budget")
-            print("Browser phase memory is limited; running browser containers one at a time", flush=True)
-            serial_browser_phases = []
-            for lane in browser_phases:
-                step = lane.steps[0]
-                workers = step.args[step.args.index("-n") + 1] if "-n" in step.args else "1"
-                memory_limit = pytest_memory_limit_mb(int(workers), phase="browser-serial")
-                environment = tuple(
-                    (name, memory_limit if name == product_env_name("TEST_MEMORY_MB") else value)
-                    for name, value in step.env
-                )
-                serial_browser_phases.append(replace(lane, steps=(replace(step, env=environment),)))
-            phase_results = run_serial(serial_browser_phases)
+    if browser_phases and boot_result.ok and not overlap:
+        if not browser_phase_has_minimum_memory():
+            raise ValueError("browser tests need at least 1024 MiB within the 80% memory budget")
+        print("Browser phase memory is limited; running browser containers one at a time", flush=True)
+        serial_browser_phases = []
+        for lane in browser_phases:
+            step = lane.steps[0]
+            workers = step.args[step.args.index("-n") + 1] if "-n" in step.args else "1"
+            memory_limit = pytest_memory_limit_mb(int(workers), phase="browser-serial")
+            environment = tuple(
+                (name, memory_limit if name == product_env_name("TEST_MEMORY_MB") else value)
+                for name, value in step.env
+            )
+            serial_browser_phases.append(replace(lane, steps=(replace(step, env=environment),)))
+        phase_results = run_serial(serial_browser_phases)
     phase_results_by_name = {result.name: result for result in phase_results}
     phase_results = [phase_results_by_name[lane.name] for lane in browser_phases if lane.name in phase_results_by_name]
     phase_output = boot_result.output + "".join(result.output for result in phase_results)

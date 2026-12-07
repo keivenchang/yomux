@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/keivenchang/yomux/internal/finder"
@@ -252,6 +253,17 @@ func (s *server) renderPreauthPage(r *http.Request, setup bool, next, message st
 	return view.render("login")
 }
 
+// testAutosaveDelayMs is a test-only autosave and editor-serialization delay in milliseconds, or 0
+// when unset. Browser tests wait for edits to serialize and reach disk; the product debounce and
+// autosave delays made those waits cost seconds. Real installs never set it, so user timing is unchanged.
+func testAutosaveDelayMs() int {
+	delay, err := strconv.Atoi(productenv.Value("TEST_AUTOSAVE_DELAY_MS"))
+	if err != nil || delay <= 0 {
+		return 0
+	}
+	return delay
+}
+
 func bootstrapSettingsPayload(payload map[string]any) map[string]any {
 	result := make(map[string]any)
 	for _, key := range []string{"settings", "defaults", "path", "display_path", "mtime_ns", "error", "tabber_mode_explicit"} {
@@ -345,6 +357,9 @@ func (s *server) renderNativeHome(r *http.Request, user authUser, topology goTmu
 	}
 	if view.version.Error != "" {
 		bootstrap["versionMetadataError"] = view.version.Error
+	}
+	if delay := testAutosaveDelayMs(); delay > 0 {
+		bootstrap["testAutosaveDelayMs"] = delay
 	}
 	encoded, err := json.Marshal(bootstrap)
 	if err != nil {

@@ -55,4 +55,5 @@ markers = [
   "gate_serial: load-sensitive process and wall-time contracts that run serially after the parallel functional lanes retire",
   "shared_tooling: shared contributor tooling, fixture ownership, or process-safety contract that may reference backend helpers",
   "go_backend: tests driving the Go backend; Python may build fixtures or read authentic Go databases",
+  "flaky: known rare failure whose cause is not found yet; a label only, with no retry or skip; the comment on the test records what was tried",
 ]

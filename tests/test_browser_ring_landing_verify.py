@@ -24,7 +24,7 @@ from urllib.request import urlopen
 
 import pytest
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 from selenium.common.exceptions import TimeoutException
 
 from tests.browser_helpers import browser_console

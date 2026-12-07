@@ -369,6 +369,9 @@ func tabberDescriptionFields(window map[string]any, raw string) {
 		}
 		window["description"] = value.Text
 		window["description_manual"] = value.Manual
+	} else {
+		delete(window, "description")
+		delete(window, "description_manual")
 	}
 }
 
@@ -426,7 +429,8 @@ func (s *server) tabberDescription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	description := strings.TrimSpace(request.Description)
-	if _, err := s.saveTabberDescription(ctx, fields[0], description, true); err != nil {
+	raw, err := s.saveTabberDescription(ctx, fields[0], description, true)
+	if err != nil {
 		jsonResponse(w, http.StatusServiceUnavailable, typedError("could not save description", "common.requestFailed", true))
 		return
 	}
@@ -435,14 +439,15 @@ func (s *server) tabberDescription(w http.ResponseWriter, r *http.Request) {
 		job.cancel()
 		s.tabberDescriptionJobs.CompareAndDelete(fields[0], job)
 	}
+	var resetErr error
 	if description == "" {
-		if err := s.resetTabberDescriptionAttempt(ctx, fields[0]); err != nil {
-			jsonResponse(w, http.StatusServiceUnavailable, typedError("could not restart automatic description", "common.requestFailed", true))
-			return
-		}
+		resetErr = s.resetTabberDescriptionAttempt(ctx, fields[0])
 	}
-	topology := s.refreshTmuxMetadataAfterMutationLocked()
-	generation := s.queueMetadataRefresh(true, topology.sessions, topology.identities, nil, topology.generation)
+	generation := s.refreshMetadataAfterDescriptionSave(fields[0], raw)
+	if resetErr != nil {
+		jsonResponse(w, http.StatusServiceUnavailable, typedError("could not restart automatic description", "common.requestFailed", true))
+		return
+	}
 	jsonResponse(w, http.StatusOK, map[string]any{"ok": true, "window_id": fields[0], "description": description,
 		"cache": map[string]any{"pending_identity": map[string]any{"epoch": s.metadataEpoch(), "generation": generation}}})
 }

@@ -250,7 +250,7 @@ def pytest_collection_finish(session):
     # and pytest-timeout budgets, so the first real-agent URL test crossed its 120s dump limit
     # while its fake servers still held both client requests. Collection is outside every test's
     # budget, and the build is locked and cached, so every later start is a cache hit.
-    if not any({"isolated_dev_server", "isolated_dev_server_factory"} & set(getattr(item, "fixturenames", ())) for item in session.items):
+    if not any({"isolated_dev_server", "isolated_dev_server_factory", "picture_page_server"} & set(getattr(item, "fixturenames", ())) for item in session.items):
         return
     go_test_server_binary(Path(__file__).resolve().parents[1])
 

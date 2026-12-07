@@ -17,7 +17,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
@@ -171,17 +171,23 @@ def _differ_history_workload(browser, isolated_dev_server_factory, tmp_path, req
         const elapsed=performance.now()-started;
         const pingStarted=performance.now();
         const ping=fetch('/api/ping').then(response=>{if(!response.ok)throw new Error('ping failed');return performance.now()-pingStarted;});
-        const terminal=terminals.get('1');
+        // Moving the terminal into the right pane can replace its socket. Probe the socket that is
+        // open now; a reference taken before the move may already be closing.
+        await window.__yomuxTestWaitFor(()=>terminals.get('1')?.socket?.readyState===WebSocket.OPEN,{timeoutMs:10000});
+        const socket=terminals.get('1').socket;
         const terminalStarted=performance.now();
         const terminalLatency=new Promise((resolve,reject)=>{
           let output='';
-          const timeout=setTimeout(()=>{terminal.socket.removeEventListener('message',receive);reject(new Error('terminal response timeout'));},5000);
+          const timeout=setTimeout(()=>{
+            socket.removeEventListener('message',receive);
+            reject(new Error(`terminal response timeout: socket state ${socket.readyState}, still current ${terminals.get('1')?.socket===socket}`));
+          },5000);
           function receive(event){
             output+=typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-            if(output.includes('DIFFERPONG')){clearTimeout(timeout);terminal.socket.removeEventListener('message',receive);resolve(performance.now()-terminalStarted);}
+            if(output.includes('DIFFERPONG')){clearTimeout(timeout);socket.removeEventListener('message',receive);resolve(performance.now()-terminalStarted);}
           }
-          terminal.socket.addEventListener('message',receive);
-          terminal.socket.send(JSON.stringify({type:'input',data:'printf "DIFFER%s" PONG\\r'}));
+          socket.addEventListener('message',receive);
+          socket.send(JSON.stringify({type:'input',data:'printf "DIFFER%s" PONG\\r'}));
         });
         const [ping_ms,terminal_ms]=await Promise.all([ping,terminalLatency]);
         // The Differ draws in stages. Read the payload and the text together once its drawing finishes.
@@ -641,3 +647,95 @@ def test_repo_diff_native_finder_open_preserves_scrolled_reading_during_refresh(
                - row_metrics['normal']['rowLineHeight'] / row_metrics['normal']['fontSize']) <= 0.01, row_metrics
     assert abs(row_metrics['enlarged']['outerNameHeight'] / row_metrics['enlarged']['fontSize']
                - row_metrics['enlarged']['rowLineHeight'] / row_metrics['enlarged']['fontSize']) <= 0.01, row_metrics
+
+
+def _fill_history_fixture(server, name, commits):
+    repository = server.paths.home_dir / name
+    repository.mkdir()
+
+    def git(*args):
+        return subprocess.run(['git', '-C', str(repository), *args], check=True, capture_output=True, text=True).stdout
+
+    git('init', '-q', '--initial-branch=main')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.invalid')
+    for index in range(commits):
+        (repository / 'note.txt').write_text(f'revision {index}\n', encoding='utf-8')
+        git('add', 'note.txt')
+        git('commit', '-qm', f'History commit {index:03}')
+    return repository
+
+
+def _open_history_panel(browser, server, repository):
+    session = server.tmux.sessions[0]
+    browser.get(server.base_url + f'/?sessions={session}')
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script("return typeof openGitDiffTab === 'function' && document.querySelector('#grid')"))
+    browser.execute_script("openGitDiffTab(arguments[0], {userInitiated: true})", str(repository))
+    wait.until(lambda driver: driver.execute_script("""
+      const body = document.querySelector('.git-diff-panel-body');
+      return body && body.clientHeight > 0 && body.querySelectorAll('.git-diff-commit-row').length > 0;
+    """))
+
+
+ROWS_JS = """
+  const body = document.querySelector('.git-diff-panel-body');
+  const rows = [...body.querySelectorAll('.git-diff-commit-row')];
+  const last = rows.at(-1)?.getBoundingClientRect().bottom ?? 0;
+  return {rows: rows.length, bodyBottom: body.getBoundingClientRect().bottom, lastBottom: last,
+          clientHeight: body.clientHeight, scrollHeight: body.scrollHeight};
+"""
+
+
+def test_repo_diff_history_fills_enlarged_panel_without_refresh(browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('repo-diff-grow')
+    (server.paths.config_dir / 'settings.yaml').write_text(
+        'general:\n  default_tabber_mode: advanced\n  startup_tips: false\n', encoding='utf-8')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    repository = _fill_history_fixture(server, 'grow-repository', 80)
+    session = server.tmux.sessions[0]
+    browser.get(server.base_url + f'/?sessions={session}')
+    wait = WebDriverWait(browser, 20)
+    wait.until(lambda driver: driver.execute_script("return typeof openGitDiffTab === 'function' && document.querySelector('#grid')"))
+    # A pane resize (sash drag, split change) resizes the panel body without any window resize event
+    # or re-render. Constrain the body to a short pane first, then release it the same way.
+    browser.execute_script("""
+      const style = document.createElement('style');
+      style.id = 'test-short-pane';
+      style.textContent = '.git-diff-panel-body { max-height: 150px; }';
+      document.head.append(style);
+      openGitDiffTab(arguments[0], {userInitiated: true});
+    """, str(repository))
+    wait.until(lambda driver: driver.execute_script("""
+      const body = document.querySelector('.git-diff-panel-body');
+      return body && body.clientHeight > 0 && body.querySelectorAll('.git-diff-commit-row').length > 0;
+    """))
+    small = browser.execute_script(ROWS_JS)
+    assert small['clientHeight'] <= 150 and small['rows'] < 20, small
+    browser.execute_script("document.getElementById('test-short-pane').remove()")
+    # Without any click, the taller panel must be filled with commit rows down to its bottom edge.
+    try:
+        wait.until(lambda driver: driver.execute_script(ROWS_JS)['clientHeight'] > 400
+                   and driver.execute_script(ROWS_JS)['rows'] > small['rows']
+                   and driver.execute_script(ROWS_JS)['lastBottom'] >= driver.execute_script(ROWS_JS)['bodyBottom'] - 1)
+    except Exception:
+        raise AssertionError(f'panel not refilled after enlarging: small={small} now={browser.execute_script(ROWS_JS)}')
+
+
+def test_repo_diff_history_loads_more_when_scrolled_to_end(browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('repo-diff-scroll')
+    (server.paths.config_dir / 'settings.yaml').write_text(
+        'general:\n  default_tabber_mode: advanced\n  startup_tips: false\n', encoding='utf-8')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    repository = _fill_history_fixture(server, 'scroll-repository', 80)
+    browser.set_window_size(1000, 420)
+    _open_history_panel(browser, server, repository)
+    wait = WebDriverWait(browser, 20)
+    before = browser.execute_script(ROWS_JS)
+    for _ in range(3):
+        browser.execute_script("const b = document.querySelector('.git-diff-panel-body'); b.scrollTop = b.scrollHeight;")
+        try:
+            wait.until(lambda driver: driver.execute_script(ROWS_JS)['rows'] > before['rows'])
+        except Exception:
+            raise AssertionError(f'no more rows after scrolling to end: before={before} now={browser.execute_script(ROWS_JS)}')
+        before = browser.execute_script(ROWS_JS)

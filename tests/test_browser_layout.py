@@ -15120,6 +15120,10 @@ def test_long_markdown_editor_scroll_survives_dockview_tab_click_roundtrip(brows
           }
           const panel = panelNodes.get(item);
           const scroller = panel._cmView.scrollDOM;
+          // The font-metrics refresh re-measures every editor once fonts load; let it finish first.
+          await waitForYomuxFontsReady({timeoutMs: 0});
+          await frame();
+          await frame();
           scroller.scrollTop = Math.min(9000, scroller.scrollHeight - scroller.clientHeight - 10);
           // CodeMirror measures line heights after the jump and can move scrollTop while it does.
           // Record the position once three frames in a row agree.

@@ -2,6 +2,11 @@ const prosemirrorLoadPromise = {value: null};
 const PROSEMIRROR_SERIALIZE_DELAY_MS = 1250;
 const PROSEMIRROR_EXPLICIT_SPACE = '&#32;';
 
+function editorSerializeDelayMs() {
+  const testDelayMs = typeof bootstrap !== 'undefined' ? Number(bootstrap?.testAutosaveDelayMs) : NaN;
+  return Number.isFinite(testDelayMs) && testDelayMs > 0 ? testDelayMs : PROSEMIRROR_SERIALIZE_DELAY_MS;
+}
+
 // ProseMirror owns every descendant of EditorView.dom. After mount, visual metadata must flow
 // through schema DOM output, transactions, decorations, or an isolated node view that ignores its
 // own mutations. Calling Preview renderers or imperatively rewriting editable descendants can make
@@ -2265,7 +2270,7 @@ function updateProseMirrorSource(panel, path) {
     if (generation !== panel._pmSerializeGeneration || panel._pmPath !== path || !panel._pmView?.dom?.isConnected) return;
     panel._pmSerializeTimer = null;
     commitProseMirrorSource(panel, path, {deferAutosave: true});
-  }, PROSEMIRROR_SERIALIZE_DELAY_MS);
+  }, editorSerializeDelayMs());
 }
 
 function scheduleProseMirrorAutosave(panel, path) {
@@ -2275,7 +2280,7 @@ function scheduleProseMirrorAutosave(panel, path) {
     if (panel._pmPath !== path || !panel._pmView?.dom?.isConnected) return;
     const state = fileEditorPanelState(panel);
     if (state?.dirty) scheduleFileAutosave(path);
-  }, PROSEMIRROR_SERIALIZE_DELAY_MS);
+  }, editorSerializeDelayMs());
 }
 
 function flushProseMirrorSource(panel, path, options = {}) {

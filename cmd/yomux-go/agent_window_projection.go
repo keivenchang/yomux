@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/keivenchang/yomux/internal/stats"
 )
@@ -68,16 +69,70 @@ func (s *server) projectAgentWindows(sessions map[string]any, topologyGeneration
 	return result, nil
 }
 
+// currentAgentWindowProjection derives the projection from what is cached. It starts no work, so
+// the publish and worker paths that call it per session cannot launch metadata rebuilds.
 func (s *server) currentAgentWindowProjection(ctx context.Context, topology goTmuxTopology) goAgentWindowProjection {
+	return s.agentWindowProjection(ctx, topology, false)
+}
+
+// requestedAgentWindowProjection is the browser-facing status read. Metadata is the only source of
+// agent windows; the collector only supplies their status. An agent that started after the last
+// build has no row until metadata is rebuilt, and nothing else rebuilds it between page loads, so
+// this read asks for the rebuild. The build announces itself when it publishes.
+func (s *server) requestedAgentWindowProjection(ctx context.Context, topology goTmuxTopology) goAgentWindowProjection {
+	return s.agentWindowProjection(ctx, topology, true)
+}
+
+func (s *server) agentWindowProjection(ctx context.Context, topology goTmuxTopology, requestRebuild bool) goAgentWindowProjection {
 	metadata, generation, stale, _ := s.metadataSnapshotWithBuiltAt()
 	sessions := metadataSessionsForTopology(metadata, generation, topology)
 	snapshot, err := s.currentAgentStatusSnapshot(ctx)
 	if err != nil {
 		snapshot = stats.AgentStatusSnapshot{}
 	}
-	projection, err := s.projectAgentWindows(sessions, topology.generation, metadata == nil || stale || metadataPayloadTopologyGeneration(metadata) != topology.generation, snapshot)
+	metadataStale := metadata == nil || stale || metadataPayloadTopologyGeneration(metadata) != topology.generation
+	if requestRebuild && (s.markUnlistedAgentsRequested(sessions, snapshot) || metadataStale) {
+		s.queueMetadataRefresh(false, topology.sessions, topology.identities, nil, topology.generation)
+	}
+	projection, err := s.projectAgentWindows(sessions, topology.generation, metadataStale, snapshot)
 	if err != nil {
 		return goAgentWindowProjection{topologyGeneration: topology.generation, windows: map[string]any{}, agents: []any{}}
 	}
 	return projection
+}
+
+// markUnlistedAgentsRequested reports whether the collector sees an agent that metadata does not
+// list and that has not already asked for a rebuild. Metadata can be fresh and still predate an
+// agent that started in a window. Each agent asks once, so an agent that metadata never lists
+// cannot turn every status read into another rebuild.
+func (s *server) markUnlistedAgentsRequested(sessions map[string]any, snapshot stats.AgentStatusSnapshot) bool {
+	overrides := activityAgentStatusOverrides(snapshot)
+	listed := map[string]struct{}{}
+	for session, raw := range sessions {
+		info, _ := raw.(map[string]any)
+		agents, _ := info["agents"].([]map[string]any)
+		for _, agent := range agents {
+			listed[activityAgentStatusKey(session, stringValue(agent["pane_target"]), stringValue(agent["kind"]))] = struct{}{}
+		}
+	}
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	requested := map[string]struct{}{}
+	fresh := false
+	for key, override := range overrides {
+		session, _, _ := strings.Cut(key, "\x00")
+		if _, known := sessions[session]; !known {
+			continue
+		}
+		if _, ok := listed[key]; ok {
+			continue
+		}
+		identity := key + "\x00" + override.processInstanceID
+		requested[identity] = struct{}{}
+		if _, done := s.metadataUnlistedAgentRequests[identity]; !done {
+			fresh = true
+		}
+	}
+	s.metadataUnlistedAgentRequests = requested
+	return fresh
 }

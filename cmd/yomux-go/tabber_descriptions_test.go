@@ -41,6 +41,45 @@ func TestTabberDescriptionFieldsMarksExistingAISummaries(t *testing.T) {
 	}
 }
 
+func TestMetadataWithSavedDescriptionUpdatesLinkedWindows(t *testing.T) {
+	first := map[string]any{"window_id": "@1", "window_index": 0, "description": "Old", "description_manual": true}
+	linked := map[string]any{"window_id": "@1", "window_index": 4, "description": "Old", "description_manual": true}
+	other := map[string]any{"window_id": "@2", "window_index": 0, "description": "Other", "description_manual": false}
+	payload := map[string]any{
+		"sessions": map[string]any{
+			"primary": map[string]any{"window_metadata": []map[string]any{first}},
+			"linked":  map[string]any{"window_metadata": []map[string]any{other, linked}},
+		},
+		"metadata_generation": uint64(1),
+	}
+	windows := func(snapshot map[string]any, session string) []map[string]any {
+		return snapshot["sessions"].(map[string]any)[session].(map[string]any)["window_metadata"].([]map[string]any)
+	}
+	saved := metadataWithSavedDescription(payload, "@1", `{"text":"New","manual":true}`)
+	cleared := metadataWithSavedDescription(saved, "@1", "")
+	for _, target := range []struct {
+		session string
+		index   int
+		order   int
+	}{
+		{"primary", 0, 0},
+		{"linked", 1, 4},
+	} {
+		before := windows(payload, target.session)[target.index]
+		after := windows(saved, target.session)[target.index]
+		empty := windows(cleared, target.session)[target.index]
+		if before["description"] != "Old" || after["description"] != "New" || after["description_manual"] != true {
+			t.Fatalf("%s: save changed the wrong snapshot: before=%#v after=%#v", target.session, before, after)
+		}
+		if empty["description"] != nil || empty["description_manual"] != nil || empty["window_index"] != target.order {
+			t.Fatalf("%s: clearing changed more than the description: %#v", target.session, empty)
+		}
+	}
+	if row := windows(cleared, "linked")[0]; row["description"] != "Other" || row["description_manual"] != false || cleared["metadata_generation"] != uint64(1) {
+		t.Fatalf("unrelated window or generation changed: %#v", cleared)
+	}
+}
+
 func TestTabberWindowDescriptionsPersistAndManualWinsOverlap(t *testing.T) {
 	socket := filepath.Join(testsupport.ShortTempDir(t), "t.sock")
 	t.Setenv("YOMUX_TMUX_SOCKET", socket)

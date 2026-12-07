@@ -17078,6 +17078,19 @@ await testAsync('Differ repositories share one yielding job and interrupted stre
       assert.equal(result.calls.length, 0, 'readonly mode blocks delete before count or delete requests');
     });
 
+    await testAsync("terminal file reference excludes the sentence period after a path", async () => {
+      const api = loadYomux('', ['1']);
+      const text = 'Copied to /tmp/sexy-germanic-comic.png.';
+      const lines = [terminalLine(text)];
+      const term = {cols: 63, rows: 10, buffer: {active: {viewportY: 0, getLine: index => lines[index] || null}}};
+      const file = api.terminalWrappedLineReferences(term, 1).filter(ref => ref.type === 'file');
+      assert.equal(file.length, 1);
+      assert.equal(file[0].path, '/tmp/sexy-germanic-comic.png');
+      const start = text.indexOf('/tmp');
+      assert.equal(file[0].range.start.x, start + 1);
+      assert.equal(file[0].range.end.x, start + file[0].path.length);
+    });
+
     await testAsync("terminal file refs use one bounded point resolver request", async () => {
       const api = loadYomux('', ['1']);
       api.setTranscriptInfoForTest('1', {selected_pane: {target: '%test', current_path: '/home/test/yolomux.dev3'}, panes: [{target: '%test', active: true, window_active: true, current_path: '/home/test/yolomux.dev3'}]});

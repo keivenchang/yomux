@@ -1866,12 +1866,12 @@ func (s *server) autoApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	session := strings.TrimSpace(r.URL.Query().Get("session"))
 	if r.Method == http.MethodGet {
+		topology, _ := s.goYoloReadTopologySnapshot()
+		projection := s.requestedAgentWindowProjection(r.Context(), topology)
 		if session != "" {
-			jsonResponse(w, http.StatusOK, s.goYoloSessionPayload(session))
+			jsonResponse(w, http.StatusOK, s.goYoloSessionPayload(session, &projection))
 			return
 		}
-		topology, _ := s.goYoloReadTopologySnapshot()
-		projection := s.currentAgentWindowProjection(r.Context(), topology)
 		sessionStates := make(map[string]any, len(topology.sessions))
 		for _, name := range topology.sessions {
 			sessionStates[name] = s.goYoloSessionPayload(name, &projection)

@@ -6,7 +6,7 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.native_pointer import click_visible_selector
@@ -318,13 +318,15 @@ def test_terminal_reconnect_reconciles_retained_native_focus_without_stealing_ne
     assert setup is True, setup
     click_visible_selector(browser, f'[data-pane-tab="{session}"]')
     wait = WebDriverWait(browser, 10)
-    wait.until(lambda driver: driver.execute_script("""
-      return focusedPanelItem===arguments[0] && terminals.get(arguments[0]).container.contains(document.activeElement);
-    """, session))
     try:
-        browser.execute_script("""
+        # A previous disconnect can leave the native input focused during backoff.
+        # Check focus and close the open socket in the same browser transaction.
+        wait.until(lambda driver: driver.execute_script("""
           const [session,other,focusState]=arguments,originalFetch=window.fetch,originalWebSocket=window.WebSocket;
-          const state=window.__recencyReconnect={originalFetch,originalWebSocket,socket:terminals.get(session).socket,release:null};
+          const terminal=terminals.get(session),socket=terminal?.socket;
+          if(socket?.readyState!==WebSocket.OPEN || focusedPanelItem!==session
+            || !terminal.container.contains(document.activeElement)) return false;
+          const state=window.__recencyReconnect={originalFetch,originalWebSocket,socket,release:null};
           const snapshot=()=>({focused:focusedPanelItem,
             native:[...terminals].find(([,item])=>item.container.contains(document.activeElement))?.[0],
             navigation:editorNav.focusedItem,pending:editorNav.pendingFocus?.item || null,
@@ -332,6 +334,7 @@ def test_terminal_reconnect_reconciles_retained_native_focus_without_stealing_ne
           window.WebSocket=new Proxy(originalWebSocket,{construct(target,args){
             const socket=Reflect.construct(target,args);
             if(String(args[0])===wsUrl(session)){
+              state.constructedStack=String(new Error().stack).split('\\n').slice(1,8).join(' | ');
               socket.addEventListener('open',()=>{
                 if(terminals.get(session)?.socket!==socket) return;
                 if(focusState!=='other-pane'){
@@ -362,14 +365,30 @@ def test_terminal_reconnect_reconciles_retained_native_focus_without_stealing_ne
             return originalFetch(input,options);
           };
           state.socket.close();
-        """, session, other, focus_state)
-        wait.until(lambda driver: driver.execute_script('return !!window.__recencyReconnect.release'))
+          return true;
+        """, session, other, focus_state))
+        try:
+            wait.until(lambda driver: driver.execute_script('return !!window.__recencyReconnect.release'))
+        except TimeoutException:
+            # Record which reconnect step stopped short; the held session check was never requested.
+            raise AssertionError(browser.execute_script("""
+              const state=window.__recencyReconnect,item=terminals.get(arguments[0]);
+              return {oldSocketState:state.socket.readyState,currentSocketIsOld:item?.socket===state.socket,
+                currentSocketState:item?.socket?.readyState,closeHandled:item?.closeHandled,
+                confirmingGone:item?.confirmingGone,reconnectTimer:Boolean(item?.reconnectTimer),
+                reconnectAttempt:item?.reconnectAttempt,visibility:document.visibilityState,
+                constructedBy:state.constructedStack||null};
+            """, session)) from None
         assert browser.execute_script("""
           return {closed:window.__recencyReconnect.socket.readyState===WebSocket.CLOSED,
             native:terminals.get(arguments[0]).container.contains(document.activeElement)};
         """, session) == {'closed': True, 'native': True}
         if focus_state == 'other-pane':
             click_visible_selector(browser, f'[data-pane-tab="{other}"]')
+            # Release only after the click's focus has landed, so the reconnect sees the new intent.
+            wait.until(lambda driver: driver.execute_script(
+                "return focusedPanelItem===arguments[0] && editorNav.focusedItem===arguments[0] && terminals.get(arguments[0])?.container.contains(document.activeElement)",
+                other))
         before = browser.execute_script('return {stack:[...editorNav.stack],index:editorNav.index}')
         browser.execute_script('window.__recencyReconnect.release()')
         wait.until(lambda driver: driver.execute_script("""

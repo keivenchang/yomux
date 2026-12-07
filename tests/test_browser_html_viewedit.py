@@ -13,14 +13,15 @@ import xml.etree.ElementTree as ET
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_console import read_browser_console_log
 from tests.browser_helpers.browser_layout import browser, browser_auth_yaml, new_chrome_driver  # noqa: F401
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key, native_logical_text
 from tests.browser_helpers.native_pointer import _cdp_click_point, cdp_drag_hold, cdp_release, settle_native_frames
 from tests.browser_helpers.editor_mount import _open_relocation_editor, mount_html_split, wait_for_html_preview
-from tests.browser_helpers.image_cases import IMAGE_FORMATS, INLINE_SVG
+from tests.browser_helpers.saved_file import disk_bytes, disk_text
+from tests.browser_helpers.image_cases import EDITOR_IMAGE_FORMATS, IMAGE_FORMATS, INLINE_SVG
 from tests.browser_helpers.share_workspace import _share_json
 from tests.browser_helpers.webdriver_lease import WebDriverLease
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
@@ -438,7 +439,7 @@ def test_html_example_can_be_edited_in_viewedit(browser, isolated_dev_server_fac
         expected = source.replace('>YOmux HTML Example</h1>', '>YOxmux HTML Example</h1>')
         _wait_source(browser, item, '#page-title', expected, 'YOxmux HTML Example', focused=True)
         wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, '.file-editor-save-panel:not([hidden]):enabled')).click()
-        wait.until(lambda _: path.read_bytes() == expected.encode())
+        wait.until(lambda _: disk_bytes(path) == expected.encode())
     finally:
         _assert_preview_scripts_blocked(browser)
 
@@ -1011,7 +1012,7 @@ def test_html_viewedit_script_disabled_child_drop_maps_source_and_renders_upload
         ? {naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight, src: image.getAttribute('src')} : false;
     """, item, image_url))
     assert decoded['naturalWidth'] > 0 and decoded['naturalHeight'] > 0, decoded
-    wait.until(lambda _driver: target.read_text(encoding='utf-8') == expected)
+    wait.until(lambda _driver: disk_text(target) == expected)
 
     point = _click_frame(browser, item, '#target', 2)
     _wait_caret(WebDriverWait(browser, 5), item, '#target', 2, point)
@@ -1020,7 +1021,7 @@ def test_html_viewedit_script_disabled_child_drop_maps_source_and_renders_upload
     wait.until(lambda driver: driver.execute_script("""
       return fileEditorPanelState(panelNodes.get(arguments[0])).content === arguments[1];
     """, item, edited))
-    wait.until(lambda _driver: target.read_text(encoding='utf-8') == edited)
+    wait.until(lambda _driver: disk_text(target) == edited)
     assert browser.execute_script('return jsDebugFailureEvents("error")') == []
     assert browser.execute_script('return jsDebugFailureEvents("rejection")') == []
 
@@ -1352,8 +1353,12 @@ def test_html_footer_refresh_keeps_the_visible_page_until_replacement_loads(brow
         if (type !== 'load' || !this.classList.contains('file-editor-html-preview')) {
           return add.call(this, type, listener, options);
         }
+        // Hold every load listener, not only the last one: the diagnostics helper also listens for
+        // loads on new frames, and keeping one slot could drop the product's own handler.
         return add.call(this, type, event => {
-          window.__publishFooterFrame = () => listener.call(this, event);
+          const held = window.__heldFooterLoads = window.__heldFooterLoads || [];
+          held.push(() => listener.call(this, event));
+          window.__publishFooterFrame = () => held.splice(0).forEach(release => release());
         }, options);
       };
       window.__restoreFooterEvents = () => { HTMLIFrameElement.prototype.addEventListener = add; };
@@ -1805,8 +1810,8 @@ def test_html_viewedit_image_click_selects_visible_image_object(browser, tmp_pat
 
 @pytest.mark.parametrize('sandbox_events', [True, False], ids=['iframe-events', 'parent-input'])
 @pytest.mark.parametrize('delete_key', ['Backspace', 'Delete'])
-@pytest.mark.parametrize(('format_name', 'data_uri'), (*IMAGE_FORMATS, ('inline-svg', None)),
-                         ids=[name for name, _ in (*IMAGE_FORMATS, ('inline-svg', None))])
+@pytest.mark.parametrize(('format_name', 'data_uri'), (*EDITOR_IMAGE_FORMATS, ('inline-svg', None)),
+                         ids=[name for name, _ in (*EDITOR_IMAGE_FORMATS, ('inline-svg', None))])
 def test_html_viewedit_image_delete_and_type_replace_with_one_step_undo(
     browser, tmp_path, sandbox_events, delete_key, format_name, data_uri,
 ):
@@ -1854,8 +1859,8 @@ def test_html_viewedit_image_delete_and_type_replace_with_one_step_undo(
     _wait_source(browser, item, '#example', replaced, 'beforexafter', expected_breaks=0)
 
 
-@pytest.mark.parametrize(('format_name', 'data_uri'), (*IMAGE_FORMATS, ('inline-svg', None)),
-                         ids=[name for name, _ in (*IMAGE_FORMATS, ('inline-svg', None))])
+@pytest.mark.parametrize(('format_name', 'data_uri'), (*EDITOR_IMAGE_FORMATS, ('inline-svg', None)),
+                         ids=[name for name, _ in (*EDITOR_IMAGE_FORMATS, ('inline-svg', None))])
 def test_html_viewedit_image_arrow_moves_caret_and_click_clears_selection(browser, tmp_path, format_name, data_uri):
     markup = INLINE_SVG if format_name == 'inline-svg' else f'<img alt="Pixel" width=40 height=30 src="{data_uri}">'
     selector = '#example svg' if format_name == 'inline-svg' else '#example img'
@@ -2190,6 +2195,9 @@ def test_html_viewedit_toolbar_undo_keeps_live_editor_and_focus(browser, tmp_pat
 
     browser.find_element(By.CSS_SELECTOR, '.file-editor-toolbar [data-editor-undo]').click()
     state = _wait_source(browser, item, '#example', original, 'Before', focused=True)
+    state = WebDriverWait(browser, 5).until(lambda driver: (
+        lambda current: current if current['source'] == current['canonical'] == original and current['focus'] else False
+    )(_editor_state(driver, item, '#example')))
     assert state['source'] == state['canonical'] == original, state
     assert browser.execute_script("""
       const frame = panelNodes.get(arguments[0]).querySelector('.file-editor-html-preview');
@@ -2613,7 +2621,7 @@ def test_html_viewedit_rebases_native_input_after_source_revision_changes(browse
     _wait_source(browser, item, '#other', expected, 'New revision')
 
 
-def test_html_viewedit_paste_save_and_reopen_exact_disk_bytes(browser, isolated_dev_server_factory, request):
+def test_html_viewedit_paste_save_and_reopen_exactdisk_bytes(browser, isolated_dev_server_factory, request):
     server = isolated_dev_server_factory('html-viewedit-reopen')
     request.addfinalizer(lambda: browser.get('about:blank'))
     path = server.paths.home_dir / 'viewedit.html'
@@ -2636,7 +2644,7 @@ def test_html_viewedit_paste_save_and_reopen_exact_disk_bytes(browser, isolated_
         _wait_source(browser, item, '#example', expected.decode(), 'ab<b>&cd')
         assert path.read_bytes() == original
         wait.until(lambda driver: driver.find_element(By.CSS_SELECTOR, '.file-editor-save-panel:not([hidden]):enabled')).click()
-        wait.until(lambda _: path.read_bytes() == expected)
+        wait.until(lambda _: disk_bytes(path) == expected)
         reopened = _open_relocation_editor(browser, server, path)
         _set_html_workspace_mode(browser, 'preview', reopened)
         _wait_source(browser, reopened, '#example', expected.decode(), 'ab<b>&cd')
@@ -2792,11 +2800,11 @@ def test_writable_guest_html_viewedit_merges_while_source_sync_is_held(
               view.dispatch({selection: {anchor: view.state.doc.toString().indexOf('Middle')}});
             """, host_item)
             native_logical_key(browser, 'H')
-            host_wait.until(lambda _: path.read_bytes() == original.replace('Middle', 'HMiddle').encode())
+            host_wait.until(lambda _: disk_bytes(path) == original.replace('Middle', 'HMiddle').encode())
         finally:
             guest.execute_script('window.__releaseHtmlSync?.()')
         merged = original.replace('Middle', 'HMiddleG')
-        guest_wait.until(lambda _: path.read_bytes() == merged.encode())
+        guest_wait.until(lambda _: disk_bytes(path) == merged.encode())
         _wait_source(guest, guest_item, '#example', merged, 'HMiddleG ©')
         host_wait.until(lambda driver: driver.execute_script(
             'return panelNodes.get(arguments[0])._cmView.state.doc.toString() === arguments[1]', host_item, merged
@@ -2846,7 +2854,7 @@ def test_writable_guest_html_viewedit_merges_while_source_sync_is_held(
         native_logical_key(guest, 'ArrowRight', commands=['moveRight'])
         native_logical_key(guest, 'Z')
         updated_source = updated_source.replace('YiddleG', 'YZiddleG')
-        guest_wait.until(lambda _: path.read_bytes() == updated_source.encode())
+        guest_wait.until(lambda _: disk_bytes(path) == updated_source.encode())
         _set_html_workspace_mode(guest, 'edit', guest_item)
         guest.execute_script(hold_html_sync)
         try:
@@ -2876,7 +2884,7 @@ def test_writable_guest_html_viewedit_merges_while_source_sync_is_held(
             _wait_source(guest, guest_item, '#example', draft, 'HM&TQYZiddleG ©', focused=True)
         finally:
             guest.execute_script('window.__releaseHtmlSync?.()')
-        guest_wait.until(lambda _: path.read_bytes() == draft.encode())
+        guest_wait.until(lambda _: disk_bytes(path) == draft.encode())
         for mode in ('preview', 'edit', 'split', 'edit', 'preview', 'split'):
             _set_html_workspace_mode(browser, mode, host_item)
             host_wait.until(lambda driver: driver.execute_script("""
@@ -3083,7 +3091,7 @@ def test_shared_html_viewedit_keeps_accepting_clicks_across_repeated_mode_switch
         text = source.split('<p id=example>')[1].split('</p>')[0]
         _frame_identity_diagnostics(browser, host_item, 'before-host-mode-switches', enable=True)
         source = _alternate_textedit_and_viewedit(browser, host_item, source, text, 8)
-        guest_wait.until(lambda _: path.read_bytes() == source.encode())
+        guest_wait.until(lambda _: disk_bytes(path) == source.encode())
     finally:
         try:
             guest.get('about:blank')
@@ -3186,7 +3194,7 @@ def test_html_textedit_typing_through_autosave_keeps_the_caret(browser, isolated
         native_logical_key(browser, char)
         at = start + index
         expected = expected[:at] + char + expected[at:]
-        wait.until(lambda _: path.read_text(encoding='utf-8') == expected)
+        wait.until(lambda _: disk_text(path) == expected)
     log = browser.execute_script('cancelAnimationFrame(window.__caretTimer); return window.__caretLog')
     lowest = min(head for head, _, _ in log)
     top = min(scroll for _, scroll, _ in log[5:])
@@ -3376,7 +3384,7 @@ def test_owner_tabs_in_two_browsers_edit_the_same_file_live(browser, isolated_de
         WebDriverWait(other, 10).until(lambda d: text(d, second) == '<p id=example>MiddleX line</p>\n')
         type_at(other, second, 'line', 'Y')
         WebDriverWait(browser, 10).until(lambda d: text(d, first) == '<p id=example>MiddleX lineY</p>\n')
-        WebDriverWait(browser, 10).until(lambda _: path.read_text(encoding='utf-8') == '<p id=example>MiddleX lineY</p>\n')
+        WebDriverWait(browser, 10).until(lambda _: disk_text(path) == '<p id=example>MiddleX lineY</p>\n')
         # The edit also reaches the other browser's rendered page.
         _wait_source(other, second, '#example', '<p id=example>MiddleX lineY</p>\n', 'MiddleX lineY')
         # Like a share, each browser shows the other browser's caret, even for the same user.
@@ -3661,8 +3669,8 @@ def _wait_html_picture(browser, item, selector, source=None):
     """, item, selector, source))
 
 
-@pytest.mark.parametrize(('format_name', 'data_uri'), (*IMAGE_FORMATS, ('inline-svg', None)),
-                         ids=[name for name, _ in (*IMAGE_FORMATS, ('inline-svg', None))])
+@pytest.mark.parametrize(('format_name', 'data_uri'), (*EDITOR_IMAGE_FORMATS, ('inline-svg', None)),
+                         ids=[name for name, _ in (*EDITOR_IMAGE_FORMATS, ('inline-svg', None))])
 def test_html_viewedit_picture_context_menu_resizes_with_aspect_ratio(browser, tmp_path, format_name, data_uri):
     inline = format_name == 'inline-svg'
     markup = INLINE_SVG.replace('<svg ', '<svg id="pic" ', 1) if inline else f'<img id="pic" alt="Pixel" src="{data_uri}">'

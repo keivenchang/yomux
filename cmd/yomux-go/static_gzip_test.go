@@ -472,3 +472,31 @@ func TestMemoryCacheSharesOneBudgetAcrossKinds(t *testing.T) {
 		t.Fatalf("counters %+v bytes=%d", kinds, cache.bytes)
 	}
 }
+
+func TestStaticGzipTestSwitchServesPlainFilesAndSkipsWarmUp(t *testing.T) {
+	t.Setenv("YOMUX_TEST_DISABLE_STATIC_GZIP", "1")
+	root := t.TempDir()
+	asset := filepath.Join(root, "static", "yomux.js")
+	if err := os.MkdirAll(filepath.Dir(asset), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Repeat("app();\n", 1000)
+	if err := os.WriteFile(asset, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	s.warmStaticGzip(context.Background())
+	s.memoryCache.mu.Lock()
+	cachedEntries := len(s.memoryCache.entries)
+	s.memoryCache.mu.Unlock()
+	if cachedEntries != 0 {
+		t.Fatalf("warm-up cached %d entries with the test switch on; want none", cachedEntries)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/static/yomux.js", nil)
+	request.Header.Set("Accept-Encoding", "gzip")
+	recorder := httptest.NewRecorder()
+	s.static(recorder, request)
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Encoding") != "" || recorder.Body.String() != body {
+		t.Fatalf("status %d encoding %q, body matches %v; want plain 200", recorder.Code, recorder.Header().Get("Content-Encoding"), recorder.Body.String() == body)
+	}
+}

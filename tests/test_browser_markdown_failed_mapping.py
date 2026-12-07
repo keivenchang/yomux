@@ -11,7 +11,7 @@ document the change would produce, then drive the change with real pointer input
 import base64
 
 import pytest
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
@@ -51,6 +51,10 @@ parser.parse = function(source, environment) {
   return parse.call(this, source, environment);
 };
 // The mapping path is the one a shared ViewEdit session uses for every change.
+// The host's Share poll would see no real session for this file and end the stand-in one, sending the
+// change down the unshared path; a poll whose request number is below the rendered one stops early.
+window.__savedShareManagerRendered = shareManagerRendered;
+shareManagerRendered = Number.MAX_SAFE_INTEGER;
 fileEditorPanelState(panel)._shareActive = true;
 panel._shareConnection = {pending: () => 0, refreshPresence() {}, stop() {}, flush: async () => []};
 refreshSharedProseMirrorAccess(panel);
@@ -65,7 +69,8 @@ def _reject_candidates(browser, request, item, pattern):
       const panel = panelNodes.get(arguments[0]);
       if (!panel) return;
       fileEditorPanelState(panel)._shareActive = false;
-      panel._shareConnection = null;""", item))
+      panel._shareConnection = null;
+      shareManagerRendered = window.__savedShareManagerRendered ?? 0;""", item))
 
 
 def _open(browser, server, request, tmp_path, name, source):

@@ -328,7 +328,8 @@ func (schema nativeSettingsSchema) sanitize(raw any, coerced *[]string) (map[str
 						number = upper
 					}
 					number = math.Max(lower, math.Min(upper, number))
-					if math.Trunc(fallback) == fallback {
+					// Whole numbers only when the allowed range is whole too: a 0.5 s minimum must survive saving.
+					if settingsWholeNumber(fallback, lower, upper) {
 						number = math.RoundToEven(number)
 					} else {
 						// Fixed-decimal formatting rounds the binary float itself.
@@ -535,7 +536,11 @@ func (schema nativeSettingsSchema) catalog(current map[string]any) map[string]an
 			case []any:
 				kind = "list"
 			case float64:
-				if math.Trunc(value) == value {
+				lower, upper := value, value
+				if bounds := settingsList(schema.entry("SETTING_LIMITS", path)); len(bounds) == 2 {
+					lower, upper = bounds[0].(float64), bounds[1].(float64)
+				}
+				if settingsWholeNumber(value, lower, upper) {
 					kind = "integer"
 				} else {
 					kind = "number"
@@ -846,4 +851,10 @@ func (s *server) nativeSettingsPayload(ctx context.Context, patch any, save bool
 		payload["coerced"] = coerced
 	}
 	return payload, nil
+}
+
+// settingsWholeNumber reports whether a numeric setting is stored in whole units: its default and
+// both limits are whole. A whole default alone is not enough (autosave defaults to 6 s but allows 0.5 s).
+func settingsWholeNumber(fallback, lower, upper float64) bool {
+	return math.Trunc(fallback) == fallback && math.Trunc(lower) == lower && math.Trunc(upper) == upper
 }

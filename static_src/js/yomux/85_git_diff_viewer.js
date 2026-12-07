@@ -1739,6 +1739,8 @@ function createGitDiffPanel(item) {
   if (typeof ResizeObserver === 'function') {
     state.viewportObserver?.disconnect?.();
     state.viewportObserver = new ResizeObserver(() => {
+      // A taller pane needs more rows even though no scroll event or render follows the resize.
+      scheduleGitDiffHistoryInfiniteScroll(item, body);
       backfillGitDiffVisibleCommitDetails(item);
       scheduleGitDiffHistoryStatsBackfill(item);
     });

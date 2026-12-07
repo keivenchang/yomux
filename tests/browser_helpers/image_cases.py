@@ -13,14 +13,18 @@ SVG = ('data:image/svg+xml;base64,'
 
 IMAGE_FORMATS = (
     ('png', PNG),
+    # One JPEG case: a .jpeg spelling would carry the same data URI bytes through the same code.
     ('jpg', JPEG),
-    ('jpeg', JPEG),
     ('gif', GIF),
     ('webp', WEBP),
     ('svg', SVG),
 )
 
+# Editor code never branches on raster type: png stands for jpg, gif and webp there, and svg is
+# the vector case. The raw image viewer does branch on extension, so its tests keep every format.
+EDITOR_IMAGE_FORMATS = tuple((name, data_uri) for name, data_uri in IMAGE_FORMATS if name in ('png', 'svg'))
+
 MARKDOWN_IMAGE_FORMATS = tuple((name, 'x.svg' if name == 'svg' else data_uri)
-                              for name, data_uri in IMAGE_FORMATS)
+                              for name, data_uri in EDITOR_IMAGE_FORMATS)
 
 INLINE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#a8e312"/><path d="M5 3h14v10H5z" fill="#234567"/></svg>'

@@ -60,30 +60,28 @@ func goRuntimeLabel() string {
 }
 
 type server struct {
-	shares                 shareRegistry
-	memoryCache            memoryCache
-	producerContext        context.Context
-	runtimeMemory          runtimeMemoryState
-	cpuCaptureMu           sync.Mutex
-	cpuCapture             finder.CPUCapture
-	root                   string
-	host                   string
-	port                   int
-	sessionFilesListener   string
-	config                 string
-	httpMode               bool
-	tlsCertificate         string
-	tlsKey                 string
-	mu                     sync.Mutex
-	clientEventMu          sync.Mutex
-	clientEventConnections map[string]int
-	children               map[*exec.Cmd]struct{}
-	chat                   *nativeChat
-	yoagentState           *yoagent.Store
-	yoagent                *nativeYOAgent
-	agentActions           *nativeYOAgentActions
-	yoagentJobMu           sync.Mutex
-	events                 *eventBroker
+	shares               shareRegistry
+	memoryCache          memoryCache
+	producerContext      context.Context
+	runtimeMemory        runtimeMemoryState
+	cpuCaptureMu         sync.Mutex
+	cpuCapture           finder.CPUCapture
+	root                 string
+	host                 string
+	port                 int
+	sessionFilesListener string
+	config               string
+	httpMode             bool
+	tlsCertificate       string
+	tlsKey               string
+	mu                   sync.Mutex
+	children             map[*exec.Cmd]struct{}
+	chat                 *nativeChat
+	yoagentState         *yoagent.Store
+	yoagent              *nativeYOAgent
+	agentActions         *nativeYOAgentActions
+	yoagentJobMu         sync.Mutex
+	events               *eventBroker
 
 	eventLogPath                        string
 	background                          *goBackgroundOwner
@@ -3173,29 +3171,9 @@ func (s *server) clientEvents(w http.ResponseWriter, r *http.Request) {
 	clientID := normalizeClientID(r.URL.Query().Get("client_id"))
 	stream, unsubscribe := s.events.subscribeClient(clientID, channels...)
 	defer unsubscribe()
-	if clientID != "" {
-		s.clientEventMu.Lock()
-		if s.clientEventConnections == nil {
-			s.clientEventConnections = make(map[string]int)
-		}
-		s.clientEventConnections[clientID]++
-		s.clientEventMu.Unlock()
-		defer func() {
-			s.clientEventMu.Lock()
-			connections := s.clientEventConnections[clientID] - 1
-			if connections <= 0 {
-				delete(s.clientEventConnections, clientID)
-				if s.finder != nil {
-					// Keep reconnect admission serialized with lease release. Otherwise a
-					// new stream can renew this client between the count reaching zero
-					// and this old stream releasing that renewed producer demand.
-					s.finder.ReleaseWatchClient(clientID)
-				}
-			} else {
-				s.clientEventConnections[clientID] = connections
-			}
-			s.clientEventMu.Unlock()
-		}()
+	if clientID != "" && s.finder != nil {
+		s.finder.ConnectWatchClient(clientID)
+		defer s.finder.ReleaseWatchClient(clientID)
 	}
 	revisions := s.events.readySnapshotFor(stream)
 	s.events.mu.Lock()

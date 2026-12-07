@@ -5,7 +5,7 @@
 import sqlite3
 
 import pytest
-from selenium.webdriver.support.ui import WebDriverWait
+from tests.browser_helpers.browser_layout import WebDriverWait
 
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
 

@@ -407,6 +407,12 @@ def test_editor_autosave_delay_defaults_to_six_seconds():
     assert sanitize_settings({})["editor"]["autosave_delay_seconds"] == 6
 
 
+@pytest.mark.parametrize(("saved", "kept"), [(0.5, 0.5), (1.5, 1.5), (2.5, 2.5), (0.1, 0.5), (7, 7)])
+def test_editor_autosave_delay_keeps_half_seconds(saved, kept):
+    # The default is whole (6) but Preferences allows 0.5-second steps; saving must not round them away.
+    assert sanitize_settings({"editor": {"autosave_delay_seconds": saved}})["editor"]["autosave_delay_seconds"] == kept
+
+
 def test_legacy_yoagent_auto_refresh_and_interval_are_dropped():
     disabled = sanitize_settings({"yoagent": {"auto_refresh": False, "refresh_interval_seconds": 120}})
     enabled = sanitize_settings({"yoagent": {"auto_refresh": True, "refresh_interval_seconds": 45}})

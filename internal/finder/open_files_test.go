@@ -365,13 +365,13 @@ func TestOpenFilesParentRenameAndReplacementDoNotReanchor(t *testing.T) {
 	if entry.fileID != fileID(info) || entry.revision != 2 {
 		t.Fatal("external replacement reanchored document")
 	}
-	refs, registerErr := s.registerOpenFilesLocked("one", []any{map[string]any{"path": next, "file_id": fileID(info)}})
+	refs, registerErr := s.registerOpenFilesLocked(context.Background(), "one", []any{map[string]any{"path": next, "file_id": fileID(info)}})
 	if registerErr != nil || len(refs) != 1 {
 		t.Fatalf("existing retained document registration %v %v", refs, registerErr)
 	}
 	// A new registration after a server restart has no retained inode to follow.
 	other := &Service{openFiles: map[string]*openFileRecord{}, watches: map[string]watchRecord{}}
-	refs, registerErr = other.registerOpenFilesLocked("one", []any{map[string]any{"path": next, "file_id": fileID(info)}})
+	refs, registerErr = other.registerOpenFilesLocked(context.Background(), "one", []any{map[string]any{"path": next, "file_id": fileID(info)}})
 	if registerErr != nil || len(refs) != 0 {
 		t.Fatalf("mismatched identity reanchored %v %v", refs, registerErr)
 	}

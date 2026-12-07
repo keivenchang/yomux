@@ -193,23 +193,58 @@ func (s *Service) eventDemandedLocked(path string) bool {
 	return false
 }
 
+func (s *Service) disconnectedWatchLocked(clientID string, record watchRecord) bool {
+	return !record.DisconnectedAt.IsZero() && s.watchStreams[clientID] == 0
+}
+
+// A ready event lets the browser restore its watch. Pin its existing lease
+// before that event, so another registration cannot reclaim it in between.
+func (s *Service) ConnectWatchClient(clientID string) {
+	s.mu.Lock()
+	s.watchStreams[clientID]++
+	s.mu.Unlock()
+}
+
 func (s *Service) ReleaseWatchClient(clientID string) {
 	if clientID == "" {
 		return
 	}
 	s.mu.Lock()
-	record, exists := s.watches[clientID]
-	if exists && len(record.OpenFiles) > 0 {
+	connections := s.watchStreams[clientID]
+	if connections > 1 {
+		s.watchStreams[clientID]--
+		s.mu.Unlock()
+		return
+	}
+	delete(s.watchStreams, clientID)
+	installed, exists := s.watches[clientID]
+	record, _ := installed.committed()
+	retain := len(record.OpenFiles) > 0
+	if exists && !retain {
+		// Reload initialization can briefly drop open files while an older review
+		// still owns its descriptor. Keep that ownership reclaimable as well.
+		now := s.reviewTimeLocked()
+		for _, review := range s.reviews {
+			if review.client == clientID && review.expiresAt.After(now) {
+				retain = true
+				break
+			}
+		}
+	}
+	if exists && retain {
 		// Transport retirement releases producer demand immediately, but open
-		// documents retain their original lease deadline across disconnection.
+		// documents can retain their original lease deadline across disconnection.
+		if connections == 1 || record.DisconnectedAt.IsZero() {
+			record.DisconnectedAt = time.Now()
+		}
 		// Advance generation to fence baseline work from the retired demand.
 		s.watchGeneration++
 		s.watches[clientID] = watchRecord{
 			OpenFiles: record.OpenFiles, UpdatedAt: record.UpdatedAt,
-			ExpiresAt: record.ExpiresAt, Generation: s.watchGeneration,
+			ExpiresAt: record.ExpiresAt, DisconnectedAt: record.DisconnectedAt, Generation: s.watchGeneration,
 		}
-	} else {
-		delete(s.watches, clientID)
+	} else if exists {
+		s.removeWatchLocked(clientID)
 	}
 	s.releaseUnusedOpenFilesLocked()
 	s.mu.Unlock()
