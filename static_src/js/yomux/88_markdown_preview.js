@@ -874,9 +874,11 @@ function rewriteTexPreviewText(root, rewrite) {
 
 // Both Markdown parsers consume math before interpreting escapes, emphasis, or line breaks.
 // Code and HTML tokens retain their parser-owned precedence and never enter this scanner.
-function markdownTexMathAt(source, start = 0) {
+// Inline callers pass inline: true. CommonMark reads \[ inside a line as an escaped bracket
+// ("\[P2\]" shows "[P2]"), so \[ ... \] is display math only as a block on its own line.
+function markdownTexMathAt(source, start = 0, {inline = false} = {}) {
   const opener = /^(\$\$|\\\[|\\\(|\$)/.exec(source.slice(start))?.[0];
-  if (!opener) return null;
+  if (!opener || (inline && opener === '\\[')) return null;
   const closer = ({'\\[': '\\]', '\\(': '\\)'})[opener] || opener;
   const display = opener === '$$' || opener === '\\[';
   const contentStart = start + opener.length;
@@ -2176,7 +2178,8 @@ function markdownPreviewHtml(text) {
       start(source) { return source.search(/^(?:\$\$|\\\[)/m); },
       tokenizer(source) {
         const math = markdownTexMathAt(source);
-        return math?.display ? {type: 'tex_math_block', ...math} : undefined;
+        if (!math?.display || !/^[ \t]*(?:\n|$)/.test(source.slice(math.raw.length))) return undefined;
+        return {type: 'tex_math_block', ...math};
       },
       renderer,
     }, {
@@ -2185,7 +2188,7 @@ function markdownPreviewHtml(text) {
       start(source) { return source.search(/[$\\]/); },
       tokenizer(source) {
         if (this.lexer.state.inRawBlock) return undefined;
-        const math = markdownTexMathAt(source);
+        const math = markdownTexMathAt(source, 0, {inline: true});
         return math ? {type: 'tex_math', ...math} : undefined;
       },
       renderer,

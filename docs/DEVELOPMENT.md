@@ -115,6 +115,7 @@ YOMUX_BROWSER_BLOCK_EXTERNAL_DNS=1 YOMUX_URL_WIDTHS=75 YOMUX_GO_BINARY=<built-na
 - The old SubsystemSpec controls and three-card Daemons expectations are out of scope; the current roster tests own that presentation.
 - Installed-launcher audits are opt-in: set `YOMUX_DEV_START_SH` to the exact launcher and run `python3 -m pytest tests/test_launcher_row_wiring.py`. An explicitly missing target fails. The gate always tests this repository's own boot, environment, nohup, and startup-lock contracts.
 - Python controllers may start native Go fixture servers and build fixed input data. The removed Python server is not a test oracle, and there is no flag to bring it back.
+- Every timing upper bound (a wall-clock cap, latency or activation budget) uses `assert_timing` from `tests/helpers/timing_budget.py`. A miss reruns the whole test from fresh function fixtures, up to 3 attempts, because a busy host can starve one attempt without the product doing extra work. Any other failure reports at once and is never rerun. `tests/test_timing_budget_guard.py` fails on a bare timing upper bound.
 
 ### Bazel test wrapper
 
@@ -229,7 +230,7 @@ For Tabber reordering changes, reproduce in Chromium with the pointer held over 
 
 - Local `cps` rebases onto local `main` and fast-forwards the integration checkout; it does not bump the version or push. `cps origin` rebases onto `origin/main`, includes the version bump in the work commit, fast-forwards local `main`, and pushes after the merge succeeds. Both require the gate first. Stage explicit files; never `git add -A` for a release. `cps` does not restart servers.
 - `version.yaml` is the product version. A release bump raises its quoted `major.minor.patch`. The Go build generates a version constant from it, and Python package metadata reads it too. `.bazelversion`, the Go SDK, and `go.mod` are toolchain pins. The gate validates the manifest, the generated Go version, and the release commit and tag.
-- A release commit subject is `YOmux <version> <highlights>`, a short summary of what the release adds or fixes, and its body lists the features and fixes. Its annotated tag is `v<version>` with message `YOmux <version>` and must point to that commit. Tag only after the commit passes the gate, then push `main` and the tag together.
+- A release commit subject is `YOmux <version> <highlights>`, a short summary of what the release adds or fixes. Its body starts with `Version: <version>`, a blank line, and one `Theme: <text>` line of at most 200 characters that says what kind of release it is (mostly fixes, mostly features, performance, and so on) and what it is about, for example `Theme: Mostly fixes. YOmux keeps working, and says what went wrong, when the network drops or the host is busy.` After another blank line the body lists the changes under `Features`, `Fixes`, `Performance`, `Docs`, `Tests and tooling`, and `Internal`, in that order and only the ones that apply. Its annotated tag is `v<version>` with message `YOmux <version>` and must point to that commit. Tag only after the commit passes the gate, then push `main` and the tag together.
 
 ### Self-update
 

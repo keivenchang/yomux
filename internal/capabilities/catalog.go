@@ -208,6 +208,7 @@ var routePolicies = []RoutePolicy{
 	{"GET", "/api/system-status", "readonly", "core.diagnostics.v1", false},
 	{"GET", "/api/system-status/advanced", "readonly", "core.diagnostics.v1", false},
 	{"GET", "/api/logs", "readonly", "core.diagnostics.v1", false},
+	{"POST", "/api/client-errors", "readonly", "core.diagnostics.v1", false},
 	{"GET", "/api/diagnostics/performance", "admin", "core.diagnostics.v1", false},
 	{"GET", "/api/client-events", "readonly", "core.diagnostics.v1", false},
 	{"GET", "/api/operations/ack", "readonly", "core.diagnostics.v1", false},

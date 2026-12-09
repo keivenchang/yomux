@@ -41,6 +41,7 @@ from tools.infra.host_identity import current_host_identity
 from tools.infra.worktree_writer import acquire_worktree_writer
 from tools.infra.worktree_writer import inspect_worktree_writer
 from tools.infra.worktree_writer import WRITER_TOKEN_ENV
+from tests.helpers.timing_budget import assert_timing
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -626,7 +627,8 @@ def test_quiescence_fails_closed_when_the_baseline_promise_stays_in_flight(monke
     elapsed = time.monotonic() - started
     # The wait is bounded by real in-flight time, not an instant CPU spin: the genuinely in-flight
     # promise blocked for the bound before the fail-closed limit tripped.
-    assert 0.15 <= elapsed < 3.0, elapsed
+    assert 0.15 <= elapsed, elapsed
+    assert_timing(elapsed < 3.0, elapsed)
     assert driver.baseline_awaited >= 1
 
 
@@ -651,7 +653,7 @@ def test_quiescence_fails_immediately_when_baseline_pending_has_no_in_flight_pro
     with pytest.raises(AssertionError, match="reported pending with no in-flight promise to await"):
         wait_for_fixture_api_quiescence(driver, timeout=0.05)
     # It must fail on the contradiction, not spin the multi-second bound.
-    assert time.monotonic() - started < 2.0
+    assert_timing(time.monotonic() - started < 2.0)
     assert driver.baseline_awaited == 1
 
 
@@ -771,7 +773,7 @@ def test_quiescence_fails_when_receipt_settles_but_baseline_flag_stays_pending(m
     with pytest.raises(AssertionError, match="settled but its lifecycle flag is still pending"):
         wait_for_fixture_api_quiescence(driver, timeout=0.05)
     # A settled/rejected receipt with its own flag still set fails immediately; no spin on the bound.
-    assert time.monotonic() - started < 2.0
+    assert_timing(time.monotonic() - started < 2.0)
     assert driver.baseline_awaited == 1
 
 

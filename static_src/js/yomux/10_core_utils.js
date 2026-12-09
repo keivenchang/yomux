@@ -2417,6 +2417,87 @@ function flushDeferredJsDebugPanelRefresh() {
   return true;
 }
 
+// JavaScript errors go to the server log too, so YO!Stats > Logs shows them from every tab and
+// after a reload. A repeat waiting in the queue is counted instead of sent again, and a batch that
+// could not reach the server stays queued and goes out once the server answers.
+const clientErrorReportLimits = Object.freeze({queued: 50, batch: 20, field: 2048, flushMs: 1000, maxBackoffMs: 60000});
+const clientErrorReportState = {queue: new Map(), timer: 0, inFlight: false, failures: 0};
+
+function clientErrorReportText(value) {
+  return String(value ?? '').trim().slice(0, clientErrorReportLimits.field);
+}
+
+function reportClientError(category, error, {level = 'error', detail = ''} = {}) {
+  if (typeof statsOnlyBootEnabled === 'function' && statsOnlyBootEnabled()) return false;
+  if (typeof bootstrap !== 'undefined' && bootstrap?.guestWorkspace) return false;
+  const message = clientErrorReportText(error?.message ?? error);
+  if (!message) return false;
+  const stack = typeof error?.stack === 'string' ? error.stack.split('\n').slice(1, 7).map(line => line.trim()).join('\n') : '';
+  const entry = {
+    level: level === 'warning' ? 'warning' : 'error',
+    category: clientErrorReportText(category) || 'js',
+    message,
+    detail: clientErrorReportText([detail, stack].filter(Boolean).join('\n')),
+    count: 1,
+  };
+  const key = JSON.stringify([entry.level, entry.category, entry.message, entry.detail]);
+  const queued = clientErrorReportState.queue.get(key);
+  if (queued) queued.count += 1;
+  else if (clientErrorReportState.queue.size < clientErrorReportLimits.queued) clientErrorReportState.queue.set(key, entry);
+  else return false;
+  scheduleClientErrorReportFlush(clientErrorReportLimits.flushMs);
+  return true;
+}
+
+function scheduleClientErrorReportFlush(delayMs) {
+  if (clientErrorReportState.timer || clientErrorReportState.inFlight) return;
+  clientErrorReportState.timer = setTimeout(() => {
+    clientErrorReportState.timer = 0;
+    void flushClientErrorReports();
+  }, delayMs);
+}
+
+async function flushClientErrorReports() {
+  if (clientErrorReportState.inFlight || !clientErrorReportState.queue.size) return false;
+  const batch = [...clientErrorReportState.queue.entries()].slice(0, clientErrorReportLimits.batch);
+  // A repeat that arrives while this batch is in flight starts a new entry instead of being lost.
+  for (const [key] of batch) clientErrorReportState.queue.delete(key);
+  clientErrorReportState.inFlight = true;
+  let delivered = false;
+  try {
+    // Unrecorded, so a failed report never becomes a page error that reports itself again.
+    const response = await apiFetch('/api/client-errors', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({client_id: String(reloadClientJourneyId || ''), errors: batch.map(([, entry]) => entry)}),
+    }, {recordDebug: false});
+    // A 4xx is a report the server will never take; only a network failure or 5xx is retried.
+    delivered = response.ok || (response.status >= 400 && response.status < 500);
+  } catch (_) {
+    delivered = false;
+  } finally {
+    clientErrorReportState.inFlight = false;
+  }
+  if (delivered) {
+    clientErrorReportState.failures = 0;
+  } else {
+    clientErrorReportState.failures += 1;
+    for (const [key, entry] of batch.reverse()) {
+      const newer = clientErrorReportState.queue.get(key);
+      if (newer) newer.count += entry.count;
+      else if (clientErrorReportState.queue.size < clientErrorReportLimits.queued) {
+        clientErrorReportState.queue = new Map([[key, entry], ...clientErrorReportState.queue]);
+      }
+    }
+  }
+  if (clientErrorReportState.queue.size) {
+    const backoff = delivered ? clientErrorReportLimits.flushMs
+      : Math.min(clientErrorReportLimits.maxBackoffMs, clientErrorReportLimits.flushMs * (2 ** clientErrorReportState.failures));
+    scheduleClientErrorReportFlush(backoff);
+  }
+  return delivered;
+}
+
 function installJsDebugEventCapture() {
   if (jsDebugEventCaptureInstalled || !window?.addEventListener) return;
   jsDebugEventCaptureInstalled = true;
@@ -2424,12 +2505,18 @@ function installJsDebugEventCapture() {
     recordJsDebugEvent('error', jsDebugFailureDetails(
       'error', event.error || event.message, event.filename, event.lineno, event.colno,
     ));
+    // A failed <img> or <script> load also fires here, without an error or message; it is not a JS error.
+    if (event.error || event.message) {
+      const where = event.filename ? `${event.filename}:${event.lineno || 0}:${event.colno || 0}` : '';
+      reportClientError('js', event.error || event.message, {detail: where});
+    }
   });
   window.addEventListener('unhandledrejection', event => {
     recordJsDebugEvent(
       'unhandledrejection',
       jsDebugFailureDetails('unhandledrejection', event.reason),
     );
+    reportClientError('js', event.reason ?? 'unhandled promise rejection', {detail: 'unhandled promise rejection'});
   });
 }
 

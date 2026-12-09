@@ -17,10 +17,13 @@ import (
 )
 
 const (
-	RingPayloadVersion        = 2
-	MaxRingBucketBytes        = 8 * 1024 * 1024
-	RetentionSeconds          = 2 * 24 * 60 * 60
-	RetiredInvalidationLimit  = 5000
+	RingPayloadVersion = 2
+	MaxRingBucketBytes = 8 * 1024 * 1024
+	RetentionSeconds   = 2 * 24 * 60 * 60
+	// About 100,000 ledger rows retire per day on a busy host. An hourly prune
+	// of 50,000 keeps up and drains a backlog in days; 5,000 per daily prune
+	// never could.
+	RetiredInvalidationLimit  = 50000
 	WALAutocheckpointPages    = 1000
 	WALAllocationCeilingBytes = 8 * 1024 * 1024
 	// Keep both reconciliation statements below SQLite's portable bind-variable
@@ -973,7 +976,17 @@ func (w *Writer) InvalidatePricingCatalog(ctx context.Context, now float64) (int
 // and intervals. Keeping the reconciliation inside the owner transaction lets
 // the request path fail closed before an old product can be served.
 func recordExternalGenerationInvalidations(ctx context.Context, tx *sql.Tx, generation int64, now float64) error {
-	cutoff := now - float64(RetentionSeconds)
+	// Only buckets the rings can still hold are worth a contradiction record. The
+	// materializer selects pending cells inside each ring window and a displaced
+	// bucket's pending rows are deleted, so a cell older than its ring was dead
+	// weight: at one-second resolution the 48-hour scan recorded about 92,000
+	// cells for a 300-slot ring, which made every such startup take tens of seconds.
+	floors := ringHorizonFloors(now)
+	oldestFloor := now
+	for _, floor := range floors {
+		oldestFloor = math.Min(oldestFloor, float64(floor))
+	}
+	cutoff := math.Max(now-float64(RetentionSeconds), oldestFloor)
 	timestamps := make([]float64, 0)
 	for _, table := range []string{"observations", "usage_atoms"} {
 		rows, err := tx.QueryContext(ctx, "SELECT observed_at FROM "+table+" WHERE observed_at >= ?", cutoff)
@@ -1024,7 +1037,17 @@ func recordExternalGenerationInvalidations(ctx context.Context, tx *sql.Tx, gene
 			return err
 		}
 	}
-	return recordRingInvalidations(ctx, tx, generation, now, "external_generation_reconciliation", timestamps, intervals)
+	return recordRingInvalidationsSince(ctx, tx, generation, now, "external_generation_reconciliation", timestamps, intervals, floors)
+}
+
+// ringHorizonFloors is, per resolution, the oldest bucket a ring can still hold at now.
+func ringHorizonFloors(now float64) map[int]int64 {
+	at := time.Unix(0, int64(now*1e9))
+	floors := make(map[int]int64, len(ringCapacities))
+	for resolution, capacity := range ringCapacities {
+		floors[resolution] = NextWindowEnd(at, resolution) - int64(capacity*resolution)
+	}
+	return floors
 }
 
 // recordStaleRingInvalidations repairs the case where an older/direct owner
@@ -1090,6 +1113,11 @@ func recordStaleRingInvalidations(ctx context.Context, tx *sql.Tx, generation in
 // owns the surrounding fact transaction, so a committed source generation can
 // never exist without the corresponding durable contradiction record.
 func recordRingInvalidations(ctx context.Context, tx *sql.Tx, generation int64, now float64, reason string, timestamps []float64, intervals []ringInvalidationInterval) error {
+	return recordRingInvalidationsSince(ctx, tx, generation, now, reason, timestamps, intervals, nil)
+}
+
+// recordRingInvalidationsSince skips any bucket older than its resolution's floor; nil floors keep every bucket.
+func recordRingInvalidationsSince(ctx context.Context, tx *sql.Tx, generation int64, now float64, reason string, timestamps []float64, intervals []ringInvalidationInterval, floors map[int]int64) error {
 	seen := map[[2]int64]bool{}
 	for _, timestamp := range timestamps {
 		if timestamp < 0 || math.IsNaN(timestamp) || math.IsInf(timestamp, 0) {
@@ -1097,6 +1125,9 @@ func recordRingInvalidations(ctx context.Context, tx *sql.Tx, generation int64, 
 		}
 		for resolution := range ringCapacities {
 			bucket := invalidationBucket(resolution, timestamp)
+			if floor, bounded := floors[resolution]; bounded && bucket < floor {
+				continue
+			}
 			key := [2]int64{int64(resolution), bucket}
 			seen[key] = true
 		}
@@ -1130,6 +1161,9 @@ func recordRingInvalidations(ctx context.Context, tx *sql.Tx, generation int64, 
 			if err := rows.Scan(&resolution, &bucket); err != nil {
 				_ = rows.Close()
 				return err
+			}
+			if floor, bounded := floors[int(resolution)]; bounded && bucket < floor {
+				continue
 			}
 			seen[[2]int64{resolution, bucket}] = true
 		}

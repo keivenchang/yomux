@@ -984,7 +984,6 @@
 }
 .js-debug-chart-layout-control button,
 .js-debug-chart-toggle-control summary {
-  min-inline-size: 2.5rem;
   min-block-size: 1.65rem;
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
@@ -993,7 +992,17 @@
   background: var(--panel2);
   font: inherit;
 }
+.js-debug-chart-layout-control button {
+  min-inline-size: 0;
+  text-align: center;
+}
+@media (pointer: coarse) {
+  .js-debug-chart-layout-control button {
+    min-inline-size: 2.5rem;
+  }
+}
 .js-debug-chart-toggle-control summary {
+  min-inline-size: 2.5rem;
   cursor: pointer;
   list-style: none;
 }

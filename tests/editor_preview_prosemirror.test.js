@@ -271,6 +271,16 @@ for (const input of ['a | b\n--|--\nx|y', '| a | b |\n| :--- | ---: |\n| x | y |
 vm.runInContext(`window.formatSerializer = prosemirrorMarkdownSerializer(window.YOmuxProseMirror);`, sourceContext);
 const htmlCodeSerialized = sourceContext.window.formatSerializer.serialize(htmlCode);
 assert.equal(parser.parse(htmlCodeSerialized).eq(htmlCode), true, JSON.stringify({htmlCodeSerialized, htmlCode: htmlCode.toJSON(), reopened: parser.parse(htmlCodeSerialized).toJSON()}));
+// Inside a line "\[P2\]" is an escaped bracket, as in CommonMark; only a whole line is display math.
+for (const source of ['- fix(ci): \\[P2\\] reject partial refreshes', '\\[P2\\] reject partial refreshes']) {
+  const doc = parser.parse(source);
+  const math = [];
+  doc.descendants(node => { if (node.type.name.startsWith('tex_math')) math.push(node.type.name); });
+  assert.deepEqual(math, [], source);
+  assert.ok(doc.textContent.includes('[P2] reject'), JSON.stringify({source, text: doc.textContent}));
+  assert.equal(sourceContext.window.formatSerializer.serialize(doc), source);
+}
+assert.equal(parser.parse('\\[\\frac{1}{2}\\]').firstChild.type.name, 'tex_math_block');
 const explorerActions = fs.readFileSync(path.join(root, 'static_src/js/yomux/45_file_explorer_actions.js'), 'utf8');
 const mergeStart = explorerActions.indexOf('function diffRowsForLines(');
 const mergeEnd = explorerActions.indexOf('function mergeOpenFileText(');

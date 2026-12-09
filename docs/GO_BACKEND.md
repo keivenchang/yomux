@@ -43,7 +43,7 @@ These routes have handlers in `cmd/yomux-go`. Roles and capabilities per route a
 - `/api/client-events`, `/api/event`, `/api/events`
 - `/api/operations/{id}`, `/api/operations/ack`, `/api/operations/cancel`, `/api/operations/accept`, `/api/operations/terminalize`
 - `/api/background/status`, `/api/background/claim`
-- `/api/system-status`, `/api/system-status/advanced`, `/api/logs`
+- `/api/system-status`, `/api/system-status/advanced`, `/api/logs`, `/api/client-errors` (browser JavaScript errors into the shared log)
 - `/api/diagnostics/heap`, `/api/diagnostics/performance`, `/api/runtime/cpu-profile`
 - `/api/settings`
 - `/api/update-status`, `/api/self-update`, `/api/self-update/status`

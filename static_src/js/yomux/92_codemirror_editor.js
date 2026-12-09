@@ -1394,6 +1394,13 @@ async function ensureCodeMirrorPanel(panel, item, path, state, options = {}) {
     destroyCodeMirrorPanel(panel);
     container.hidden = true;
     setFileEditorPanelStatus(panel, t('editor.codemirrorUnavailable', {error}), 'error');
+    // The status line is replaced by the next render, so keep the reason where it can be found:
+    // in the ViewEdit details copy, its history, and the server log.
+    panel._lastEditorError = {at: diagnosticPacificWallTime(Date.now()), message: String(error?.message || error)};
+    if (typeof traceHtmlViewEdit === 'function' && previewKindForPath(path) === 'html') {
+      traceHtmlViewEdit(panel, 'editor setup failed', {message: panel._lastEditorError.message});
+    }
+    reportClientError('editor', error, {detail: `TextEdit could not start for ${path}; the file is read-only until it does`});
     return false;
   }
 }
@@ -1654,6 +1661,7 @@ const htmlViewEditLoadRetryDelaysMs = [3000, 10000, 30000];
 function scheduleHtmlViewEditLoadRetry(panel, pane, attempt) {
   if (!attempt.failed) {
     delete pane._htmlViewEditLoadRetries;
+    delete pane._htmlViewEditPingRetried;
     return;
   }
   const previous = pane._htmlViewEditLoadRetries;
@@ -1668,6 +1676,26 @@ function scheduleHtmlViewEditLoadRetry(panel, pane, attempt) {
     if (pane._htmlViewEditLoad !== attempt || pane.hidden || !panel.isConnected) return;
     retryHtmlViewEditLoad(panel, pane);
   }, delay);
+}
+
+// The backoff above gives up after a few tries, which a long outage outlasts. Once the server is
+// reachable again, try every ViewEdit whose source editor failed to load once more.
+// A ping arrives every 15 s, so it retries a failure streak once; a reconnect always retries.
+function retryFailedHtmlViewEditLoads({reconnected = false} = {}) {
+  let retried = 0;
+  for (const panel of document.querySelectorAll('.file-editor-panel')) {
+    const pane = fileEditorPanelPreviewPane(panel);
+    const attempt = pane?._htmlViewEditLoad;
+    if (!attempt?.failed || pane.hidden || !panel.isConnected) continue;
+    if (attempt.path !== fileEditorPanelPath(panel) || attempt.mode !== fileEditorPanelMode(panel)) continue;
+    const streak = `${attempt.path}\n${attempt.mode}`;
+    if (!reconnected && pane._htmlViewEditPingRetried === streak) continue;
+    pane._htmlViewEditPingRetried = streak;
+    delete pane._htmlViewEditLoadRetries;
+    retryHtmlViewEditLoad(panel, pane);
+    retried++;
+  }
+  return retried;
 }
 
 async function renderHtmlViewEditWhenReady(panel, pane, path, state, mode, ensureSource) {

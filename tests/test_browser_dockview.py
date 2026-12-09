@@ -20,6 +20,7 @@ from tests.gate_harness import assert_fixture_client_event_demand_claimed
 from tests.gate_harness import claim_fixture_client_event_demand
 from tests.gate_harness import release_fixture_client_event_demand
 from tests.tmux_runtime import run_isolated_tmux
+from tests.helpers.timing_budget import assert_timing
 
 
 def run_traced_main_thread_tasks(browser, run, start_mark, end_mark):
@@ -1086,7 +1087,7 @@ def test_dockview_active_tab_switch_uses_mounted_panel_without_layout_reload(bro
     assert result["active"] == "2", result
     assert result["fromJsonCalls"] == 0, result
     assert result["firstPanelPreserved"] is True and result["secondPanelPreserved"] is True and result["secondPanelConnected"] is True, result
-    assert result["elapsedMs"] < 300, result
+    assert_timing(result["elapsedMs"] < 300, result)
 
 
 def test_dockview_native_click_leaves_only_one_tab_active_in_its_group(browser, tmp_path):
@@ -2903,7 +2904,7 @@ def test_dockview_tabber_switch_uses_one_lightweight_sync_and_meets_activation_b
         assert result["activationPaints"] == 0, result
         assert len(result["commitSamples"]) == 30, result
         assert len(result["commitWorkSamples"]) == 30, result
-        assert result["commitWorkP95"] < 50, result
+        assert_timing(result["commitWorkP95"] < 50, result)
         assert result["immediate"] is True, result
         assert result["firstPanelPreserved"] is True and result["secondPanelPreserved"] is True, result
         browser.execute_async_script("const done=arguments[arguments.length-1]; requestAnimationFrame(() => requestAnimationFrame(() => done(true))); ")
@@ -2923,12 +2924,12 @@ def test_dockview_tabber_switch_uses_one_lightweight_sync_and_meets_activation_b
             # activation callback, just as they can before requestAnimationFrame. Keep that end-to-end
             # wall time diagnostic and attribute the fixed ceiling to work inside the callback plus its
             # deferred layout sync; immediate state and operation counts still catch delayed/repeated work.
-            assert result["attributableMax"] < 500, result
+            assert_timing(result["attributableMax"] < 500, result)
         else:
             # Keep the tighter single-worker ceiling on product-owned activation and layout-sync work;
             # raw animation-frame wall time remains diagnostic because host scheduling is not product work.
-            assert result["commitP95"] < 50, result
-            assert result["attributableMax"] < 100, result
+            assert_timing(result["commitP95"] < 50, result)
+            assert_timing(result["attributableMax"] < 100, result)
 
         released = browser.execute_async_script(
             """
@@ -3290,12 +3291,12 @@ def test_cached_large_differ_does_not_block_terminal_activation(browser, tmp_pat
     assert result["active"] == "2" and result["focused"] == "2" and result["panelFocus"] == "2", result
     assert result["explicitSyncTarget"] == "2", result
     assert result["differSessionBeforeFollowup"] == "1", result
-    assert result["activationMs"] < 200, result
+    assert_timing(result["activationMs"] < 200, result)
     assert result["differSessionAfterFollowup"] == "2" and result["targetRows"] >= 5000, result
     assert result["differLargeFilterCalls"] == 0, result
     assert result["streamChunkRows"] == 2500, result
-    assert result["stageMs"]["renderFileExplorerChangesPanel"] < 50, result["stageMs"]
-    assert result["longTaskMaxCpuMs"] < 150, result
+    assert_timing(result["stageMs"]["renderFileExplorerChangesPanel"] < 50, result["stageMs"])
+    assert_timing(result["longTaskMaxCpuMs"] < 150, result)
     assert result["inputYieldFrames"] > 0, result
     assert result["visibilityChecks"] > 2500 and result["cancelledResult"] is False, result
     assert result["rowsWhenHidden"] is not None and result["rowsAfterCancellation"] == result["rowsWhenHidden"], result

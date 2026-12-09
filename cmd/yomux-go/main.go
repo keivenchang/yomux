@@ -172,6 +172,7 @@ type server struct {
 	ignoreSizeSupported   bool
 	sessionPlanGeneration atomic.Int64
 	logRing               *goLogRing
+	clientErrorLimit      clientErrorLimiter
 	rootLease             *os.File
 	requestMu             sync.Mutex
 	requestClosed         bool
@@ -379,6 +380,10 @@ func newGoLogRing() *goLogRing {
 }
 
 func (l *goLogRing) emit(level, source, message string) {
+	l.emitCategory(level, source, "go", message)
+}
+
+func (l *goLogRing) emitCategory(level, source, category, message string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sequence++
@@ -401,7 +406,7 @@ func (l *goLogRing) emit(level, source, message string) {
 	if err != nil {
 		location = time.Local
 	}
-	l.entries = append(l.entries, map[string]any{"id": l.sequence, "timestamp": float64(now.UnixNano()) / 1e9, "wallTime": now.In(location).Format("2006-01-02 15:04:05 MST"), "level": level, "source": source, "category": "go", "message": message})
+	l.entries = append(l.entries, map[string]any{"id": l.sequence, "timestamp": float64(now.UnixNano()) / 1e9, "wallTime": now.In(location).Format("2006-01-02 15:04:05 MST"), "level": level, "source": source, "category": category, "message": message})
 }
 
 func (l *goLogRing) payload() map[string]any {
@@ -996,6 +1001,7 @@ func main() {
 	mux.Handle("/api/system-status", s.protected(http.HandlerFunc(s.systemStatus)))
 	mux.Handle("/api/system-status/advanced", s.protected(http.HandlerFunc(s.systemStatus)))
 	mux.Handle("/api/logs", s.protected(http.HandlerFunc(s.logs)))
+	mux.Handle("/api/client-errors", s.protected(http.HandlerFunc(s.clientErrors)))
 	mux.Handle("/api/watch/roots", s.protected(http.HandlerFunc(s.watchRoots)))
 	s.registerFilesystemRoutes(mux)
 	mux.Handle("/api/event", s.protected(http.HandlerFunc(s.eventPost)))
@@ -2142,11 +2148,26 @@ func (s *server) fsRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := product.body
+	etag := `"` + fmt.Sprintf("%x", sha256.Sum256(data)) + `"`
+	if hasRange {
+		// The tag names these bytes, not the whole file, so a browser must not keep the slice.
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		// A page shows the same images on every render and reload. The browser may keep a copy, but it
+		// asks every time, so a changed or no-longer-readable file is never served stale.
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("ETag", etag)
+		if etagListMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", product.contentType)
-	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("ETag", `"`+fmt.Sprintf("%x", sha256.Sum256(data))+`"`)
+	if hasRange {
+		w.Header().Set("ETag", etag)
+	}
 	status := http.StatusOK
 	if hasRange {
 		status = http.StatusPartialContent
@@ -2162,6 +2183,17 @@ func (s *server) fsRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
+}
+
+// etagListMatches reports whether an If-None-Match header names etag, weakly compared as RFC 9110 asks.
+func etagListMatches(header, etag string) bool {
+	for _, candidate := range strings.Split(header, ",") {
+		candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "W/")
+		if candidate == "*" || candidate == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) fsWatchDiff(w http.ResponseWriter, r *http.Request) {

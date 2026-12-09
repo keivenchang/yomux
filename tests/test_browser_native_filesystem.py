@@ -2263,8 +2263,10 @@ os.execv({fixture_executable('tmux')!r}, [{fixture_executable('tmux')!r}, *sys.a
             wait.until(lambda driver: driver.execute_script("""
               const session=arguments[0], info=transcriptMetadataState.payload.sessions?.[session];
               const button=document.querySelector('.panel-detail-row [data-window-session="'+CSS.escape(session)+'"][data-window-index="1"]');
+              // A pane inventory that outlives the server's 2s tmux deadline publishes empty panes
+              // first; the server's retry then publishes them, so wait for the panes themselves.
               return transcriptMetadataState.generation > 0 && info?.work_graph?.loading !== true
-                && button?.getClientRects().length > 0;
+                && button?.getClientRects().length > 0 && info?.panes?.length === 2;
             """, session))
         except TimeoutException:
             # Observe server publication only AFTER the browser convergence assertion has failed.

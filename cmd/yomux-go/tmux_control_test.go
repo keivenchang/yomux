@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -155,7 +156,19 @@ func TestTmuxControlWatcherReconnectsAfterServerRestart(t *testing.T) {
 	f := newTmuxControlFixture(t, "one")
 	f.startWatcher()
 	f.awaitWindow("initial connect snapshot", "one:main", true)
+	serverPID := strings.TrimSpace(f.tmux("display-message", "-p", "#{pid}"))
 	f.tmux("kill-server")
+	// kill-server returns before the old server exits. A new-session that reaches the exiting
+	// server on the same socket fails with "server exited unexpectedly", so wait for it to go.
+	waitFixtureCondition(t, "old tmux server exited", tmuxControlTestDeadline, func() bool {
+		stat, err := os.ReadFile("/proc/" + serverPID + "/stat")
+		if os.IsNotExist(err) {
+			return true
+		}
+		// An unreaped zombie has already closed the socket.
+		fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		return err == nil && len(fields) > 0 && fields[0] == "Z"
+	})
 	f.tmux("-f", os.DevNull, "new-session", "-d", "-s", "again", "-n", "main", "exec cat")
 	f.awaitWindow("reconnect after restart", "again:main", true)
 	f.tmux("new-window", "-d", "-t", "=again:", "-n", "afterrestart", "exec cat")

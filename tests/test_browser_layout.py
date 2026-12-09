@@ -30,6 +30,7 @@ from tools.static_build import build_asset
 from tools.browser_runtime import admit_browser_environment
 from tools.local_services import client as local_service_client_module
 from tools.server_logs import ServerLogRing
+from tests.helpers.timing_budget import assert_timing
 
 
 def test_browser_wait_timeout_has_one_xdist_only_floor(): browser_harness_lifecycle.assert_browser_wait_timeout_has_one_xdist_only_floor()
@@ -1824,13 +1825,36 @@ def test_current_stats_graph_toolbar_uses_one_wide_row_and_two_narrow_rows(brows
             const range = controls?.querySelector('.js-debug-range-resolution-controls');
             const slider = range?.querySelector('[data-js-debug-range-slider]');
             const resolution = range?.querySelector('[data-js-debug-resolution-override]');
+            if (graph) graph.style.width = width + 'px';
+            const layoutButtons = [...(size?.querySelectorAll('button[data-js-debug-chart-layout]') || [])].map(button => {
+              const style = getComputedStyle(button);
+              const text = document.createRange();
+              text.selectNodeContents(button);
+              const labelWidth = text.getBoundingClientRect().width;
+              const rect = button.getBoundingClientRect();
+              return {
+                label: button.textContent.trim(),
+                width: rect.width,
+                labelWidth,
+                paddingLeft: Number.parseFloat(style.paddingLeft),
+                paddingRight: Number.parseFloat(style.paddingRight),
+                borderLeft: Number.parseFloat(style.borderLeftWidth),
+                borderRight: Number.parseFloat(style.borderRightWidth),
+                textAlign: style.textAlign,
+                minInlineSize: style.minInlineSize,
+              };
+            });
             if (!graph || !controls || !charts || !size || !range || !slider || !resolution) return false;
-            graph.style.width = width + 'px';
             const box = node => {
               const rect = node.getBoundingClientRect();
               return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
             };
-            return {charts: box(charts), size: box(size), range: box(range), slider: box(slider), resolution: box(resolution), sliderDisabled: slider.disabled, resolutionDisabled: resolution.disabled};
+            return {
+              charts: box(charts), size: box(size), range: box(range), slider: box(slider), resolution: box(resolution),
+              sliderDisabled: slider.disabled, resolutionDisabled: resolution.disabled, layoutButtons,
+              pointerFine: matchMedia('(pointer: fine)').matches,
+              pointerCoarse: matchMedia('(pointer: coarse)').matches,
+            };
             """,
             width,
         )
@@ -1840,6 +1864,20 @@ def test_current_stats_graph_toolbar_uses_one_wide_row_and_two_narrow_rows(brows
     assert wide["charts"]["left"] < wide["size"]["left"] < wide["range"]["left"], wide
     assert wide["slider"]["width"] >= 128 and wide["resolution"]["width"] > 0, wide
     assert not wide["sliderDisabled"] and not wide["resolutionDisabled"], wide
+    assert all(button["textAlign"] == "center" for button in wide["layoutButtons"]), wide["layoutButtons"]
+    assert all(button["paddingLeft"] == button["paddingRight"] for button in wide["layoutButtons"]), wide["layoutButtons"]
+    assert all(
+        abs(
+            button["width"]
+            - button["labelWidth"]
+            - button["paddingLeft"]
+            - button["paddingRight"]
+            - button["borderLeft"]
+            - button["borderRight"]
+        ) <= 1
+        for button in wide["layoutButtons"]
+    ), f"buttons={wide['layoutButtons']!r}; pointerFine={wide['pointerFine']}; pointerCoarse={wide['pointerCoarse']}"
+    assert wide["layoutButtons"][1]["width"] < wide["layoutButtons"][0]["width"], wide["layoutButtons"]
 
     narrow = toolbar_metrics(480)
     assert abs(narrow["charts"]["top"] - narrow["size"]["top"]) <= 1 < narrow["range"]["top"] - narrow["charts"]["top"], narrow
@@ -10122,7 +10160,7 @@ def test_tmux_window_switch_masks_old_window_output_until_confirmed_target_paint
     # The reveal must feel like native tmux: POST success + painted repaint frame, with the
     # signals readback UNANSWERED and no refresh/ack ceremony — well under half a second.
     assert metrics["afterReveal"]["maskGone"] is True, metrics["afterReveal"]
-    assert metrics["afterReveal"]["revealMs"] < 500, metrics["afterReveal"]
+    assert_timing(metrics["afterReveal"]["revealMs"] < 500, metrics["afterReveal"])
     assert metrics["afterReveal"]["unansweredSignalRequests"] >= 1, metrics["afterReveal"]
     assert metrics["afterReveal"]["refreshTxnFrames"] == 0, metrics["afterReveal"]
     assert metrics["afterReveal"]["switchingClass"] is False, metrics["afterReveal"]
@@ -10322,13 +10360,13 @@ def test_tmux_window_switch_rapid_and_relative_switches_reveal_only_newest_seque
     assert metrics["afterStalePosts"]["activeButtons"] == ["1"], metrics["afterStalePosts"]
     assert metrics["afterStalePosts"]["staleReadbacks"] == 0, metrics["afterStalePosts"]
     assert metrics["afterReveal"]["maskGone"] is True, metrics["afterReveal"]
-    assert metrics["afterReveal"]["revealMs"] < 500, metrics["afterReveal"]
+    assert_timing(metrics["afterReveal"]["revealMs"] < 500, metrics["afterReveal"])
     assert metrics["afterReveal"]["refreshTxnFrames"] == 0, metrics["afterReveal"]
     assert metrics["afterReveal"]["activeButtons"] == ["1"], metrics["afterReveal"]
     assert_opaque_switch_mask(metrics["relative"]["mask"], "next tmux sub-window")
     assert metrics["relative"]["inputFrame"] is True, metrics["relative"]
     assert metrics["afterRelativeReveal"]["maskGone"] is True, metrics["afterRelativeReveal"]
-    assert metrics["afterRelativeReveal"]["relativeRevealMs"] < 500, metrics["afterRelativeReveal"]
+    assert_timing(metrics["afterRelativeReveal"]["relativeRevealMs"] < 500, metrics["afterRelativeReveal"])
     assert metrics["afterRelativeReveal"]["activeButtons"] == ["2"], metrics["afterRelativeReveal"]
 
 

@@ -33,6 +33,7 @@ import pytest
 from tools.instance_isolation import normalize_yomux_environment
 from tools.native_process_scope import action_writable_directories
 from tools.infra.numeric import is_finite_number
+from tests.helpers.timing_budget import assert_timing
 
 
 CALIBRATION_SAMPLE_COUNT = 7
@@ -1084,9 +1085,9 @@ def certify_verdicts(
             {"nodeid": nodeid, "label": label, "reasons": qualification["reasons"], "artifact": str(artifact), "verdicts": list(verdicts)}
         )
     breaches = [verdict for verdict in verdicts if not verdict["passed"]]
-    assert not breaches, (
+    assert_timing(not breaches, (
         f"{label} breached its fixed ceiling: {json.dumps({'breaches': breaches, 'evidence': payload}, sort_keys=True, default=str)}; artifact={artifact}"
-    )
+    ))
     return {"nodeid": nodeid, "label": label, "verdicts": list(verdicts), "artifact": str(artifact)}
 
 

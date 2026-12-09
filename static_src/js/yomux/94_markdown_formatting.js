@@ -653,18 +653,23 @@ function refreshMarkdownFormattingToolbar(panel) {
     button.setAttribute('aria-pressed', markdownFormattingState(panel, entry, surface));
     button.hidden = !formattingWritable;
   }
-  const hideBlockStyles = !formattingWritable || toolbar.hidden || markdownFormattingSelectionTouchesTable(panel, surface);
+  // Controls never appear or vanish as the caret moves: that would rewrap the toolbar under the
+  // reader. Only the file's own mode decides what is shown; the caret only enables or disables.
+  const blockStylesDisabled = formattingWritable && markdownFormattingSelectionTouchesTable(panel, surface);
   for (const select of toolbar.querySelectorAll('select')) {
-    select.hidden = hideBlockStyles;
-    if (hideBlockStyles) continue;
+    select.hidden = !formattingWritable;
+    select.disabled = blockStylesDisabled;
+    if (!formattingWritable || blockStylesDisabled) { select.value = ''; continue; }
     const active = markdownFormatCommands.filter(entry => entry.group === select.dataset.formatGroup && markdownFormattingState(panel, entry, surface) === 'true');
     select.value = active.length === 1 ? active[0].id : '';
   }
+  const listIndentShown = formattingWritable && Boolean(panel._pmView)
+    && editorViewModeFor(panel.dataset.filePath, panel.dataset.layoutItem) !== 'edit';
+  const listIndentInList = listIndentShown && surface === 'view-editor' && markdownProseMirrorListItemSelection(panel._pmView);
   for (const button of toolbar.querySelectorAll('[data-markdown-list-indent]')) {
     const command = button.dataset.markdownListIndent;
-    const available = formattingWritable && surface === 'view-editor' && markdownProseMirrorListItemSelection(panel._pmView);
-    button.hidden = !available;
-    button.disabled = !available || !markdownProseMirrorListIndentEnabled(window.YOmuxProseMirror, panel._pmView, panel._pmSchema, command);
+    button.hidden = !listIndentShown;
+    button.disabled = !listIndentInList || !markdownProseMirrorListIndentEnabled(window.YOmuxProseMirror, panel._pmView, panel._pmSchema, command);
   }
 }
 

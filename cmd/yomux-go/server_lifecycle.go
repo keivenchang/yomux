@@ -951,6 +951,7 @@ func (s *server) stopBackgroundWork() {
 	s.backgroundWorkMu.Lock()
 	s.backgroundWorkClosed = true
 	s.backgroundWorkMu.Unlock()
+	s.stopMetadataEnrichmentRetry()
 	s.stopShareReleaseWorker()
 	s.backgroundWork.Wait()
 }

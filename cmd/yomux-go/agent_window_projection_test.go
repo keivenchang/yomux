@@ -85,7 +85,7 @@ func TestAgentWindowStatusSurvivesMetadataRefresh(t *testing.T) {
 
 func TestAgentWindowProjectionRejectsUnvalidatedEvidence(t *testing.T) {
 	now := time.Now()
-	for _, scenario := range []string{"fresh", "expired", "unavailable", "empty-process", "process-replaced", "pane-reused", "kind-changed", "session-recreated", "session-removed", "cold-boot", "older-observation", "same-state-older-sample", "idle-cadence"} {
+	for _, scenario := range []string{"fresh", "expired", "unavailable", "empty-process", "process-replaced", "pane-reused", "kind-changed", "session-recreated", "session-removed", "cold-boot", "older-observation", "same-state-older-sample", "idle-cadence", "resolved-completion"} {
 		t.Run(scenario, func(t *testing.T) {
 			row := map[string]any{"window_index": 0, "pane_target": "%7", "kind": "codex", "status": "working", "process_instance_id": "process:1"}
 			sample := map[string]any{"session": "cached", "pane": "%7", "kind": "codex", "state": "run", "process_instance_id": "process:1"}
@@ -121,6 +121,12 @@ func TestAgentWindowProjectionRejectsUnvalidatedEvidence(t *testing.T) {
 			case "older-observation":
 				row["status"] = "idle"
 				row["status_observed_at"] = float64(now.Add(time.Second).UnixNano()) / 1e9
+			case "resolved-completion":
+				// A metadata build saw the completion summary still on screen after the collector
+				// resolved it to idle; that newer stateless reading must not hide the agent.
+				row["status"] = "cooldown"
+				row["status_observed_at"] = float64(now.Add(time.Second).UnixNano()) / 1e9
+				sample["state"] = "idle"
 			}
 			snapshot := stats.AgentStatusSnapshot{Available: available, SourceGeneration: 3, Freshness: &stats.AgentStatusFreshness{ObservedAt: float64(observed.UnixNano()) / 1e9}, Agents: []any{sample}}
 			s := &server{}
@@ -129,11 +135,14 @@ func TestAgentWindowProjectionRejectsUnvalidatedEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := 0
-			if scenario == "fresh" || scenario == "same-state-older-sample" || scenario == "idle-cadence" {
+			if scenario == "fresh" || scenario == "same-state-older-sample" || scenario == "idle-cadence" || scenario == "resolved-completion" {
 				want = 1
 			}
 			if len(projection.agents) != want {
 				t.Fatalf("%s published %#v", scenario, projection.agents)
+			}
+			if scenario == "resolved-completion" && projection.agents[0].(map[string]any)["state"] != "idle" {
+				t.Fatalf("resolved completion kept the stateless cooldown: %#v", projection.agents)
 			}
 		})
 	}

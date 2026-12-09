@@ -13,6 +13,7 @@ from tests.browser_helpers.browser_layout import load_live_runtime_boot_fixture
 from tests.browser_helpers.browser_layout import serve_repo_fixture_page
 from tests.gate_harness import gate_runtime_paths  # noqa: F401
 from tests.terminal_state_guard import assert_terminal_transition
+from tests.helpers.timing_budget import assert_timing
 
 
 FINDER_ROOT = "/home/test"
@@ -46,82 +47,77 @@ def test_b1_five_reexpansions_render_cached_children_before_fast_refresh_settles
     """Cached children finish rendering while a direct fast refresh remains held."""
     # The 100 ms cap measures bounded local render of cached children and fails only when the browser main
     # thread is starved: a stress run at host load ~300 showed 46 of 105 cycles over 100 ms, every one overlapping
-    # a long task, with zero extra product work (no reveal, one held request per cycle). So only the timing
-    # condition is retried, on a fresh page, up to 3 attempts; every functional assertion holds on each attempt.
-    attempts = []
-    for _attempt in range(3):
-        _load_finder(browser, tmp_path)
-        metrics = browser.execute_async_script(
-            """
-            const done = arguments[0];
-            (async () => {
-              const directory = '/home/test/project';
-              const childPath = '/home/test/project/nested.txt';
-              const row = () => document.querySelector(`#panel-__finder__ .file-tree-row[data-path="${directory}"]`);
-              const child = () => document.querySelector(`#panel-__finder__ .file-tree-row[data-path="${childPath}"]`);
-              const directoryRequests = () => window.__bootFetches.filter(item => (
-                item.path === '/api/fs/fast/list' && new URLSearchParams(item.search).get('path') === directory
-              )).length;
+    # a long task, with zero extra product work (no reveal, one held request per cycle). A miss reruns the test on
+    # a fresh page through the shared timing-budget retry; every functional assertion holds on each attempt.
+    _load_finder(browser, tmp_path)
+    metrics = browser.execute_async_script(
+        """
+        const done = arguments[0];
+        (async () => {
+          const directory = '/home/test/project';
+          const childPath = '/home/test/project/nested.txt';
+          const row = () => document.querySelector(`#panel-__finder__ .file-tree-row[data-path="${directory}"]`);
+          const child = () => document.querySelector(`#panel-__finder__ .file-tree-row[data-path="${childPath}"]`);
+          const directoryRequests = () => window.__bootFetches.filter(item => (
+            item.path === '/api/fs/fast/list' && new URLSearchParams(item.search).get('path') === directory
+          )).length;
 
-              row().click();
-              await window.__yomuxTestWaitFor(
-                () => child() && row()?.getAttribute('aria-expanded') === 'true' && !row()?.classList.contains('loading-children'),
-                {timeoutMs: 2000, description: 'cold Finder directory expansion'},
-              );
-              const coldRequests = directoryRequests();
-              row().click();
-              if (row()?.getAttribute('aria-expanded') !== 'false' || child()) throw new Error('cold expansion did not collapse synchronously');
+          row().click();
+          await window.__yomuxTestWaitFor(
+            () => child() && row()?.getAttribute('aria-expanded') === 'true' && !row()?.classList.contains('loading-children'),
+            {timeoutMs: 2000, description: 'cold Finder directory expansion'},
+          );
+          const coldRequests = directoryRequests();
+          row().click();
+          if (row()?.getAttribute('aria-expanded') !== 'false' || child()) throw new Error('cold expansion did not collapse synchronously');
 
-              const originalFetch = window.fetch;
-              const cycles = [];
-              let releaseRefresh;
-              window.fetch = async (input, options) => {
-                const url = new URL(String(input), location.href);
-                if (url.pathname === '/api/fs/fast/list' && url.searchParams.get('path') === directory) {
-                  await new Promise(resolve => { releaseRefresh = resolve; });
-                }
-                return originalFetch(input, options);
-              };
-              try {
-                for (let index = 0; index < 5; index += 1) {
-                  const requestsBefore = directoryRequests();
-                  const startedAt = performance.now();
-                  row().click();
-                  await fileExplorerPendingExpansionOwners.get(directory)?.promise;
-                  const refreshRequest = fileExplorerFsResourceRecords.get(fileExplorerFsBatchKey('list', directory))?.request;
-                  if (!releaseRefresh || !refreshRequest) throw new Error(`cycle ${index} has no held fast refresh`);
-                  cycles.push({
-                    index,
-                    elapsedMs: performance.now() - startedAt,
-                    expanded: row()?.getAttribute('aria-expanded') || '',
-                    childVisible: Boolean(child()),
-                    loading: row()?.classList.contains('loading-children') === true,
-                    requestsBefore,
-                    requestsAfter: directoryRequests(),
-                  });
-                  row().click();
-                  if (row()?.getAttribute('aria-expanded') !== 'false' || child()) throw new Error(`cycle ${index} did not collapse synchronously`);
-                  releaseRefresh();
-                  releaseRefresh = null;
-                  await refreshRequest;
-                }
-              } finally {
-                releaseRefresh?.();
-                window.fetch = originalFetch;
-              }
-              done({coldRequests, cycles, errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
-            })().catch(error => done({error: String(error?.stack || error), errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')}));
-            """
-        )
-        attempts.append(metrics)
-        assert not metrics.get("error"), metrics
-        assert metrics["coldRequests"] == 1, metrics
-        assert len(metrics["cycles"]) == 5, metrics
-        assert all(cycle["expanded"] == "true" and cycle["childVisible"] and not cycle["loading"] for cycle in metrics["cycles"]), metrics
-        assert not metrics["errors"] and not metrics["rejections"], metrics
-        if all(cycle["elapsedMs"] < 100 for cycle in metrics["cycles"]):
-            return
-    pytest.fail(f"no attempt kept every cycle under 100 ms: {attempts}")
+          const originalFetch = window.fetch;
+          const cycles = [];
+          let releaseRefresh;
+          window.fetch = async (input, options) => {
+            const url = new URL(String(input), location.href);
+            if (url.pathname === '/api/fs/fast/list' && url.searchParams.get('path') === directory) {
+              await new Promise(resolve => { releaseRefresh = resolve; });
+            }
+            return originalFetch(input, options);
+          };
+          try {
+            for (let index = 0; index < 5; index += 1) {
+              const requestsBefore = directoryRequests();
+              const startedAt = performance.now();
+              row().click();
+              await fileExplorerPendingExpansionOwners.get(directory)?.promise;
+              const refreshRequest = fileExplorerFsResourceRecords.get(fileExplorerFsBatchKey('list', directory))?.request;
+              if (!releaseRefresh || !refreshRequest) throw new Error(`cycle ${index} has no held fast refresh`);
+              cycles.push({
+                index,
+                elapsedMs: performance.now() - startedAt,
+                expanded: row()?.getAttribute('aria-expanded') || '',
+                childVisible: Boolean(child()),
+                loading: row()?.classList.contains('loading-children') === true,
+                requestsBefore,
+                requestsAfter: directoryRequests(),
+              });
+              row().click();
+              if (row()?.getAttribute('aria-expanded') !== 'false' || child()) throw new Error(`cycle ${index} did not collapse synchronously`);
+              releaseRefresh();
+              releaseRefresh = null;
+              await refreshRequest;
+            }
+          } finally {
+            releaseRefresh?.();
+            window.fetch = originalFetch;
+          }
+          done({coldRequests, cycles, errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')});
+        })().catch(error => done({error: String(error?.stack || error), errors: jsDebugFailureEvents('error'), rejections: jsDebugFailureEvents('rejection')}));
+        """
+    )
+    assert not metrics.get("error"), metrics
+    assert metrics["coldRequests"] == 1, metrics
+    assert len(metrics["cycles"]) == 5, metrics
+    assert all(cycle["expanded"] == "true" and cycle["childVisible"] and not cycle["loading"] for cycle in metrics["cycles"]), metrics
+    assert not metrics["errors"] and not metrics["rejections"], metrics
+    assert_timing(all(cycle["elapsedMs"] < 100 for cycle in metrics["cycles"]), f"a cycle took 100 ms or more: {metrics}")
 
 
 @pytest.mark.browser

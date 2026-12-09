@@ -312,7 +312,9 @@ func TestOpenWriterReconcilesMoreThanSQLiteBindLimitWithSyntheticFacts(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := float64(time.Now().Unix()-3600) + 0.5
+	// Start inside the one-second ring's five-minute window: startup reconciliation
+	// only records cells a ring can still hold, and this test seeds every resolution.
+	base := float64(time.Now().Unix()-60) + 0.5
 	seed := make([]RingBucketWrite, 0, len(ringCapacities))
 	for _, resolution := range []int{1, 10, 60, 300} {
 		seed = append(seed, RingBucketWrite{

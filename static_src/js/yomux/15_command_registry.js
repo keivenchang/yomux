@@ -43,6 +43,7 @@ const COMMAND_ROUTES = Object.freeze({
   'event-log-batch-post': commandRoute({id: 'event-log-batch-post', method: 'POST', path: '/api/events', contractClass: 'background'}),
   'self-update': commandRoute({id: 'self-update', method: 'POST', path: '/api/self-update', contractClass: 'pending'}),
   'js-debug-observation-flush': commandRoute({id: 'js-debug-observation-flush', method: 'POST', path: '/api/stats-observations', contractClass: 'background'}),
+  'client-error-report': commandRoute({id: 'client-error-report', method: 'POST', path: '/api/client-errors', contractClass: 'background'}),
   'pricing-catalog-refresh': commandRoute({id: 'pricing-catalog-refresh', method: 'POST', path: '/api/pricing-catalog/refresh', contractClass: 'pending'}),
   'debug-service-control': commandRoute({id: 'debug-service-control', method: 'POST', path: '/api/runtime/service-control', contractClass: 'pending'}),
   'yolo-rule-open': commandRoute({id: 'yolo-rule-open', method: 'POST', path: '/api/yolo-rules/open', contractClass: 'pending'}),

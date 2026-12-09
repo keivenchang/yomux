@@ -254,7 +254,9 @@ func NewLifecycle(writer *Writer, config LifecycleConfig) *Lifecycle {
 		config.Cadence = time.Second
 	}
 	if config.PruneCadence <= 0 {
-		config.PruneCadence = 24 * time.Hour
+		// Facts live RetentionSeconds plus up to one cadence. A daily prune let
+		// them reach 72 h, half again the 48 h retention, in every table.
+		config.PruneCadence = time.Hour
 	}
 	if config.VacuumCadence <= 0 {
 		config.VacuumCadence = time.Hour
@@ -520,6 +522,7 @@ func (l *Lifecycle) runAndCount(ctx context.Context) {
 	l.counters.lastDuration.Store(uint64(elapsed.Nanoseconds()))
 	if err != nil && !errors.Is(err, context.Canceled) {
 		l.counters.errors.Add(1)
+		l.writer.noteDamage(err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return

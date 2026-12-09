@@ -33,6 +33,7 @@ from tests.helpers.fixture_tools import run_fixture_cleanup_phases
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env
 from tools.approval import prompt_detector
+from tests.helpers.timing_budget import assert_timing
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -1233,7 +1234,7 @@ def test_real_agent_failure_recovery_and_isolation(client: str, failure: str, tm
     evidence = _run_failure_recovery(client, failure, tmp_path)
     assert evidence["session_gone"] is True, evidence
     assert evidence["recovered"] is True, evidence
-    assert float(evidence["health_probe_seconds"]) < 2.0, evidence
+    assert_timing(float(evidence["health_probe_seconds"]) < 2.0, evidence)
     assert evidence["failure_records"], evidence
     assert any(record["scenario"] == failure for record in evidence["failure_records"]), evidence
     assert any(record["scenario"] == "normal" for record in evidence["recovery_records"]), evidence

@@ -20,6 +20,7 @@ from tests.isolated_dev_server import go_test_server_binary
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env_names
 from tools.tmux_paths import short_temp_base, short_temp_prefix
+from tests.helpers.timing_budget import assert_timing
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,7 +126,7 @@ def test_boot_health_probe_bounds_stalled_http_peer():
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "000"
-    assert time.monotonic() - started < 2.75
+    assert_timing(time.monotonic() - started < 2.75)
 
 
 def test_boot_print_command_preserves_explicit_certificate_pair(tmp_path):

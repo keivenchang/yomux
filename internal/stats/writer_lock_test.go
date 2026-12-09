@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/keivenchang/yomux/internal/testsupport"
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 func TestWriterLeaseRejectsSecondOwnerAndReleasesOnClose(t *testing.T) {
@@ -428,6 +428,112 @@ func TestOpenWriterQuarantinesOrphanedDatabaseSidecars(t *testing.T) {
 	}
 }
 
+// openAndCloseWriter returns how many whole-file page scans one start paid for.
+func openAndCloseWriter(t *testing.T, path string) int64 {
+	t.Helper()
+	before := writerPreflightScans.Load()
+	writer, err := OpenWriter(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + cleanCloseSuffix); !os.IsNotExist(err) {
+		t.Fatalf("clean-close marker survived open: %v", err)
+	}
+	scans := writerPreflightScans.Load() - before
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return scans
+}
+
+func TestOpenWriterScansPagesOnlyWhenTheLastCloseWasNotClean(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "stats.sqlite3")
+	writer, err := OpenWriter(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.AppendBatch(ctx, writerBatch()); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + cleanCloseSuffix); err != nil {
+		t.Fatalf("clean close left no marker: %v", err)
+	}
+
+	if scans := openAndCloseWriter(t, path); scans != 0 {
+		t.Fatalf("start after a clean close scanned pages %d times, want 0", scans)
+	}
+
+	// A crash leaves no marker.
+	if err := os.Remove(path + cleanCloseSuffix); err != nil {
+		t.Fatal(err)
+	}
+	if scans := openAndCloseWriter(t, path); scans != 1 {
+		t.Fatalf("start after a crash scanned pages %d times, want 1", scans)
+	}
+
+	// The main file changed after the clean close.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if scans := openAndCloseWriter(t, path); scans != 1 {
+		t.Fatalf("start after the file changed scanned pages %d times, want 1", scans)
+	}
+
+	// An unreadable marker.
+	if err := os.WriteFile(path+cleanCloseSuffix, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if scans := openAndCloseWriter(t, path); scans != 1 {
+		t.Fatalf("start with a damaged marker scanned pages %d times, want 1", scans)
+	}
+
+	// Committed frames left in the WAL live outside the stamped main file.
+	if err := os.WriteFile(path+"-wal", []byte("synthetic wal frames"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if consumeCleanClose(path) {
+		t.Fatal("a non-empty WAL beside the marker counted as a clean close")
+	}
+	if err := os.Remove(path + "-wal"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWriterRunThatSawDamageLeavesNoCleanCloseMarker(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "stats.sqlite3")
+	for _, test := range []struct {
+		name   string
+		err    error
+		marker bool
+	}{
+		{"corrupt page", fmt.Errorf("read ring window: %w", sqlite3.Error{Code: sqlite3.ErrCorrupt}), false},
+		{"disk error", sqlite3.Error{Code: sqlite3.ErrIoErr}, false},
+		{"not a database", sqlite3.Error{Code: sqlite3.ErrNotADB}, false},
+		{"busy", sqlite3.Error{Code: sqlite3.ErrBusy}, true},
+		{"ordinary", errors.New("writer unavailable"), true},
+	} {
+		writer, err := OpenWriter(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer.noteDamage(test.err)
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, statErr := os.Stat(path + cleanCloseSuffix)
+		if marker := statErr == nil; marker != test.marker {
+			t.Fatalf("%s: clean-close marker present=%t, want %t", test.name, marker, test.marker)
+		}
+		_ = os.Remove(path + cleanCloseSuffix)
+	}
+}
+
 func TestOpenWriterQuarantinesCorruptSQLitePage(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "stats.sqlite3")
@@ -448,6 +554,11 @@ func TestOpenWriterQuarantinesCorruptSQLitePage(t *testing.T) {
 	}
 	if len(damaged) < 8192 {
 		t.Fatalf("synthetic database too small for page corruption: %d", len(damaged))
+	}
+	// A damaged page is caught at start only after an unclean shutdown, so
+	// drop the clean-close marker to stand in for a crash.
+	if err := os.Remove(path + cleanCloseSuffix); err != nil {
+		t.Fatal(err)
 	}
 	for index := len(damaged) / 2; index < len(damaged)/2+4096 && index < len(damaged); index++ {
 		damaged[index] = 0xff

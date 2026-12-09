@@ -2237,11 +2237,40 @@ func TestPhase45FinderHTTPRoutesUseReadAndMutationContracts(t *testing.T) {
 		t.Fatalf("read route = %d %s", read.Code, read.Body.String())
 	}
 
+	whole := httptest.NewRecorder()
+	s.fsRaw(whole, httptest.NewRequest(http.MethodGet, "/api/fs/raw?path="+url.QueryEscape(filepath.Join(root, "note.md")), nil))
+	etag := whole.Header().Get("ETag")
+	if whole.Code != http.StatusOK || whole.Body.String() != "hello\n" || whole.Header().Get("Cache-Control") != "private, no-cache" || etag == "" {
+		t.Fatalf("raw route = %d headers=%v body=%q", whole.Code, whole.Header(), whole.Body.String())
+	}
+	for _, header := range []string{etag, "W/" + etag, `"other", ` + etag, "*"} {
+		unchanged := httptest.NewRecorder()
+		unchangedRequest := httptest.NewRequest(http.MethodGet, "/api/fs/raw?path="+url.QueryEscape(filepath.Join(root, "note.md")), nil)
+		unchangedRequest.Header.Set("If-None-Match", header)
+		s.fsRaw(unchanged, unchangedRequest)
+		if unchanged.Code != http.StatusNotModified || unchanged.Body.Len() != 0 || unchanged.Header().Get("ETag") != etag {
+			t.Fatalf("raw revalidation with %q = %d headers=%v body=%q", header, unchanged.Code, unchanged.Header(), unchanged.Body.String())
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed := httptest.NewRecorder()
+	changedRequest := httptest.NewRequest(http.MethodGet, "/api/fs/raw?path="+url.QueryEscape(filepath.Join(root, "note.md")), nil)
+	changedRequest.Header.Set("If-None-Match", etag)
+	s.fsRaw(changed, changedRequest)
+	if changed.Code != http.StatusOK || changed.Body.String() != "changed\n" || changed.Header().Get("ETag") == etag {
+		t.Fatalf("raw route after a change = %d headers=%v body=%q", changed.Code, changed.Header(), changed.Body.String())
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	raw := httptest.NewRecorder()
 	rawRequest := httptest.NewRequest(http.MethodGet, "/api/fs/raw?path="+url.QueryEscape(filepath.Join(root, "note.md")), nil)
 	rawRequest.Header.Set("Range", "bytes=1-3")
 	s.fsRaw(raw, rawRequest)
-	if raw.Code != http.StatusPartialContent || raw.Body.String() != "ell" || raw.Header().Get("Content-Range") != "bytes 1-3/6" || raw.Header().Get("Accept-Ranges") != "bytes" {
+	if raw.Code != http.StatusPartialContent || raw.Body.String() != "ell" || raw.Header().Get("Content-Range") != "bytes 1-3/6" || raw.Header().Get("Accept-Ranges") != "bytes" || raw.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("raw range route = %d headers=%v body=%q", raw.Code, raw.Header(), raw.Body.String())
 	}
 	invalidRange := httptest.NewRecorder()

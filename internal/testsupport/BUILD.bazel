@@ -11,6 +11,7 @@ go_library(
     srcs = [
         "environment.go",
         "runfiles.go",
+        "timing.go",
     ],
     importpath = "github.com/keivenchang/yomux/internal/testsupport",
     deps = [
@@ -25,6 +26,7 @@ go_test_pair(
     srcs = [
         "environment_test.go",
         "runfiles_test.go",
+        "timing_test.go",
     ],
     data = ["//:testsupport_runfiles"],
     embed = [":testsupport_lib"],

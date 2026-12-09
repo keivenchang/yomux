@@ -971,7 +971,11 @@ def test_native_retired_conflict_dialog_preserves_reopened_dirty_editor(browser,
         await window.__yomuxTestWaitFor(() => panelNodes.get(item)?._cmView, {timeoutMs:10000});
         await openFileEditorPane(path,{item});
         await window.__yomuxTestWaitFor(() => panelNodes.get(item)?._cmView?.dom.getBoundingClientRect().height > 0, {timeoutMs:5000});
-        fileEditorAutosaveEnabled = false;
+        // openFileExplorerManualRoot saves a setting without waiting for it. Its late reply re-applies
+        // every setting, so autosave is turned off through the settings owner, not the runtime flag.
+        await saveSettingsPatch(settingPatch('editor.autosave',false));
+        await window.__yomuxTestWaitFor(() => boolSetting('editor.autosave',true) === false
+          && fileEditorAutosaveEnabled === false,{timeoutMs:5000});
         const panel = panelNodes.get(item), view = panel._cmView;
         view.dispatch({changes:{from:0,to:view.state.doc.length,insert:'old edit\\n'}});
         flushCodeMirrorSource(panel,path);
@@ -1053,7 +1057,11 @@ def test_native_save_close_keeps_native_input_typed_during_write(browser, isolat
         await window.__yomuxTestWaitFor(() => panelNodes.get(item)?._cmView, {timeoutMs:10000});
         await openFileEditorPane(path,{item});
         await window.__yomuxTestWaitFor(() => panelNodes.get(item)?._cmView?.dom.getBoundingClientRect().height > 0, {timeoutMs:5000});
-        fileEditorAutosaveEnabled = false;
+        // openFileExplorerManualRoot saves a setting without waiting for it. Its late reply re-applies
+        // every setting, so autosave is turned off through the settings owner, not the runtime flag.
+        await saveSettingsPatch(settingPatch('editor.autosave',false));
+        await window.__yomuxTestWaitFor(() => boolSetting('editor.autosave',true) === false
+          && fileEditorAutosaveEnabled === false,{timeoutMs:5000});
         window.__closeTypingOriginalFetch = window.fetch;
         window.__closeTypingReleases = [];
         window.fetch = (url,options) => String(url) === '/api/fs/write'
@@ -1077,7 +1085,18 @@ def test_native_save_close_keeps_native_input_typed_during_write(browser, isolat
     """, setup['item'], str(path))
     WebDriverWait(browser, 5).until(lambda _driver: editor.is_displayed(), message=str(visibility))
     _type_relocation_text(browser, setup['item'], 'first edit')
-    browser.execute_script('fileEditorAutosaveEnabled = arguments[1]; window.__closeTypingPromise = closeFileTab(arguments[0]);', str(path), autosave)
+    closing = browser.execute_async_script("""
+      const path = arguments[0], autosave = arguments[1], done = arguments[arguments.length-1];
+      (async () => {
+        if (autosave) {
+          await saveSettingsPatch(settingPatch('editor.autosave',true));
+          await window.__yomuxTestWaitFor(() => fileEditorAutosaveEnabled === true,{timeoutMs:5000});
+        }
+        window.__closeTypingPromise = closeFileTab(path);
+        return {autosave:fileEditorAutosaveEnabled};
+      })().then(done,error => done({error:String(error.stack || error)}));
+    """, str(path), autosave)
+    assert closing == {'autosave': autosave}, closing
     if not autosave:
         WebDriverWait(browser, 5).until(lambda driver: driver.find_element(By.CSS_SELECTOR, '.file-editor-close-dialog').is_displayed())
         browser.find_element(By.CSS_SELECTOR, '.file-editor-close-dialog [data-dialog-action="save"]').click()

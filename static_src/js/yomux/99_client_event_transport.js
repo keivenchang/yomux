@@ -57,6 +57,15 @@ function clientEventReadyWatchRootsGeneration(envelope = {}, recoveryEpisodeId =
   ]);
 }
 
+// A ready after a disconnect, or any ping, proves the server is reachable. Open files whose last
+// check failed on the network, and ViewEdit editors that gave up, recover here without a reload.
+function retryNetworkFailedOpenFileWork({reconnected = false} = {}) {
+  if (typeof recheckNetworkFailedOpenFiles === 'function') {
+    recheckNetworkFailedOpenFiles().catch(error => console.warn('open-file network re-check failed', error));
+  }
+  if (typeof retryFailedHtmlViewEditLoads === 'function') retryFailedHtmlViewEditLoads({reconnected});
+}
+
 function repairClientEventReadyChannels(channels, watchRootsForceOptions = {}) {
   if (channels.has('core')) void refreshSettings({silent: true});
   if (channels.has('files')) {
@@ -1187,6 +1196,7 @@ function openClientEventStream(descriptor, options = {}) {
     if (isRecoveryReady && channels.has('files') && typeof drainFileExplorerFsBatchWithoutPush === 'function') {
       void drainFileExplorerFsBatchWithoutPush();
     }
+    if (isRecoveryReady) retryNetworkFailedOpenFileWork({reconnected: true});
     // No server event carries the tmux signal inventory. The first stream that demands status in
     // each server generation reads it; an earlier stream without status demand (for example one
     // opened before the page was visible) did not, and the same-epoch ready below repairs nothing.
@@ -1212,6 +1222,7 @@ function openClientEventStream(descriptor, options = {}) {
   source.addEventListener('ping', event => {
     if (clientEventTransportState.source !== source) return;
     setClientEventTransportConnected(true);
+    retryNetworkFailedOpenFileWork();
     retryPendingOperationTerminalRepairs();
     if (typeof recordJsDebugClientEventsConnectionState === 'function') recordJsDebugClientEventsConnectionState(true);
     recordSseDebugEvent('ping', clientEventEnvelope(event), event);

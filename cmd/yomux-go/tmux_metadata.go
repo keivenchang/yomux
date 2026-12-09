@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -153,6 +154,13 @@ func (s *server) metadataEpoch() string {
 }
 
 func (s *server) buildMetadataPayload(generation uint64, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) map[string]any {
+	payload, _ := s.buildMetadataPayloadWithError(generation, sessions, identities, rosterErr, topologyGeneration)
+	return payload
+}
+
+// buildMetadataPayloadWithError also returns the pane inventory error, which left every
+// session in the payload with empty panes.
+func (s *server) buildMetadataPayloadWithError(generation uint64, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) (map[string]any, error) {
 	metadataSessions := make(map[string]any, len(sessions))
 	liveMetadata, metadataErr := s.enrichSessionMetadata(sessions)
 	gitCache := map[string]goGitSnapshotResult{}
@@ -185,7 +193,7 @@ func (s *server) buildMetadataPayload(generation uint64, sessions []string, iden
 		"topology_generation": topologyGeneration,
 		"renames":             renames,
 		"errors":              metadataErrors(rosterErr, metadataErr),
-	}
+	}, metadataErr
 }
 
 func (s *server) enrichSessionMetadata(sessions []string) (map[string]map[string]any, error) {
@@ -372,7 +380,7 @@ func (s *server) queueMetadataRefreshLocked(force bool, sessions []string, ident
 }
 
 func (s *server) buildMetadataRefresh(generation uint64, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) {
-	payload := s.buildMetadataPayload(generation, sessions, identities, rosterErr, topologyGeneration)
+	payload, enrichmentErr := s.buildMetadataPayloadWithError(generation, sessions, identities, rosterErr, topologyGeneration)
 	s.metadataMu.Lock()
 	s.metadataTopologyMu.Lock()
 	topologyAdvanced := s.metadataTopologyGeneration > topologyGeneration
@@ -394,6 +402,9 @@ func (s *server) buildMetadataRefresh(generation uint64, sessions []string, iden
 	s.metadataQueuedIdentities = nil
 	s.metadataQueuedRosterErr = nil
 	s.metadataQueuedTopologyGeneration = 0
+	if publish {
+		s.scheduleMetadataEnrichmentRetryLocked(enrichmentErr, queued == 0, sessions, identities, rosterErr, topologyGeneration)
+	}
 	if queued == 0 {
 		s.metadataBuilding = false
 		s.metadataBuildingGeneration = 0
@@ -410,6 +421,63 @@ func (s *server) buildMetadataRefresh(generation uint64, sessions []string, iden
 	}
 	if queued != 0 {
 		s.buildMetadataRefresh(queued, queuedSessions, queuedIdentities, queuedRosterErr, queuedTopologyGeneration)
+	}
+}
+
+const (
+	metadataEnrichmentRetryBaseDelay = time.Second
+	metadataEnrichmentRetryMaxDelay  = 30 * time.Second
+)
+
+// scheduleMetadataEnrichmentRetryLocked rebuilds metadata after a published build whose pane
+// inventory outlived its 2s deadline, as tmux can on a busy host. Without it those empty panes
+// stay published until a browser request finds the cache stale. Other inventory errors (no
+// server, a vanished session) are not retried: waiting does not fix them, and the roster change
+// that does already queues its own build. The delay doubles while inventories keep timing out;
+// a successful build resets it. A queued build already re-reads tmux, so none is armed behind one.
+func (s *server) scheduleMetadataEnrichmentRetryLocked(enrichmentErr error, nothingQueued bool, sessions []string, identities map[string]string, rosterErr error, topologyGeneration uint64) {
+	if enrichmentErr == nil {
+		s.metadataRetryDelay = 0
+		if s.metadataRetryTimer != nil {
+			s.metadataRetryTimer.Stop()
+			s.metadataRetryTimer = nil
+		}
+		return
+	}
+	if !errors.Is(enrichmentErr, errPaneInventoryDeadline) || !nothingQueued || s.metadataRetryTimer != nil || s.backgroundWorkAdmissionClosed() {
+		return
+	}
+	base := s.metadataRetryBaseDelay
+	if base <= 0 {
+		base = metadataEnrichmentRetryBaseDelay
+	}
+	delay := base
+	if s.metadataRetryDelay > 0 {
+		delay = min(2*s.metadataRetryDelay, metadataEnrichmentRetryMaxDelay)
+	}
+	s.metadataRetryDelay = delay
+	sessions = append([]string(nil), sessions...)
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		s.metadataMu.Lock()
+		defer s.metadataMu.Unlock()
+		if s.metadataRetryTimer != timer {
+			return
+		}
+		s.metadataRetryTimer = nil
+		// A newer topology or an in-flight build already supersedes this retry; queueing
+		// declines it then, and that build arms its own retry if its inventory fails too.
+		s.queueMetadataRefreshLocked(false, sessions, identities, rosterErr, topologyGeneration)
+	})
+	s.metadataRetryTimer = timer
+}
+
+func (s *server) stopMetadataEnrichmentRetry() {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if s.metadataRetryTimer != nil {
+		s.metadataRetryTimer.Stop()
+		s.metadataRetryTimer = nil
 	}
 }
 
@@ -977,6 +1045,9 @@ type tmuxMetadataState struct {
 	metadataQueuedRosterErr            error
 	metadataQueuedTopologyGeneration   uint64
 	metadataEnrichmentFn               func([]string) (map[string]map[string]any, error)
+	metadataRetryTimer                 *time.Timer
+	metadataRetryDelay                 time.Duration
+	metadataRetryBaseDelay             time.Duration
 
 	tmuxRosterMu          sync.RWMutex
 	tmuxRosterFetchMu     sync.Mutex

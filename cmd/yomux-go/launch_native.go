@@ -267,6 +267,15 @@ func nativeListenerPIDs(port int) ([]int, error) {
 		sort.Ints(pids)
 		return pids, nil
 	}
+	inodes, err := nativeListeningInodes(port)
+	if err != nil {
+		return nil, err
+	}
+	return nativeListenerPIDsFor(port, inodes)
+}
+
+// The listening-socket inodes for port, read from the kernel's TCP tables.
+func nativeListeningInodes(port int) (map[string]bool, error) {
 	inodes := map[string]bool{}
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		data, err := os.ReadFile(table)
@@ -285,6 +294,11 @@ func nativeListenerPIDs(port int) ([]int, error) {
 			}
 		}
 	}
+	return inodes, nil
+}
+
+// Finds the processes holding the given listening inodes of port.
+func nativeListenerPIDsFor(port int, inodes map[string]bool) ([]int, error) {
 	if len(inodes) == 0 {
 		return []int{}, nil
 	}
@@ -320,8 +334,15 @@ func nativeListenerPIDs(port int) ([]int, error) {
 			pids = append(pids, pid)
 		}
 	}
-	for _, accounted := range inodes {
-		if !accounted {
+	// The TCP table and the /proc walk are not one snapshot. A listener that closes during the walk,
+	// such as the old server exiting while its replacement starts, leaves an inode no process holds
+	// any more. Only an inode that is still listening after the walk has an owner the census cannot see.
+	still, err := nativeListeningInodes(port)
+	if err != nil {
+		return nil, err
+	}
+	for inode, accounted := range inodes {
+		if _, listening := still[inode]; !accounted && listening {
 			return nil, fmt.Errorf("listener census cannot account for every owner on port %d", port)
 		}
 	}

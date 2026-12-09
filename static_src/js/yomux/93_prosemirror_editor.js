@@ -250,7 +250,7 @@ function prosemirrorMarkdownParser(api, schema) {
   tokenizer.validateLink = url => /^\s*data:image\/svg\+xml[;,]/i.test(url) || validateLink(url);
   tokenizer.enable('strikethrough');
   tokenizer.inline.ruler.before('escape', 'tex_math', (state, silent) => {
-    const math = markdownTexMathAt(state.src, state.pos);
+    const math = markdownTexMathAt(state.src, state.pos, {inline: true});
     if (!math) return false;
     if (!silent) {
       const token = state.push('tex_math', '', 0);
@@ -719,7 +719,10 @@ function prosemirrorMarkdownSerializer(api, {explicitInline = false} = {}) {
       let escaped = state.inAutolink ? text : state.esc(text, lineBoundary(previous));
       if (!leading && lineBoundary(previous)) escaped = escaped.replace(/^(\d+)([.)])(?=\s|$)/, '$1\\$2');
       if (parent.type.name === 'heading' && index === parent.childCount - 1) escaped = escaped.replace(/#+$/, hashes => hashes.replaceAll('#', '\\#'));
-      escaped = escaped.replace(/\\\[(?=[\s\S]*\\\])/g, '&#91;');
+      // Only a line that is entirely \[ ... \] reparses as display math; inside a line \[ stays a bracket.
+      if (!leading && lineBoundary(previous) && lineBoundary(parent.maybeChild(index + 1)) && /^\\\[[\s\S]*\\\]\s*$/.test(escaped)) {
+        escaped = escaped.replace(/^\\\[/, '&#91;');
+      }
       state.text(escaped, false);
       if (trailing) state.write(PROSEMIRROR_EXPLICIT_SPACE.repeat(trailing));
     },

@@ -82,7 +82,7 @@ function capabilityReason(name) {
 function capabilityNameForRequest(url, options = {}) {
   let pathname = '';
   try { pathname = new URL(String(url || ''), globalThis.location?.href || 'http://localhost/').pathname; } catch (_) { pathname = String(url || '').split(/[?#]/, 1)[0]; }
-  if (pathname === '/api/capabilities' || pathname === '/api/ping' || pathname === '/api/background/status' || pathname === '/api/system-status' || pathname === '/api/system-status/advanced' || pathname === '/api/logs' || pathname === '/api/client-events') return 'core.diagnostics.v1';
+  if (pathname === '/api/capabilities' || pathname === '/api/ping' || pathname === '/api/background/status' || pathname === '/api/system-status' || pathname === '/api/system-status/advanced' || pathname === '/api/logs' || pathname === '/api/client-errors' || pathname === '/api/client-events') return 'core.diagnostics.v1';
   if (pathname.startsWith('/api/tex/') || pathname === '/api/fs/office-preview') return 'finder.preview.v1';
   if (pathname === '/api/settings') return 'core.settings.v1';
   if (pathname === '/api/update-status' || pathname === '/api/self-update' || pathname === '/api/self-update/status') return 'core.updates.v1';

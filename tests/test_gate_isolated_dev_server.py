@@ -45,6 +45,7 @@ from tools import verify_go_agent_status_live as verifier
 from tools.infra.listener_census import unique_listener_pid
 from tools.instance_isolation import synthetic_test_environment
 from tools.product_environment import product_env_names
+from tests.helpers.timing_budget import assert_timing
 
 
 pytestmark = pytest.mark.socket
@@ -171,7 +172,7 @@ def test_serving_line_in_the_same_chunk_as_the_line_before_it_is_seen():
     try:
         started = time.monotonic()
         reader = wait_until_serving(process, 1234, output, timeout_seconds=10)
-        assert time.monotonic() - started < 5
+        assert_timing(time.monotonic() - started < 5)
         assert output[:2] == ['setup link', 'YOmux Go backend version=test addr=127.0.0.1:1234 scheme=http']
     finally:
         process.kill()

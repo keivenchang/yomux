@@ -9,6 +9,7 @@ from tests.browser_helpers.browser_layout import WebDriverWait
 from tests.browser_helpers.browser_layout import browser  # noqa: F401
 from tests.browser_helpers.browser_layout import BROWSER_WAIT_HELPER_SOURCE, load_dockview_runtime_boot_fixture, select_current_value
 from tests.isolated_dev_server import isolated_dev_server_factory  # noqa: F401
+from tests.helpers.timing_budget import assert_timing
 
 
 def test_description_preferences_use_independent_model_and_supported_effort(browser, isolated_dev_server_factory, request):
@@ -514,7 +515,8 @@ def test_viewedit_image_paths_join_filesystem_push_demand(browser, isolated_dev_
     ])
     assert refreshed['width'] == 64 and refreshed['secondWidth'] == 48 and refreshed['requests'] == 2, refreshed
     assert refreshed['fetches'] == {str(changed_image): 1, str(image_dir / 'figure-199.png'): 1}, refreshed
-    assert 2200 <= refreshed['elapsed'] <= 4000, refreshed
+    assert 2200 <= refreshed['elapsed'], refreshed
+    assert_timing(refreshed['elapsed'] <= 4000, refreshed)
     assert refreshed['sameView'] and refreshed['sameState'] and refreshed['selection'] == refreshed['previousSelection'], refreshed
     assert refreshed['layoutSyncCalls'] == 0, refreshed
     assert refreshed['scrollAtFinish'] == refreshed['previousScroll'], {

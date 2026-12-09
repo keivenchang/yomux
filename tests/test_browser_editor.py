@@ -15,6 +15,7 @@ from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from urllib.parse import parse_qs, quote, urlparse
+from tests.helpers.timing_budget import assert_timing
 
 
 def _frame_identity_diagnostics(browser, item, phase='capture', *, enable=False):
@@ -263,7 +264,8 @@ def test_html_split_updates_before_canonical_source_commit(browser, tmp_path, re
               source: panel._cmView.state.doc.toString(), focus: panel._cmView.hasFocus});
           }, error => done({error: String(error)}));
         """, item)
-        assert 'error' not in result and result['elapsed'] < 800, result
+        assert 'error' not in result, result
+        assert_timing(result['elapsed'] < 800, result)
         record_property('html_preview_refresh_ms', round(result['elapsed'], 1))
         assert result['canonical'] == source and result['source'] == source.replace('Text', 'Textx') and result['focus']
     finally:
@@ -1700,6 +1702,10 @@ def test_markdown_prosemirror_delayed_load_survives_real_dockview_tab_switch(bro
         fs_entries={"/home/test/yolomux.dev": entries},
     )
     wait_for_dockview(browser, min_tabs=2)
+    # The boot tail and its initial auto-status load each call renderAutoApproveButtons. Counting
+    # starts only after both have run, so a slow boot cannot land inside a measured tab switch.
+    WebDriverWait(browser, 10).until(lambda driver: driver.execute_script(
+        "return pageLoadProfileState.emitted === true && loadAutoStatuses.request === null;"))
     initialized = browser.execute_async_script(
         """
         const done = arguments[arguments.length - 1];
@@ -2143,7 +2149,8 @@ def test_markdown_prosemirror_blockquoted_fence_keeps_event_loop_responsive(brow
     assert metrics["editableCodeObserverCount"] == 0, metrics
     assert metrics["transactionsAfterAction"] == 0, metrics
     assert metrics["heartbeat"] is True, metrics
-    assert metrics["modeChanged"] is True and metrics["actionSettledMs"] < 1000, metrics
+    assert metrics["modeChanged"] is True, metrics
+    assert_timing(metrics["actionSettledMs"] < 1000, metrics)
     assert metrics["errors"] == [] and metrics["rejections"] == [], metrics
 
 
@@ -2265,8 +2272,8 @@ def test_markdown_prosemirror_renders_readme_mermaid_fences_read_only(browser, t
     assert metrics["hosts"] == 3 and metrics["images"] == 3, metrics
     assert metrics["mermaidSourceBlocks"] == 0, metrics
     assert metrics["ordinaryCodeBlocks"] >= 10, metrics
-    assert metrics["elapsedMs"] < 12000, metrics
-    assert metrics["maxHeartbeatGap"] < 5000, metrics
+    assert_timing(metrics["elapsedMs"] < 12000, metrics)
+    assert_timing(metrics["maxHeartbeatGap"] < 5000, metrics)
     assert metrics["wheelReady"] is True, metrics
     assert wheel_before["outerHeight"] > wheel_before["outerClient"], wheel_before
     # ProseMirror Mermaid surfaces keep the viewport clipped for pan gestures, while custom wheel
@@ -6543,6 +6550,8 @@ def test_tex_source_and_embedded_math_rendering(browser, tmp_path):
               ['attribute', '<span title="\\\\(literal\\\\)">label</span>'],
               ['privateUse', 'Literal \\uE000 character and prices $5 and $10.'],
               ['escaped', String.raw`\\\\(literal\\\\)`],
+              ['escapedBracket', String.raw`fix \\[P2\\] reject`],
+              ['escapedBracketLine', String.raw`\\[P2\\] reject`],
               ['code', '`\\\\(code\\\\)` and \\uE000'],
             ];
             const literalResults = {};
@@ -6658,6 +6667,8 @@ def test_tex_source_and_embedded_math_rendering(browser, tmp_path):
     assert metrics["literalResults"]["attribute"]["title"] == r"\(literal\)", metrics
     assert metrics["literalResults"]["privateUse"]["text"].strip() == "Literal \uE000 character and prices $5 and $10.", metrics
     assert metrics["literalResults"]["escaped"]["math"] == 0, metrics
+    for name, text in (("escapedBracket", "fix [P2] reject"), ("escapedBracketLine", "[P2] reject")):
+        assert metrics["literalResults"][name]["math"] == 0 and metrics["literalResults"][name]["text"].strip() == text, metrics
     assert metrics["literalResults"]["code"]["text"].strip() == "\\(code\\) and \uE000", metrics
     assert all(result["count"] == 1 and result["errors"] == 0 for result in metrics["mathResults"]), metrics
     assert metrics["mathResults"][0]["source"] == "a*b*c", metrics

@@ -368,6 +368,18 @@ body.editor-theme-light .file-editor-image-panel {
   padding: var(--space-2) var(--space-4);
   pointer-events: auto;
 }
+.file-editor-html-state {
+  align-self: center;
+  translate: 0 var(--html-viewedit-state-scroll, 0px);
+  margin-inline-start: var(--space-4);
+  padding: var(--space-2) var(--space-6);
+  font-size: var(--ui-font-size-sm);
+  white-space: nowrap;
+  color: var(--menu-popover-text);
+  background: var(--menu-popover-surface);
+  border: 1px solid var(--menu-popover-border);
+  border-radius: var(--radius-control);
+}
 .file-editor-html-status-popover {
   pointer-events: auto;
   position: absolute;
@@ -4414,7 +4426,6 @@ body:not(.editor-cursor-static) .html-viewedit-caret {
 }
 .markdown-formatting-toolbar button { min-width: 28px; }
 .markdown-formatting-toolbar [data-markdown-format="clearInline"] { min-width: 48px; padding-inline: var(--space-6); }
-.markdown-formatting-toolbar [data-markdown-list-indent] { font-size: 17px; font-weight: 600; }
 .markdown-formatting-toolbar button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
 .markdown-formatting-toolbar button[aria-pressed="mixed"] { border-color: var(--accent); border-style: dashed; }
 .markdown-formatting-toolbar select { flex: 0 1 155px; width: 155px; min-width: min(112px, 100%); }

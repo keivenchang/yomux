@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -895,5 +896,86 @@ func TestAgentStatusLifecyclePublishesPromptStopTimeWithoutCooldown(t *testing.T
 		if _, present := agent[field]; present {
 			t.Fatalf("prompt lifecycle row carries cooldown field %q: %#v", field, agent)
 		}
+	}
+}
+
+func TestMetadataRebuildsAfterPaneInventoryFailsUntilPanesPublish(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	s := &server{tmuxMetadataState: tmuxMetadataState{
+		metadataRetryBaseDelay: 10 * time.Millisecond,
+		metadataEnrichmentFn: func([]string) (map[string]map[string]any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls++
+			if calls <= 2 {
+				// What a list-panes killed at its 2s deadline returns on a busy host.
+				return nil, fmt.Errorf("%w: signal: killed", errPaneInventoryDeadline)
+			}
+			return map[string]map[string]any{"yo": {
+				"panes":         []map[string]any{{"target": "%1", "window": "0", "pane": "0"}, {"target": "%2", "window": "1", "pane": "0"}},
+				"selected_pane": nil, "agents": []map[string]any{}, "window_metadata": []map[string]any{},
+			}}, nil
+		},
+	}}
+	t.Cleanup(s.stopBackgroundWork)
+	if generation := s.queueMetadataRefresh(false, []string{"yo"}, map[string]string{"yo": "$1"}, nil, 1); generation == 0 {
+		t.Fatal("metadata refresh was not admitted")
+	}
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		payload, _, _ := s.metadataSnapshot()
+		sessions, _ := payload["sessions"].(map[string]any)
+		info, _ := sessions["yo"].(map[string]any)
+		if panes, _ := info["panes"].([]map[string]any); len(panes) == 2 {
+			if errors, _ := payload["errors"].([]string); len(errors) != 0 {
+				t.Fatalf("recovered payload still reports inventory errors: %v", errors)
+			}
+			break
+		}
+		select {
+		case <-deadline.C:
+			mu.Lock()
+			defer mu.Unlock()
+			t.Fatalf("panes never published after %d inventory attempts; payload=%v", calls, payload)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	mu.Lock()
+	attempts := calls
+	mu.Unlock()
+	s.metadataMu.Lock()
+	delay, timer := s.metadataRetryDelay, s.metadataRetryTimer
+	s.metadataMu.Unlock()
+	if attempts != 3 || delay != 0 || timer != nil {
+		t.Fatalf("attempts=%d retry delay=%s timer armed=%v, want 3 attempts and a reset retry after success", attempts, delay, timer != nil)
+	}
+}
+
+func TestMetadataInventoryRetryBacksOffToItsCap(t *testing.T) {
+	s := &server{}
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	failure := fmt.Errorf("%w: signal: killed", errPaneInventoryDeadline)
+	for _, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		s.scheduleMetadataEnrichmentRetryLocked(failure, true, nil, nil, nil, 1)
+		if s.metadataRetryDelay != want || s.metadataRetryTimer == nil {
+			t.Fatalf("retry delay=%s armed=%v, want %s", s.metadataRetryDelay, s.metadataRetryTimer != nil, want)
+		}
+		s.metadataRetryTimer.Stop()
+		s.metadataRetryTimer = nil
+	}
+	s.metadataRetryDelay = 20 * time.Second
+	s.scheduleMetadataEnrichmentRetryLocked(failure, true, nil, nil, nil, 1)
+	if s.metadataRetryDelay != metadataEnrichmentRetryMaxDelay {
+		t.Fatalf("retry delay=%s, want cap %s", s.metadataRetryDelay, metadataEnrichmentRetryMaxDelay)
+	}
+	s.scheduleMetadataEnrichmentRetryLocked(failure, false, nil, nil, nil, 1)
+	s.scheduleMetadataEnrichmentRetryLocked(nil, true, nil, nil, nil, 1)
+	// tmux answering with an error (no server, a vanished session) is not a deadline miss.
+	s.scheduleMetadataEnrichmentRetryLocked(fmt.Errorf("exit status 1"), true, nil, nil, nil, 1)
+	if s.metadataRetryDelay != 0 || s.metadataRetryTimer != nil {
+		t.Fatalf("a successful build left delay=%s armed=%v", s.metadataRetryDelay, s.metadataRetryTimer != nil)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/keivenchang/yomux/internal/atomicfile"
 	"github.com/keivenchang/yomux/internal/mutablefs"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -25,7 +26,10 @@ const (
 	writerProtocol = 25
 	writerBuild    = 8
 	pruneStateFile = "stats-prune-v9.json"
-	vacuumBaseFile = "stats-vacuum-v9.json"
+	// cleanCloseSuffix names the marker a writer leaves once SQLite closed the
+	// database without error. See consumeCleanClose.
+	cleanCloseSuffix = ".clean-close"
+	vacuumBaseFile   = "stats-vacuum-v9.json"
 	// Seven insert columns stay below SQLite's portable 999-bind limit.
 	maxUsageStatementRows = 128
 )
@@ -80,9 +84,12 @@ type Writer struct {
 	closeOnce               sync.Once
 	closeErr                error
 	closed                  atomic.Bool
-	sourceGeneration        atomic.Int64
-	dataVersion             int64
-	dataVersionReady        bool
+	// sawDamage records a corruption or I/O error seen during this run, so a
+	// clean close does not let the next start skip the whole-file scan.
+	sawDamage        atomic.Bool
+	sourceGeneration atomic.Int64
+	dataVersion      int64
+	dataVersionReady bool
 	// Startup reconciliation may deliberately leave the in-memory publication
 	// floor below schema_meta. Remember the fully scanned generation so the
 	// first append can avoid repeating that scan when SQLite has not changed.
@@ -186,6 +193,9 @@ func OpenWriter(ctx context.Context, path string) (*Writer, error) {
 		_ = lease.close()
 		return nil, err
 	}
+	// Consume the marker before anything can write, so a crash during this run
+	// leaves no marker and the next start scans the whole file again.
+	cleanlyClosed := consumeCleanClose(path)
 	corruptRecoveryName := ""
 	// Validate an existing database through an immutable read-only connection
 	// before opening it writable. In particular, do not enable WAL, create
@@ -216,7 +226,7 @@ func OpenWriter(ctx context.Context, path string) (*Writer, error) {
 			// the same recoverable path.
 			headerCorrupt := sqliteDatabaseHeaderCorrupt(path)
 			if !headerCorrupt {
-				preflightErr = validateWriterDatabaseReadOnly(ctx, path)
+				preflightErr = validateWriterDatabaseReadOnly(ctx, path, !cleanlyClosed)
 			}
 			if headerCorrupt || (preflightErr != nil && sqlitePreflightCorrupt(preflightErr)) {
 				quarantinePath, quarantineErr := quarantineCorruptDatabase(path)
@@ -464,12 +474,21 @@ func (w *Writer) ReconcileExternalMutationAt(ctx context.Context, now float64) e
 	return w.readDataVersionLockedAt(ctx, true, now)
 }
 
+// writerPreflightScans counts whole-file quick_check scans so tests can see
+// whether a start paid for one.
+var writerPreflightScans atomic.Int64
+
 // validateWriterDatabaseReadOnly is intentionally separate from OpenReadOnly:
 // the writer needs the stricter ring-shape checks but must not publish a
 // reader-side connection or perform any compatibility upgrade. SQLite's
 // immutable read-only URI prevents journal/WAL recovery from mutating the
 // source while this preflight runs.
-func validateWriterDatabaseReadOnly(ctx context.Context, path string) error {
+//
+// scanPages runs PRAGMA quick_check, which reads every page: on a 2 GB store
+// whose pages are not in the page cache that is about 25 s of disk reads. A
+// start after a clean close skips it; SQLite still reports a damaged page
+// whenever a later query reads one.
+func validateWriterDatabaseReadOnly(ctx context.Context, path string, scanPages bool) error {
 	db, err := sql.Open("sqlite3", SQLiteReadOnlyURI(path))
 	if err != nil {
 		return fmt.Errorf("open YO!stats database for read-only preflight: %w", err)
@@ -477,12 +496,19 @@ func validateWriterDatabaseReadOnly(ctx context.Context, path string) error {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	defer db.Close()
-	var integrity string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
-		return fmt.Errorf("run YO!stats integrity preflight: %w", err)
-	}
-	if integrity != "ok" {
-		return &sqliteCorruptionError{detail: integrity}
+	if scanPages {
+		// quick_check still reads every page and verifies b-tree structure, so a
+		// damaged page is caught and quarantined. It skips index-to-table content
+		// cross-checks, which cost about 13 s on a large live database at every
+		// start for no corruption class this recovery path acts on differently.
+		writerPreflightScans.Add(1)
+		var integrity string
+		if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
+			return fmt.Errorf("run YO!stats integrity preflight: %w", err)
+		}
+		if integrity != "ok" {
+			return &sqliteCorruptionError{detail: integrity}
+		}
 	}
 	// Missing ring-protection triggers are repaired immediately after this
 	// read-only shape check, while the writer lease is held. The read-only
@@ -755,7 +781,15 @@ func (w *Writer) Close() error {
 		defer w.mutationMu.Unlock()
 		w.closed.Store(true)
 		w.setPendingCacheUnavailable()
-		w.closeErr = errors.Join(w.db.Close(), w.lease.close())
+		dbErr := w.db.Close()
+		// A missing marker only costs the next start one scan, so failing to
+		// write it is not a failed close.
+		if dbErr == nil && !w.sawDamage.Load() {
+			if err := recordCleanClose(w.lease.path); err != nil {
+				slog.Warn("YO!stats clean-close marker not written; next start scans the whole database", "error", err)
+			}
+		}
+		w.closeErr = errors.Join(dbErr, w.lease.close())
 	})
 	return w.closeErr
 }
@@ -829,6 +863,7 @@ func (w *Writer) appendReplacingUsage(ctx context.Context, batch AppendBatch, ch
 	if w == nil || w.db == nil || w.closed.Load() {
 		return result, errors.New("nil YO!stats writer")
 	}
+	defer func() { w.noteDamage(appendErr) }()
 	// The generation read below is compared with the value committed in the
 	// transaction to detect direct/legacy writers. Serialize all generation-
 	// mutating transactions so a concurrent append from this same Writer cannot
@@ -1353,33 +1388,14 @@ func (w *Writer) Prune(ctx context.Context, now float64) (PruneResult, error) {
 	}
 	// Retired ledger rows are no longer consulted by readers. Delete a bounded
 	// batch so a large historical backlog cannot hold the writer lock too long.
-	rows, queryErr := tx.QueryContext(ctx, `SELECT resolution_seconds,bucket_start,source_generation
-		FROM ring_invalidations WHERE applied_at IS NOT NULL AND applied_at < ?
-		ORDER BY applied_at LIMIT ?`, cutoff, RetiredInvalidationLimit)
-	if queryErr != nil {
-		return rollback(fmt.Errorf("select retired ring invalidations: %w", queryErr))
+	retired, err := execRowsAffected(ctx, tx, `DELETE FROM ring_invalidations
+		WHERE (resolution_seconds,bucket_start,source_generation) IN (
+			SELECT resolution_seconds,bucket_start,source_generation FROM ring_invalidations
+			WHERE applied_at IS NOT NULL AND applied_at < ? ORDER BY applied_at LIMIT ?)`, cutoff, RetiredInvalidationLimit)
+	if err != nil {
+		return rollback(fmt.Errorf("delete retired ring invalidations: %w", err))
 	}
-	var retired [][3]int64
-	for rows.Next() {
-		var key [3]int64
-		if scanErr := rows.Scan(&key[0], &key[1], &key[2]); scanErr != nil {
-			_ = rows.Close()
-			return rollback(fmt.Errorf("scan retired ring invalidation: %w", scanErr))
-		}
-		retired = append(retired, key)
-	}
-	if rowsErr := rows.Err(); rowsErr != nil {
-		_ = rows.Close()
-		return rollback(fmt.Errorf("read retired ring invalidations: %w", rowsErr))
-	}
-	_ = rows.Close()
-	for _, key := range retired {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM ring_invalidations
-			WHERE resolution_seconds=? AND bucket_start=? AND source_generation=?`, key[0], key[1], key[2]); err != nil {
-			return rollback(fmt.Errorf("delete retired ring invalidation: %w", err))
-		}
-	}
-	result.RetiredInvalidations = len(retired)
+	result.RetiredInvalidations = retired
 	if err = tx.Commit(); err != nil {
 		return PruneResult{}, fmt.Errorf("commit stats prune: %w", err)
 	}
@@ -1498,6 +1514,97 @@ func execRowsAffected(ctx context.Context, tx *sql.Tx, query string, args ...any
 	}
 	count, err := result.RowsAffected()
 	return int(count), err
+}
+
+// noteDamage remembers an error that means the file itself may be damaged.
+// Every collector write and every lifecycle pass report through here.
+func (w *Writer) noteDamage(err error) {
+	if w == nil || err == nil {
+		return
+	}
+	var sqliteErr sqlite3.Error
+	if errors.As(err, &sqliteErr) && (sqliteErr.Code == sqlite3.ErrCorrupt || sqliteErr.Code == sqlite3.ErrNotADB || sqliteErr.Code == sqlite3.ErrIoErr) {
+		w.sawDamage.Store(true)
+	}
+}
+
+// cleanCloseStamp identifies the main file a clean close left behind. A write
+// through SQLite, a replacement, or a truncation changes at least one field.
+// Damage that keeps size and mtime, such as a bad sector, is not detected
+// here; SQLite reports it when a query reads the damaged page, and
+// noteDamage then forces a scan at the next start.
+type cleanCloseStamp struct {
+	Device    uint64 `json:"device"`
+	Inode     uint64 `json:"inode"`
+	Size      int64  `json:"size"`
+	ModTimeNS int64  `json:"mtime_ns"`
+}
+
+func databaseStamp(path string) (cleanCloseStamp, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return cleanCloseStamp{}, err
+	}
+	device, inode := fileIdentity(info)
+	return cleanCloseStamp{Device: device, Inode: inode, Size: info.Size(), ModTimeNS: info.ModTime().UnixNano()}, nil
+}
+
+// walHoldsFrames reports whether committed data may still live in the WAL,
+// outside the main file the stamp covers. Anything but a missing or empty WAL
+// counts as holding frames.
+func walHoldsFrames(path string) bool {
+	info, err := os.Stat(path + "-wal")
+	if os.IsNotExist(err) {
+		return false
+	}
+	return err != nil || info.Size() > 0
+}
+
+// recordCleanClose runs only after SQLite closed the database without error,
+// while the writer lease is still held. When another connection kept the WAL
+// alive, it writes no marker.
+func recordCleanClose(path string) error {
+	if walHoldsFrames(path) {
+		return nil
+	}
+	stamp, err := databaseStamp(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("stamp YO!stats clean close: %w", err)
+	}
+	if err := atomicSidecarWrite(path+cleanCloseSuffix, stamp); err != nil {
+		return fmt.Errorf("record YO!stats clean close: %w", err)
+	}
+	return nil
+}
+
+// consumeCleanClose removes the marker and reports whether it proves the main
+// file is exactly what the last writer closed cleanly. Anything unexpected,
+// including a marker that cannot be removed, reads as an unclean close so the
+// caller scans the whole file.
+func consumeCleanClose(path string) bool {
+	markerPath := path + cleanCloseSuffix
+	data, readErr := os.ReadFile(markerPath)
+	if os.IsNotExist(readErr) {
+		return false
+	}
+	if removeErr := os.Remove(markerPath); removeErr != nil && !os.IsNotExist(removeErr) {
+		return false
+	}
+	if readErr != nil {
+		return false
+	}
+	var recorded cleanCloseStamp
+	if err := json.Unmarshal(data, &recorded); err != nil {
+		return false
+	}
+	if walHoldsFrames(path) {
+		return false
+	}
+	current, err := databaseStamp(path)
+	return err == nil && current == recorded
 }
 
 func atomicSidecarWrite(path string, value any) error {

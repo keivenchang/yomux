@@ -224,7 +224,7 @@ func TestRingValidationRejectsMissingReplayCursorRow(t *testing.T) {
 	if _, err := OpenReadOnly(ctx, path); err == nil || !strings.Contains(err.Error(), "ring_replay_cursor") {
 		t.Fatalf("read-only validation error = %v, want missing fixed cursor row", err)
 	}
-	if err := validateWriterDatabaseReadOnly(ctx, path); err == nil || !strings.Contains(err.Error(), "ring_replay_cursor") {
+	if err := validateWriterDatabaseReadOnly(ctx, path, true); err == nil || !strings.Contains(err.Error(), "ring_replay_cursor") {
 		t.Fatalf("writer preflight error = %v, want missing fixed cursor row", err)
 	}
 }
@@ -298,7 +298,7 @@ func TestRingValidationRejectsPythonSchemaMismatch(t *testing.T) {
 			if _, err := OpenReadOnly(ctx, path); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("read-only validation error = %v, want %q", err, test.want)
 			}
-			if err := validateWriterDatabaseReadOnly(ctx, path); err == nil || !strings.Contains(err.Error(), test.want) {
+			if err := validateWriterDatabaseReadOnly(ctx, path, true); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("writer preflight error = %v, want %q", err, test.want)
 			}
 		})
@@ -1563,5 +1563,137 @@ func TestExternalReconciliationRetriesAfterFailedInvalidation(t *testing.T) {
 	}
 	if len(pending) != 1 || pending[0].BucketStart != 90 {
 		t.Fatalf("external mutation repair lost after transient failure: %+v", pending)
+	}
+}
+
+func TestStartupReconciliationRecordsOnlyCellsTheRingsCanHold(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "stats.sqlite3")
+	writer, err := OpenWriter(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := float64(time.Now().Unix())
+	recent, old := now-10, now-3*60*60
+	// Reconciliation only records cells whose ring slot is populated. The slot for the
+	// three-hour-old one-second bucket still holds it, but that ring spans five minutes,
+	// so its window has long moved past it and the materializer never selects it.
+	seed := []RingBucketWrite{}
+	for _, cell := range []struct {
+		resolution int
+		at         float64
+	}{{1, recent}, {300, recent}, {300, old}, {1, old}, {10, old}} {
+		seed = append(seed, RingBucketWrite{ResolutionSeconds: cell.resolution, BucketStart: invalidationBucket(cell.resolution, cell.at), BucketJSON: `{"value":1}`, Complete: true})
+	}
+	if _, err := writer.PublishRingBuckets(ctx, seed, 1, now, true); err != nil {
+		_ = writer.Close()
+		t.Fatal(err)
+	}
+	// A legacy/direct owner committed facts and advanced the source watermark
+	// without cell-level invalidations, so the next writer startup reconciles.
+	for index, observedAt := range []float64{recent, old} {
+		if _, err := writer.db.ExecContext(ctx, `INSERT INTO observations(event_id,family,source_id,observed_at,epoch_id,owner_generation,payload_json) VALUES(?,?,?,?,?,?,?)`, fmt.Sprintf("legacy-%d", index), "cpu", "legacy", observedAt, "epoch", 1, `{"value":1}`); err != nil {
+			_ = writer.Close()
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{"DELETE FROM ring_invalidations", "UPDATE schema_meta SET source_generation=2 WHERE singleton=1"} {
+		if _, err := writer.db.ExecContext(ctx, statement); err != nil {
+			_ = writer.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writer, err = OpenWriter(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	external := func(resolution int, timestamp float64) int {
+		var count int
+		if err := writer.db.QueryRowContext(ctx, "SELECT count(*) FROM ring_invalidations WHERE reason='external_generation_reconciliation' AND resolution_seconds=? AND bucket_start=?", resolution, invalidationBucket(resolution, timestamp)).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if external(1, recent) != 1 || external(300, recent) != 1 || external(300, old) != 1 {
+		t.Fatalf("cells the rings hold were not reconciled: 1s recent=%d 300s recent=%d 300s old=%d", external(1, recent), external(300, recent), external(300, old))
+	}
+	// A one-second ring holds five minutes, so a three-hour-old one-second cell can never be served.
+	if external(1, old) != 0 || external(10, old) != 0 {
+		t.Fatalf("reconciled cells older than their ring: 1s=%d 10s=%d", external(1, old), external(10, old))
+	}
+	floors := ringHorizonFloors(now)
+	rows, err := writer.db.QueryContext(ctx, "SELECT resolution_seconds,bucket_start FROM ring_invalidations WHERE reason='external_generation_reconciliation'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var resolution int
+		var bucket int64
+		if err := rows.Scan(&resolution, &bucket); err != nil {
+			t.Fatal(err)
+		}
+		if bucket < floors[resolution] {
+			t.Fatalf("reconciled %ds bucket %d below its ring floor %d", resolution, bucket, floors[resolution])
+		}
+	}
+}
+
+func TestPruneRetiresMoreAppliedInvalidationsPerPassThanOneDayProduces(t *testing.T) {
+	ctx := context.Background()
+	writer, err := OpenWriter(ctx, filepath.Join(t.TempDir(), "stats.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	now := float64(time.Now().Unix())
+	cutoff := now - RetentionSeconds
+	// A busy host retires about 100,000 rows a day; the old limit removed 5,000.
+	const oldApplied = 12000
+	tx, err := writer.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert := func(bucket int64, appliedAt any) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO ring_invalidations(resolution_seconds,bucket_start,source_generation,reason,created_at,applied_at) VALUES(1,?,1,'fixture',?,?)", bucket, cutoff-10, appliedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := int64(0); index < oldApplied; index++ {
+		insert(index, cutoff-1)
+	}
+	for index := int64(0); index < 10; index++ {
+		insert(oldApplied+index, cutoff+1)
+	}
+	for index := int64(0); index < 5; index++ {
+		insert(oldApplied+100+index, nil)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := writer.Prune(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RetiredInvalidations != oldApplied {
+		t.Fatalf("retired %d ledger rows, want all %d past retention", result.RetiredInvalidations, oldApplied)
+	}
+	var applied, pending int
+	if err := writer.db.QueryRowContext(ctx, "SELECT COUNT(*) FILTER (WHERE applied_at IS NOT NULL), COUNT(*) FILTER (WHERE applied_at IS NULL) FROM ring_invalidations WHERE reason='fixture'").Scan(&applied, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if applied != 10 || pending != 5 {
+		t.Fatalf("kept applied=%d pending=%d, want the 10 recent applied rows and all 5 pending rows", applied, pending)
+	}
+}
+
+func TestLifecyclePrunesHourlyByDefault(t *testing.T) {
+	lifecycle := NewLifecycle(nil, LifecycleConfig{})
+	if lifecycle.pruneEvery != time.Hour {
+		t.Fatalf("default prune cadence = %s, want 1h so facts outlive retention by at most an hour", lifecycle.pruneEvery)
 	}
 }

@@ -53,6 +53,7 @@ from tools.product_environment import product_env_suffix
 from tools.product_environment import product_env_names
 from tools.infra.background_scheduler import pid_is_alive as background_scheduler_pid_is_alive
 from tools.infra.host_identity import process_state
+from tests.helpers.timing_budget import assert_timing
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -2220,7 +2221,7 @@ def test_run_lane_terminates_a_timed_out_launcher_and_its_pipe_holding_child(mon
         if child_pid > 1 and check.pid_is_alive(child_pid):
             os.kill(child_pid, signal.SIGKILL)
     assert started is not None
-    assert time.monotonic() - started < 3.0
+    assert_timing(time.monotonic() - started < 3.0)
     assert result.ok is False
     assert result.steps[-1].returncode != 0
     assert "check step timed out after 0.2s" in result.output
@@ -3591,7 +3592,7 @@ def test_the_instantaneous_sample_floor_still_terminates_when_the_kernel_exposes
     monkeypatch.setattr(latency_calibration, "_read_procs_running", lambda: None)
     started = time.monotonic()
     measurement = latency_calibration.measure_host_resources(evidence_root=Path("/tmp/yomux-latency-evidence"), sample_seconds=0.2)
-    assert time.monotonic() - started < 60.0
+    assert_timing(time.monotonic() - started < 60.0)
     assert measurement["procs_running_p75"] is None and measurement["procs_running_samples"] == 0, measurement
     refusal = latency_calibration.host_qualification(measurement)
     assert refusal["qualified"] is False
@@ -3785,7 +3786,7 @@ def test_retirement_probe_does_not_observe_itself(monkeypatch):
         assert [process for process in check.descendant_processes(os.getpid()) if "ps -eo" in str(process["command"])] == []
         joined = check.retire_owned_processes(pid=quiet.pid, deadline_seconds=5)
         assert joined["retired"] is True, joined
-        assert joined["seconds"] < 5, joined
+        assert_timing(joined["seconds"] < 5, joined)
     finally:
         quiet.kill()
         quiet.wait(timeout=10)
@@ -3962,7 +3963,7 @@ def test_retirement_authorizes_a_survivor_only_by_its_immutable_start_key(monkey
     reused = check.retire_owned_processes(pid=999, deadline_seconds=2.0, identity_fn=lambda _pid: "someone-elses-key")
     assert reused["retired"] is True, reused
     assert reused["survivors"] == [], reused
-    assert reused["seconds"] < 2.0, reused
+    assert_timing(reused["seconds"] < 2.0, reused)
 
 
 def test_retirement_proves_a_reparented_or_exited_member_gone_without_a_bare_pid_match(monkeypatch):

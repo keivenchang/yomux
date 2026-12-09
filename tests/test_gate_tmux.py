@@ -1141,6 +1141,10 @@ def test_go_competing_clients_and_rapid_switch_preserve_draft_viewport_and_panel
         WebDriverWait(browser, 10).until(lambda _driver: "replacement-input-preserved" in run_isolated_tmux(
             runtime.tmux, "capture-pane", "-p", "-t", f"{first}:").stdout.splitlines())
         browser.switch_to.window(competitor)
+        # Showing the hidden competitor reconnects its terminal; closing the tab while that socket is
+        # still connecting makes Chrome log a closed-before-established warning.
+        WebDriverWait(browser, 15).until(lambda driver: driver.execute_script(
+            "return terminals.get(arguments[0])?.socket?.readyState === WebSocket.OPEN;", first))
         browser.close()
         browser.switch_to.window(primary)
     finally:

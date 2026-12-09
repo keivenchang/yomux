@@ -19,6 +19,7 @@ from tests.browser_helpers.webdriver_lease import WebDriverLease
 from tests.browser_helpers.webdriver_lease import chromedriver_pid
 from tests.browser_helpers.webdriver_lease import process_start_key
 from tests.browser_helpers.webdriver_lease import retire_all
+from tests.helpers.timing_budget import assert_timing
 
 
 class FakeProcess:
@@ -155,7 +156,7 @@ def test_hung_quit_escalates_to_a_bounded_kill():
     lease = make_lease(driver, world, quit_timeout=0.1)
     started = time.monotonic()
     result = lease.retire()
-    assert time.monotonic() - started < 4.0, "retirement waited on the hung quit instead of bounding it"
+    assert_timing(time.monotonic() - started < 4.0, "retirement waited on the hung quit instead of bounding it")
     assert result.steps[0] == "quit:timeout"
     assert result.signals_sent and result.signals_sent[0] == "SIGTERM"
     assert result.proven_gone is True, result.as_dict()

@@ -29,7 +29,7 @@ from tools.tmux_paths import short_temp_base
 from tools.product_environment import product_env_name
 from tools.product_environment import product_env_names
 
-pytest_plugins = ("tests.helpers.native_go_page_fixture",)
+pytest_plugins = ("tests.helpers.native_go_page_fixture", "tests.helpers.timing_budget")
 
 _attribution_json_dumps = json.dumps
 _attribution_path_key = pytest.StashKey[Path | None]()

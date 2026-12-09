@@ -487,12 +487,29 @@ def test_markdown_viewedit_deletes_one_hard_break_at_a_text_boundary(browser, tm
       view.dispatch(view.state.tr.setSelection(YOmuxProseMirror.TextSelection.create(view.state.doc, position)));
       view.focus();
     """, item, key)
+    # One gate run saw the first key change nothing, and 64 reruns never repeated it. Record where
+    # focus and the cursor were just before the key and at the timeout, so a repeat names the cause.
+    key_state = lambda driver: driver.execute_script("""
+      const view = panelNodes.get(arguments[0])?._pmView, active = document.activeElement;
+      const selection = view?.state.selection;
+      return {hasFocus: view?.hasFocus(), editable: view?.editable, pageFocus: document.hasFocus(),
+        active: active && `${active.tagName}.${active.className}`.slice(0, 120),
+        from: selection?.from, to: selection?.to, text: view?.dom.textContent,
+        breaks: view?.dom.querySelectorAll('p br').length};
+    """, item)
+    before_key = key_state(browser)
     native_logical_key(browser, key)
-    remaining = WebDriverWait(browser, 5).until(lambda driver: driver.execute_script("""
+    count_breaks = lambda driver: driver.execute_script("""
       const view = panelNodes.get(arguments[0])._pmView, paragraph = view.dom.querySelector('p');
       return [...paragraph.childNodes].filter(node => node.nodeType === 1 && node.tagName === 'BR').length;
-    """, item))
-    assert remaining == 1
+    """, item)
+    # Wait for the key to land (the starting count of 2 changes), then check it removed exactly one.
+    # Waiting on the count itself returned the untouched 2 whenever the poll ran before the key event.
+    try:
+        WebDriverWait(browser, 5).until(lambda driver: count_breaks(driver) != 2)
+    except TimeoutException:
+        raise AssertionError(f'{key} left both breaks; before key {before_key}; after {key_state(browser)}') from None
+    assert count_breaks(browser) == 1
     browser.execute_script("""
       const view = panelNodes.get(arguments[0])._pmView;
       const paragraph = view.dom.querySelector('p');
@@ -1076,7 +1093,7 @@ def test_viewedit_link_hover_reveals_destination_after_one_and_a_half_seconds(br
     """))
 
 
-def test_markdown_table_selection_hides_block_style_dropdowns(browser, tmp_path):
+def test_markdown_table_selection_disables_block_style_dropdowns_in_place(browser, tmp_path):
     item = mount_markdown_split(browser, tmp_path, 'Before\n\n| Header |\n| --- |\n| Cell |\n\nAfter\n')
     wait = WebDriverWait(browser, 5)
     wait.until(lambda driver: driver.execute_script("""
@@ -1098,12 +1115,18 @@ def test_markdown_table_selection_hides_block_style_dropdowns(browser, tmp_path)
                 cm.focus();
                 cm.dispatch({selection: {anchor: position}});
               }
-              const visible = selector => Boolean(panel.querySelector(selector).getClientRects().length);
+              const usable = selector => {
+                const node = panel.querySelector(selector);
+                return Boolean(node.getClientRects().length) && !node.disabled;
+              };
+              const shown = selector => Boolean(panel.querySelector(selector).getClientRects().length);
               return [markdownFormattingTarget(panel),
-                visible('[data-format-group="paragraph"]'), visible('[data-format-group="list"]'),
-                visible('[data-markdown-format="bold"]')];
+                usable('[data-format-group="paragraph"]'), usable('[data-format-group="list"]'),
+                shown('[data-format-group="paragraph"]') && shown('[data-format-group="list"]'),
+                usable('[data-markdown-format="bold"]')];
             """, item, surface, target)
-            assert state == [surface, show_styles, show_styles, True], (surface, target, state)
+            # In a table the style menus grey out but keep their place, so the toolbar never rewraps.
+            assert state == [surface, show_styles, show_styles, True, True], (surface, target, state)
 
 
 def test_viewedit_table_up_down_stays_in_the_same_column(browser, tmp_path):
@@ -1781,7 +1804,7 @@ def test_markdown_formatting_row_preserves_panel_geometry(browser, tmp_path):
     assert result['bodyHeight'] > result['frameHeight'] / 2, result
 
 
-def test_markdown_preview_list_indent_controls_follow_list_selection(browser, tmp_path):
+def test_markdown_preview_toolbar_keeps_its_layout_while_list_controls_follow_the_caret(browser, tmp_path):
     setup_formatting_editor(browser, tmp_path)
     result = browser.execute_script("""
       const panel = formattingPanel, view = panel._pmView, api = YOmuxProseMirror;
@@ -1801,13 +1824,21 @@ def test_markdown_preview_list_indent_controls_follow_list_selection(browser, tm
       const indent = panel.querySelector('[data-markdown-list-indent="listIndent"]');
       const outdent = panel.querySelector('[data-markdown-list-indent="listOutdent"]');
       const clear = panel.querySelector('[data-markdown-format="clearInline"]');
+      const toolbar = panel.querySelector('.markdown-formatting-toolbar');
+      const layout = () => [...toolbar.children].map(node => {
+        const box = node.getBoundingClientRect();
+        return [node.hidden, Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)].join(':');
+      }).join(' ') + ` height:${Math.round(toolbar.getBoundingClientRect().height)}`;
+      const selects = [...toolbar.querySelectorAll('select')];
       load('plain text'); setCursor('plain');
-      const hiddenForParagraph = indent.hidden && outdent.hidden;
+      const paragraph = {layout: layout(), shown: !indent.hidden && !outdent.hidden, disabled: indent.disabled && outdent.disabled};
+      load('| head | cell |\\n| --- | --- |\\n| tablecell | other |\\n'); setCursor('tablecell');
+      const table = {layout: layout(), selectsShown: selects.every(select => !select.hidden), selectsDisabled: selects.every(select => select.disabled)};
       load('- first\\n- second\\n- third\\n'); setCursor('second');
-      const visibleForBullet = !indent.hidden && !outdent.hidden;
+      const bullet = {layout: layout(), shown: !indent.hidden && !outdent.hidden, selectsEnabled: selects.every(select => !select.disabled)};
       const canIndent = !indent.disabled;
       panel._cmView.focus(); refreshMarkdownFormattingToolbar(panel);
-      const hiddenInSourceEditor = indent.hidden && outdent.hidden;
+      const source = {layout: layout(), shown: !indent.hidden && !outdent.hidden, disabled: indent.disabled && outdent.disabled};
       view.focus(); refreshMarkdownFormattingToolbar(panel);
       indent.click();
       const indented = serializeProseMirrorSource(panel);
@@ -1819,12 +1850,17 @@ def test_markdown_preview_list_indent_controls_follow_list_selection(browser, tm
       const checkedIndent = serializeProseMirrorSource(panel);
       outdent.click();
       const checkedOutdent = serializeProseMirrorSource(panel);
-      return {hiddenForParagraph, visibleForBullet, hiddenInSourceEditor, canIndent, canOutdent, indented, outdented,
+      return {paragraph, table, bullet, source, canIndent, canOutdent, indented, outdented,
         checkedIndent, checkedOutdent, clearText: clear.textContent.trim(), clearLabel: clear.getAttribute('aria-label'), clearTitle: clear.title};
     """)
-    assert result['hiddenForParagraph'] is True, result
-    assert result['visibleForBullet'] is True, result
-    assert result['hiddenInSourceEditor'] is True, result
+    # The caret only enables or disables controls; nothing appears or moves, so the toolbar never rewraps.
+    assert result['paragraph']['shown'] is True and result['paragraph']['disabled'] is True, result
+    assert result['bullet']['shown'] is True and result['bullet']['selectsEnabled'] is True, result
+    assert result['source']['shown'] is True and result['source']['disabled'] is True, result
+    assert result['table']['selectsShown'] is True and result['table']['selectsDisabled'] is True, result
+    assert result['table']['layout'] == result['paragraph']['layout'], result
+    assert result['bullet']['layout'] == result['paragraph']['layout'], result
+    assert result['source']['layout'] == result['paragraph']['layout'], result
     assert result['canIndent'] is True and result['canOutdent'] is True, result
     assert result['indented'].startswith('- first\n  * second\n- third'), result
     assert result['outdented'].startswith('- first\n- second\n- third'), result

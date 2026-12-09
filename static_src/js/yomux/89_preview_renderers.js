@@ -2247,6 +2247,8 @@ function htmlViewEditDiagnostics(panel) {
     path, mode: fileEditorPanelMode(panel), userAgent: navigator.userAgent,
     status: pane?.querySelector('[data-html-viewedit-status]')?.dataset.htmlVieweditStatus,
     writable: fileEditorStateWritable(state), dirty: Boolean(state?.dirty), readOnlyEditor: view?.state.readOnly,
+    editorError: panel._lastEditorError || null,
+    diskWarning: state?.externalError ? {text: fileErrorText(state.externalError, 'editor.refreshFailed'), network: state.externalError.network === true} : null,
     live: {active: Boolean(state?._shareActive), localOnly: Boolean(state?._shareLocalOnly), connected: Boolean(panel._shareConnection)},
     source: {length: view?.state.doc.length, head, focused: Boolean(view?.hasFocus)},
     page: {frames: pane?.querySelectorAll('.file-editor-html-preview').length, staged: Boolean(pane?._htmlStagedFrame),
@@ -2329,10 +2331,28 @@ function syncHtmlViewEditStatus(pane) {
     if (ready) frame._wakeHtmlViewEditInput?.();
   }
   if (badge.textContent !== label) badge.textContent = label;
+  // The popover holds the full sentence; this chip keeps the state visible without hovering.
+  const chip = pane.querySelector('[data-html-viewedit-state]');
+  if (chip) {
+    const chipLabel = t(ready ? 'editor.htmlViewStateEditable' : status === 'loading' ? 'editor.htmlViewStateLoading' : 'editor.htmlViewStateReadOnly');
+    if (chip.dataset.htmlVieweditState !== status) chip.dataset.htmlVieweditState = status;
+    if (chip.textContent !== chipLabel) chip.textContent = chipLabel;
+    syncHtmlViewEditStateChipScroll(pane, frame);
+  }
   const retry = pane.querySelector('[data-html-viewedit-retry]');
   retry.hidden = !failed || Boolean(restriction);
   const retryLabel = t('common.retry');
   if (retry.textContent !== retryLabel) retry.textContent = retryLabel;
+}
+
+// "Editable" moves with the page, so it scrolls away like the page's own text. Loading and
+// read-only stay pinned, since they explain why typing does nothing.
+function syncHtmlViewEditStateChipScroll(pane, frame) {
+  const chip = pane?.querySelector('[data-html-viewedit-state]');
+  if (!chip) return;
+  const scrollTop = chip.dataset.htmlVieweditState === 'ready' ? frame?._htmlPreviewDocument?.scrollingElement?.scrollTop || 0 : 0;
+  const offset = `${-Math.round(scrollTop)}px`;
+  if (chip.style.getPropertyValue('--html-viewedit-state-scroll') !== offset) chip.style.setProperty('--html-viewedit-state-scroll', offset);
 }
 
 function renderHtmlPreviewInto(container, path, text, stage = false) {
@@ -2411,7 +2431,17 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
     const close = makeButton({label: '×', ariaLabel: t('common.close'), onClick: dismiss});
     close.dataset.htmlVieweditInfoClose = '';
     popover.append(info, close);
-    status.append(trigger, popover);
+    status.append(trigger);
+    if (panel) {
+      const chip = document.createElement('span');
+      chip.className = 'file-editor-html-state';
+      chip.dataset.htmlVieweditState = 'loading';
+      // The badge inside the popover is the announced status, so this copy stays silent.
+      chip.setAttribute('aria-hidden', 'true');
+      chip.textContent = t('editor.htmlViewStateLoading');
+      status.append(chip);
+    }
+    status.append(popover);
     setOpen(false);
     status.addEventListener('pointerleave', event => {
       if (event.pointerType === 'mouse' && !status.contains(document.activeElement)) setOpen(false);
@@ -2432,10 +2462,18 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
   const sourceView = panel?._cmPath === path ? panel._cmView : null;
   // Start following edits now, so typing while the frame loads does not strand it.
   if (sourceView) htmlPreviewSourceSnapshot(frame, sourceView.state);
-  frame.addEventListener('load', () => {
+  const setUpFrameDocument = ({parsedOnly = false} = {}) => {
     if (frame.parentElement !== container) return;
     const frameDocument = frame.contentDocument;
     if (frameDocument?.URL !== 'about:srcdoc') return;
+    if (frame._htmlPreviewDocument === frameDocument) {
+      // Set up when its text was parsed; the images it waited for have now arrived.
+      if (parsedOnly) return;
+      traceHtmlViewEdit(panel, 'page images loaded', {length: frame._htmlPreviewSource.length});
+      if (embeddedScrollPosition && restorePreviewEmbeddedScrollPosition(container, frame, embeddedScrollPosition)) embeddedScrollPosition = null;
+      if (panel) scheduleSplitEditorCaret(panel);
+      return;
+    }
     if (container._htmlStagedFrame === frame) {
       const view = panel?._cmPath === path ? panel._cmView : null;
       if (view && !view.state.readOnly && !htmlPreviewSourceSnapshot(frame, view.state)) {
@@ -2492,7 +2530,8 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
       syncHtmlViewEditStatus(container);
       scheduleSplitEditorCaret(panel);
     }
-  });
+  };
+  frame.addEventListener('load', () => setUpFrameDocument());
   frame.srcdoc = htmlPreviewSourceForFrame(path, text);
   traceHtmlViewEdit(panel, 'page render', {staged: stage, length: frame._htmlPreviewSource.length, linked: Boolean(sourceView)});
   if (stage) {
@@ -2501,8 +2540,31 @@ function renderHtmlPreviewInto(container, path, text, stage = false) {
     frame.tabIndex = -1;
     container._htmlStagedFrame = frame;
     container.append(frame);
-  } else container.replaceChildren(...children, frame);
+  } else {
+    container.replaceChildren(...children, frame);
+    // The load event also waits for every image, which can take long on a slow link. A shown
+    // page is editable once its text is parsed. A staged page still waits for load, so its swap
+    // does not flash images that have not arrived yet.
+    whenHtmlPreviewFrameParsed(frame, () => setUpFrameDocument({parsedOnly: true}));
+  }
   syncHtmlViewEditStatus(container);
+}
+
+function whenHtmlPreviewFrameParsed(frame, ready) {
+  const watch = () => {
+    if (!frame.isConnected || frame._htmlPreviewDocument) return;
+    const frameDocument = frame.contentDocument;
+    // Without a readable document, the load event remains the only signal.
+    if (!frameDocument) return;
+    if (frameDocument.URL !== 'about:srcdoc') {
+      // The srcdoc document replaces the initial blank one once its navigation commits.
+      requestAnimationFrame(watch);
+      return;
+    }
+    if (frameDocument.readyState === 'loading') frameDocument.addEventListener('DOMContentLoaded', ready, {once: true});
+    else ready();
+  };
+  requestAnimationFrame(watch);
 }
 
 function htmlPreviewSourceForFrame(path, text) {
@@ -2681,6 +2743,7 @@ function installHtmlPreviewScrollSync(panel, frame, receivesEvents) {
   const isCurrentSplit = () => htmlSplitPreviewFrame(panel) === frame;
   const sync = (rootScroll, observedPreviewScroll = false) => {
     if (htmlEditorPreviewFrame(panel) !== frame) return;
+    syncHtmlViewEditStateChipScroll(frame.parentElement, frame);
     if (rootScroll && isCurrentSplit()) {
       const source = observedPreviewScroll ? 'preview' : fileEditorPreviewScrollSyncSource(panel);
       scheduleFileEditorSplitScrollSync(panel, source, {observedPreviewScroll});

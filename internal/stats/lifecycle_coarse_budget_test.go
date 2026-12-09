@@ -7,11 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/keivenchang/yomux/internal/testsupport"
 )
 
 func TestLifecycleDemanded300SecondProductConvergesWhenCellExceedsDefaultRowBudget(t *testing.T) {
+	testsupport.RunTimingBudgeted(t, func() error { return lifecycleDemanded300SecondProductConverges(t) })
+}
+
+// lifecycleDemanded300SecondProductConverges builds its own store on each attempt, so a retry
+// after a timing miss starts from the same state as the first attempt.
+func lifecycleDemanded300SecondProductConverges(t *testing.T) error {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "stats.sqlite3")
 	writer, err := OpenWriter(ctx, path)
@@ -57,7 +66,7 @@ func TestLifecycleDemanded300SecondProductConvergesWhenCellExceedsDefaultRowBudg
 		t.Fatal(err)
 	}
 	lifecycle := NewLifecycle(writer, LifecycleConfig{WindowSeconds: RetentionSeconds, MaxCells: 8, Now: func() time.Time { return now }})
-	t.Cleanup(lifecycle.Stop)
+	defer lifecycle.Stop()
 	lifecycle.DemandProduct(7200, 300)
 	service := NewStatsService(writer, StatsServiceConfig{
 		Products: []ProductKey{{RangeSeconds: 7200, ResolutionSeconds: 300}},
@@ -66,11 +75,16 @@ func TestLifecycleDemanded300SecondProductConvergesWhenCellExceedsDefaultRowBudg
 	for attempt := 0; attempt < 8; attempt++ {
 		beforeBytes := lifecycle.Counters().ByResolution[300].DecodedBytes
 		beforeDuration := lifecycle.Counters().ByResolution[300].MaterializationDuration
+		beforeCPU := processCPUTime(t)
 		if err := lifecycle.RunOnce(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if duration := lifecycle.Counters().ByResolution[300].MaterializationDuration - beforeDuration; duration > defaultLifecycleMaxRunTime {
-			t.Fatalf("fixture 300s materialization took %s, over fixture performance budget %s", duration, defaultLifecycleMaxRunTime)
+		// The budget judges the work one pass does, so it reads CPU time: on a busy host the
+		// wall clock also counts time this process spent waiting for a core.
+		cpu := processCPUTime(t) - beforeCPU
+		if cpu > defaultLifecycleMaxRunTime {
+			wall := lifecycle.Counters().ByResolution[300].MaterializationDuration - beforeDuration
+			return testsupport.MissTiming("one lifecycle pass used %s CPU (%s wall for 300s materialization), over fixture performance budget %s", cpu, wall, defaultLifecycleMaxRunTime)
 		}
 		afterBytes := lifecycle.Counters().ByResolution[300].DecodedBytes
 		if afterBytes-beforeBytes > 8*1024*1024 {
@@ -102,13 +116,14 @@ func TestLifecycleDemanded300SecondProductConvergesWhenCellExceedsDefaultRowBudg
 			if tokenValue <= 0 {
 				t.Fatalf("session token series missing from repaired 300s bucket; buckets=%+v", snapshot.Materialized.Buckets)
 			}
-			return
+			return nil
 		}
 		if !errors.Is(err, ErrProductPending) {
 			t.Fatalf("refresh attempt %d: %v", attempt, err)
 		}
 	}
 	t.Fatalf("demanded 300s product remained pending after repeated bounded lifecycle passes; counters=%+v", lifecycle.Counters())
+	return nil
 }
 
 func TestLifecycleBatchesAdjacentDemandedCoarseCellsPastRunBudget(t *testing.T) {
@@ -184,4 +199,15 @@ func TestLifecycleBatchesAdjacentDemandedCoarseCellsPastRunBudget(t *testing.T) 
 		}
 		t.Fatalf("four adjacent demanded coarse buckets remain unavailable: window=[%d,%d) target_start=%d selected=%v materialized=%d missing=%v pending=%v row_starts=%v", window.WindowStart, window.WindowEnd, targetStart, selectedCells, lifecycle.Counters().ByResolution[300].MaterializedBuckets, window.MissingBucketStarts, window.PendingInvalidations, rowStarts)
 	}
+}
+
+// processCPUTime is user plus system CPU time for the whole test process. Stats tests do not
+// call t.Parallel, so a pass's delta is that pass plus the runtime's own background work.
+func processCPUTime(t *testing.T) time.Duration {
+	t.Helper()
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
 }

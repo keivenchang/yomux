@@ -492,8 +492,11 @@ test('Logs normalizes browser and server records without duplicate IDs or unsafe
     ${sourceFunction('debugClientLogLevel', 'recordJsDebugStatsDiagnostic')}
     const event = {type: 'client_failure', error: 'graph activity failed'};
     result = {level: debugClientLogLevel(event), detail: debugEventDetailText(event)};
+    // The page aborting its own request still carries the abort error, but nothing failed.
+    result.retired = debugClientLogLevel({type: 'api', method: 'GET', url: '/api/tex/compiler', error: 'AbortError', deliveryOutcome: 'retired', reason: 'page_hidden'});
+    result.failed = debugClientLogLevel({type: 'api', method: 'GET', url: '/api/tex/compiler', error: 'Failed to fetch', deliveryOutcome: 'failed'});
   `, classifierContext);
-  assert.deepEqual({...classifierContext.result}, {level: 'error', detail: 'graph activity failed'});
+  assert.deepEqual({...classifierContext.result}, {level: 'error', detail: 'graph activity failed', retired: 'info', failed: 'error'});
   const modelSource = source.slice(
     source.indexOf('function debugClientLogRecord('),
     source.indexOf('\nfunction debugLogTimeText('),

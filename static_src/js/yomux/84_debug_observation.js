@@ -1257,7 +1257,8 @@ function debugEventDetailText(event) {
 }
 
 function debugClientLogLevel(event) {
-  if (event?.deliveryOutcome === 'unsupported') return 'info';
+  // A request the page itself dropped, or one the server does not offer, is expected, not a failure.
+  if (['retired', 'unsupported'].includes(event?.deliveryOutcome)) return 'info';
   if (event?.type === 'stats_history' && jsDebugLogLevels.includes(String(event?.level || ''))) return String(event.level);
   if (event?.type === 'error' || event?.type === 'unhandledrejection' || event?.type === 'client_failure' || event?.error || Number(event?.status || 0) >= 500) return 'error';
   if (Number(event?.status || 0) >= 400 || event?.ok === false) return 'warning';

@@ -672,7 +672,8 @@ body.tab-meta-hidden .tmux-pane-tab-token .tab-symbol {
 }
 .session-state-needs-approval,
 .session-state-needs-input,
-.file-editor-html-status > button[data-html-viewedit-problem] {
+.file-editor-html-status > button[data-html-viewedit-problem],
+.file-editor-html-state:is([data-html-viewedit-state="readonly"], [data-html-viewedit-state="unavailable"]) {
   color: var(--danger-text);
   background: var(--danger-bg);
   border-color: var(--danger-border);

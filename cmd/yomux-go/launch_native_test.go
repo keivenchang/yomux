@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -325,6 +326,33 @@ func TestNativeDirectPlanPreservesExplicitRootsAndRejectsEscape(t *testing.T) {
 	t.Setenv("YOMUX_ROOT", filepath.Join(checkout, "state"))
 	if _, err := nativeLaunchPlan(checkout, 7111, false); err == nil {
 		t.Fatal("accepted worktree state root")
+	}
+}
+
+func TestNativeCensusIgnoresListenerThatClosesDuringTheProcessWalk(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the /proc census is Linux-only")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	inodes, err := nativeListeningInodes(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inodes) != 1 {
+		t.Fatalf("listening inodes %v", inodes)
+	}
+	// The old server exits after the census read the TCP table and before the walk reached it.
+	listener.Close()
+	pids, err := nativeListenerPIDsFor(port, inodes)
+	if err != nil {
+		t.Fatalf("a listener that closed mid-census was reported as an unknown owner: %v", err)
+	}
+	if len(pids) != 0 {
+		t.Fatalf("listener owners %v", pids)
 	}
 }
 

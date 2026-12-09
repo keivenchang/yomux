@@ -118,6 +118,7 @@ func (w *Writer) LoadCheckpoint(ctx context.Context, key string) (Checkpoint, bo
 	if errors.Is(err, sql.ErrNoRows) {
 		return Checkpoint{}, false, nil
 	}
+	w.noteDamage(err)
 	c.ExpectedRevision = c.Revision
 	return c, err == nil, err
 }

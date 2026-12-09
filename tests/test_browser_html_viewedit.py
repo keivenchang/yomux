@@ -15,7 +15,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from tests.browser_helpers.browser_layout import WebDriverWait
 
-from tests.browser_helpers.browser_console import read_browser_console_log
+from tests.browser_helpers.browser_console import acknowledge_and_consume_only_expected_js_debug_failures, read_browser_console_log
 from tests.browser_helpers.browser_layout import browser, browser_auth_yaml, new_chrome_driver  # noqa: F401
 from tests.browser_helpers.native_keyboard import native_editor_modifier, native_logical_key, native_logical_text
 from tests.browser_helpers.native_pointer import _cdp_click_point, cdp_drag_hold, cdp_release, settle_native_frames
@@ -662,6 +662,13 @@ def test_html_viewedit_recovers_from_a_failed_editor_load_without_reload(browser
     _wait_source(browser, item, '#heading', original.replace('abcd', 'abxcd'), 'abxcd', focused=True)
 
 
+def _viewedit_state_chip(driver):
+    return driver.execute_script("""
+      const chip = document.querySelector('[data-html-viewedit-state]');
+      return chip && {state: chip.dataset.htmlVieweditState, text: chip.textContent, visible: chip.checkVisibility()};
+    """)
+
+
 def test_html_viewedit_keeps_preview_on_bundle_failure_and_can_retry(browser, tmp_path):
     original = '<h1 id=heading>abcd</h1>'
     def fail_first_bundle(driver):
@@ -686,6 +693,7 @@ def test_html_viewedit_keeps_preview_on_bundle_failure_and_can_retry(browser, tm
     item = mount_html_split(browser, tmp_path, original, before_mount=fail_first_bundle_without_automatic_retry)
     wait = WebDriverWait(browser, 8)
     wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="unavailable"]'))
+    assert _viewedit_state_chip(browser) == {'state': 'unavailable', 'text': 'Read-only', 'visible': True}
     wait.until(lambda driver: _editor_state(driver, item, '#heading')['text'] == 'abcd')
     _click_frame(browser, item, '#heading', 2, source_ready=False)
     assert not _editor_state(browser, item, '#heading')['focus']
@@ -711,6 +719,7 @@ def test_html_viewedit_keeps_preview_on_bundle_failure_and_can_retry(browser, tm
     _cdp_click_point(browser, {axis: geometry[axis] for axis in ('x', 'y')})
     wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="ready"]'))
     assert not browser.find_element(By.CSS_SELECTOR, '[data-html-viewedit-retry]').is_displayed()
+    assert _viewedit_state_chip(browser) == {'state': 'ready', 'text': 'Editable', 'visible': True}
     _click_frame(browser, item, '#heading', 2)
     native_logical_key(browser, 'x')
     edited = original.replace('abcd', 'abxcd')
@@ -721,6 +730,7 @@ def test_html_viewedit_keeps_preview_on_bundle_failure_and_can_retry(browser, tm
       refreshFileEditorWriteAccess(panel, state);
     """, item)
     assert browser.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="readonly"]')
+    assert _viewedit_state_chip(browser) == {'state': 'readonly', 'text': 'Read-only', 'visible': True}
     native_logical_key(browser, 'y')
     _wait_source(browser, item, '#heading', edited, 'abxcd')
 
@@ -754,6 +764,88 @@ def test_html_viewedit_status_hover_and_dismiss_preserve_preview_size(browser, t
     native_logical_key(browser, 'x')
     _wait_source(browser, item, '#heading', '<h1 id="heading">Edxitable</h1><script>window.example = 1</script>', 'Edxitable', focused=True)
     _assert_preview_scripts_blocked(browser)
+
+
+def test_html_viewedit_says_read_only_while_its_page_loads_and_editable_after(browser, tmp_path):
+    original = '<h1 id="heading">abcd</h1>'
+    item = mount_html_split(browser, tmp_path, original)
+    wait = WebDriverWait(browser, 10)
+    wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="ready"]'))
+    assert _viewedit_state_chip(browser) == {'state': 'ready', 'text': 'Editable', 'visible': True}
+    # A new page render and its readout run in one task, so the frame cannot finish loading in between.
+    loading = browser.execute_script("""
+      const panel = panelNodes.get(arguments[0]), pane = fileEditorPanelPreviewPane(panel);
+      renderHtmlPreviewInto(pane, fileEditorPanelPath(panel), panel._cmView.state.doc.toString());
+      const chip = pane.querySelector('[data-html-viewedit-state]');
+      return {state: chip.dataset.htmlVieweditState, text: chip.textContent, visible: chip.checkVisibility(),
+        sentence: pane.querySelector('[data-html-viewedit-status]').textContent,
+        frameLoaded: Boolean(pane.querySelector('.file-editor-html-preview')?._htmlPreviewDocument)};
+    """, item)
+    assert loading == {'state': 'loading', 'text': 'Loading page · read-only', 'visible': True,
+                       'sentence': 'ViewEdit · Loading the page. Read-only until it finishes…', 'frameLoaded': False}
+    # The direct render above is not how the app redraws, so typing is covered by the retry tests instead.
+    wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="ready"]'))
+    assert _viewedit_state_chip(browser) == {'state': 'ready', 'text': 'Editable', 'visible': True}
+
+
+def test_html_viewedit_editable_chip_scrolls_away_with_the_page(browser, tmp_path):
+    item = mount_html_split(browser, tmp_path, '<h1 id="heading">abcd</h1>' + '<p>line</p>' * 200)
+    wait = WebDriverWait(browser, 10)
+    wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="ready"]'))
+    placement = """
+      const pane = fileEditorPanelPreviewPane(panelNodes.get(arguments[0]));
+      const frame = pane.querySelector('.file-editor-html-preview'), chip = pane.querySelector('[data-html-viewedit-state]');
+      if (arguments[1] !== null) frame._htmlPreviewDocument.scrollingElement.scrollTop = arguments[1];
+      // The pane clips its children, so a chip above the pane's top edge is out of sight.
+      const box = chip.getBoundingClientRect(), paneBox = pane.getBoundingClientRect();
+      return {top: Math.round(box.top - paneBox.top), bottom: Math.round(box.bottom - paneBox.top),
+        shown: box.bottom > paneBox.top && getComputedStyle(pane).overflowY !== 'visible',
+        scrollTop: frame._htmlPreviewDocument.scrollingElement.scrollTop};
+    """
+    start = browser.execute_script(placement, item, None)
+    assert start['shown'] and start['top'] >= 0 and start['scrollTop'] == 0, start
+    browser.execute_script(placement, item, 300)
+    scrolled = wait.until(lambda driver: (lambda state: state if state['bottom'] <= 0 else None)(driver.execute_script(placement, item, None)))
+    assert scrolled['shown'] is False and scrolled['scrollTop'] == 300, scrolled
+    browser.execute_script(placement, item, 0)
+    back = wait.until(lambda driver: (lambda state: state if state['top'] == start['top'] else None)(driver.execute_script(placement, item, None)))
+    assert back == start, back
+
+
+def test_html_viewedit_is_editable_while_a_page_image_is_still_downloading(browser, tmp_path):
+    original = '<h1 id="heading">abcd</h1><img id="held" src="held-picture.png" alt="">'
+
+    def hold_the_picture(driver):
+        # A paused request stands in for a large picture on a slow link: the page text is parsed, but
+        # the frame's load event cannot fire until the picture arrives.
+        driver.execute_cdp_cmd('Fetch.enable', {'patterns': [{'urlPattern': '*held-picture.png*', 'requestStage': 'Request'}]})
+
+    try:
+        item = mount_html_split(browser, tmp_path, original, before_mount=hold_the_picture)
+        wait = WebDriverWait(browser, 10)
+        wait.until(lambda driver: driver.find_elements(By.CSS_SELECTOR, '[data-html-viewedit-status="ready"]'))
+        held = browser.execute_script("""
+          const panel = panelNodes.get(arguments[0]);
+          const frame = fileEditorPanelPreviewPane(panel).querySelector('.file-editor-html-preview');
+          const doc = frame._htmlPreviewDocument, picture = doc?.querySelector('#held');
+          return {readyState: doc?.readyState, pictureComplete: picture?.complete,
+            imagesLoaded: panel._htmlViewEditTrace.some(entry => entry.includes(' page images loaded '))};
+        """, item)
+        assert held == {'readyState': 'interactive', 'pictureComplete': False, 'imagesLoaded': False}, held
+        assert _viewedit_state_chip(browser) == {'state': 'ready', 'text': 'Editable', 'visible': True}
+        _click_frame(browser, item, '#heading', 2)
+        native_logical_key(browser, 'x')
+        _wait_source(browser, item, '#heading', original.replace('abcd', 'abxcd'), 'abxcd', focused=True)
+    finally:
+        # Disabling interception lets the held request finish.
+        browser.execute_cdp_cmd('Fetch.disable', {})
+    wait.until(lambda driver: driver.execute_script("""
+      const panel = panelNodes.get(arguments[0]);
+      const frame = fileEditorPanelPreviewPane(panel).querySelector('.file-editor-html-preview');
+      return frame._htmlPreviewDocument.readyState === 'complete' && frame._htmlPreviewDocument.querySelector('#held').naturalWidth > 0
+        && panel._htmlViewEditTrace.some(entry => entry.includes(' page images loaded '));
+    """, item))
+    _wait_source(browser, item, '#heading', original.replace('abcd', 'abxcd'), 'abxcd', focused=True)
 
 
 def test_html_viewedit_uses_parent_input_when_the_sandbox_blocks_events(browser, tmp_path):
@@ -3110,8 +3202,10 @@ def test_html_viewedit_accepts_clicks_after_textedit_edits_the_footer(browser, t
     item = mount_html_split(browser, tmp_path, source, sandbox_events=sandbox_events)
     wait = WebDriverWait(browser, 8)
     selector = '.footer strong'
+    # The source editor mounts separately from the preview frame and can finish after it.
     wait.until(lambda driver: driver.execute_script("""
-      return !!htmlSplitPreviewFrame(panelNodes.get(arguments[0]))?.contentDocument.querySelector(arguments[1]);
+      const panel = panelNodes.get(arguments[0]);
+      return !!panel?._cmView && !!htmlSplitPreviewFrame(panel)?.contentDocument.querySelector(arguments[1]);
     """, item, selector))
     browser.execute_script("""
       const view = panelNodes.get(arguments[0])._cmView, at = view.state.doc.toString().indexOf('Oddd Orbit') + 2;
@@ -3988,3 +4082,112 @@ def test_html_viewedit_picture_switching_px_to_percent_keeps_the_drawn_share(bro
       select.dispatchEvent(new Event('change', {bubbles: true}));
     """)
     assert _picture_size_state(browser)['width'] == '200'
+
+
+_OPEN_FILE_RECOVERY_STATE = """
+  const panel = panelNodes.get(arguments[0]), state = fileEditorPanelState(panel);
+  return {status: panel.querySelector('.file-editor-status-message')?.textContent || '',
+    externalError: Boolean(state?.externalError),
+    viewEdit: fileEditorPanelPreviewPane(panel)?.querySelector('[data-html-viewedit-status]')?.dataset.htmlVieweditStatus || null};
+"""
+
+
+def _block_browser_requests(browser, patterns):
+    # A failed DNS lookup or a dropped VPN: the browser still reports itself online, and each
+    # matching request fails before it reaches the server.
+    browser.execute_cdp_cmd('Network.enable', {})
+    browser.execute_cdp_cmd('Network.setBlockedURLs', {'urls': list(patterns)})
+
+
+def test_html_file_check_that_failed_on_the_network_recovers_without_reload(browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('html-file-check-network')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    request.addfinalizer(lambda: _block_browser_requests(browser, []))
+    original = '<h1 id=heading>abcd</h1>'
+    path = server.paths.home_dir / 'outage.html'
+    path.write_text(original, encoding='utf-8')
+    item = _open_relocation_editor(browser, server, path, view_mode='split')
+    wait = WebDriverWait(browser, 30)
+    wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item)['viewEdit'] == 'ready')
+
+    # One gate run saw the request fail but never saw the warning, and 32 reruns never repeated it.
+    # Record each status check and status-line change, so a repeat shows whether the check was
+    # dropped as superseded or the warning was shown and then cleared by another refresh.
+    browser.execute_script("""
+      const panel = panelNodes.get(arguments[0]), trail = window.__fileCheckTrail = [];
+      const uncached = fetchFileEntryStatusUncached;
+      fetchFileEntryStatusUncached = async normalized => {
+        const result = await uncached(normalized);
+        trail.push({check: {superseded: !!result.superseded, network: !!result.network, entry: !!result.entry}});
+        return result;
+      };
+      const status = panel.querySelector('.file-editor-status-message');
+      new MutationObserver(() => trail.push({status: status.textContent}))
+        .observe(status, {subtree: true, childList: true, characterData: true});
+    """, item)
+
+    # A change event or a reconnect asks for the file's status while the request cannot get through.
+    _block_browser_requests(browser, ['*/api/fs/info*'])
+    browser.execute_script('void refreshOpenFilesIfChanged({paths: [arguments[0]], fresh: true})', str(path))
+    try:
+        wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item)['status']
+                   == 'unable to load disk version: failed to load file')
+    except TimeoutException:
+        raise AssertionError(f"no warning; trail {browser.execute_script('return window.__fileCheckTrail')}; "
+                             f'now {browser.execute_script(_OPEN_FILE_RECOVERY_STATE, item)}') from None
+
+    # The file never changes, so no change event follows. The server's next ping must clear the warning.
+    _block_browser_requests(browser, [])
+    wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item) == {
+        'status': f'{len(original)} characters', 'externalError': False, 'viewEdit': 'ready'})
+    _click_frame(browser, item, '#heading', 2)
+    native_logical_key(browser, 'x')
+    _wait_source(browser, item, '#heading', original.replace('abcd', 'abxcd'), 'abxcd', focused=True)
+
+    failures = browser.execute_script('return jsDebugEvents.filter(event => event.type === "api" && event.deliveryOutcome === "failed")')
+    assert failures and all(urlsplit(event['url']).path == '/api/fs/info' and event['error'] == 'Failed to fetch'
+                            for event in failures), failures
+    acknowledge_and_consume_only_expected_js_debug_failures(browser, failures)
+
+
+def test_html_viewedit_that_gave_up_loading_its_editor_retries_once_the_server_answers(
+        browser, isolated_dev_server_factory, request):
+    server = isolated_dev_server_factory('html-viewedit-gave-up')
+    request.addfinalizer(lambda: browser.get('about:blank'))
+    original = '<h1 id=heading>abcd</h1>'
+    path = server.paths.home_dir / 'gave-up.html'
+    path.write_text(original, encoding='utf-8')
+    item = _open_relocation_editor(browser, server, path, view_mode='split')
+    wait = WebDriverWait(browser, 30)
+    wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item)['viewEdit'] == 'ready')
+
+    # The editor's setup fails and its quick retries are already spent, as during a long outage.
+    browser.execute_script("""
+      htmlViewEditLoadRetryDelaysMs.length = 0;
+      const load = loadCodeMirrorApi;
+      loadCodeMirrorApi = () => {
+        loadCodeMirrorApi = load;
+        return Promise.reject(new Error('editor bundle request failed'));
+      };
+      const panel = panelNodes.get(arguments[0]);
+      destroyCodeMirrorPanel(panel);
+      retryHtmlViewEditLoad(panel, fileEditorPanelPreviewPane(panel));
+    """, item)
+    wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item)['viewEdit'] == 'unavailable')
+    # The status line is replaced by the next render, so the reason must survive elsewhere:
+    # in the ViewEdit details copy and in the server log that YO!Stats > Logs reads.
+    details = browser.execute_script('return htmlViewEditDiagnostics(panelNodes.get(arguments[0]))', item)
+    assert '"message": "editor bundle request failed"' in details and 'editor setup failed' in details, details
+
+    def editor_reports(_):
+        _status, _headers, body = server.request('/api/logs')
+        return [entry for entry in json.loads(body)['logs'] if entry.get('source') == 'browser']
+    reports = wait.until(editor_reports)
+    assert [(entry['level'], entry['category']) for entry in reports] == [('error', 'editor')], reports
+    assert reports[0]['message'].startswith(f'editor bundle request failed\nTextEdit could not start for {path};'), reports
+
+    # No Retry click and no reload: the server's next ping proves it answers, and editing returns.
+    wait.until(lambda driver: driver.execute_script(_OPEN_FILE_RECOVERY_STATE, item)['viewEdit'] == 'ready')
+    _click_frame(browser, item, '#heading', 2)
+    native_logical_key(browser, 'x')
+    _wait_source(browser, item, '#heading', original.replace('abcd', 'abxcd'), 'abxcd', focused=True)

@@ -1236,8 +1236,15 @@ func (s *server) liveSessionMetadataForSessionsWithError(sessions []string) (map
 	commandContext, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	output, err := s.tmuxCommandContext(commandContext, "list-panes", "-a", "-F", liveSessionMetadataTmuxFormat).Output()
+	if err != nil && errors.Is(commandContext.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("%w: %w", errPaneInventoryDeadline, err)
+	}
 	return s.liveSessionMetadataForSessionsFromOutput(sessions, output, err), err
 }
+
+// errPaneInventoryDeadline marks a pane inventory that tmux did not answer within its deadline,
+// the one failure that a later attempt can fix without any change to the tmux topology.
+var errPaneInventoryDeadline = errors.New("tmux pane inventory exceeded its deadline")
 
 func (s *server) liveSessionMetadataForSessionsFromOutput(sessions []string, output []byte, err error) map[string]map[string]any {
 	result := make(map[string]map[string]any, len(sessions))
@@ -1494,7 +1501,12 @@ func agentStatusOverrideObservationMatches(agent map[string]any, override goAgen
 	currentState := stringValue(agent["status"])
 	stoppedAt := time.Unix(0, int64(override.workingStoppedTS*1e9))
 	completionIsCurrent := (override.state == "cooldown" || override.state == "idle") && currentState == "idle" && override.workingStoppedTS > 0 && !now.Before(stoppedAt)
-	return completionIsCurrent || (currentState == override.state && stringValue(agent["attention_signature"]) == override.attentionSignature)
+	// A metadata build classifies one screen with no history, so a completion summary still on the
+	// screen reads as cooldown long after the collector's lifecycle resolved it to idle. That reading
+	// cannot contradict the collector; treating it as newer evidence dropped the agent's row until the
+	// next collector sample, so its window label flipped between the agent and the raw tmux name.
+	resolvedCompletion := currentState == "cooldown" && override.state == "idle"
+	return completionIsCurrent || resolvedCompletion || (currentState == override.state && stringValue(agent["attention_signature"]) == override.attentionSignature)
 }
 
 func (s *server) applyAgentStatusLifecycle(sessions map[string]any, overrides map[string]goAgentStatusOverride) error {

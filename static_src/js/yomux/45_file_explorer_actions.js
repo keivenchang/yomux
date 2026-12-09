@@ -3819,12 +3819,32 @@ async function recoverOpenFileAfterMissing(path, entry = null) {
   return replaceOpenFileStateFromDisk(path, entry);
 }
 
-function markOpenFileExternalError(path, error) {
+function markOpenFileExternalError(path, error, {network = false} = {}) {
   const state = fileState.get(path);
   if (!state) return;
   clearFileAutosaveTimer(path);
   state.externalError = fileErrorMessageSnapshot(error, 'editor.refreshFailed');
+  // Only a change event or a reconnect asks for the file's status again. When the request never
+  // reached the server, the file did not change, so neither may arrive: mark it for a re-check.
+  if (network) state.externalError.network = true;
   renderOpenFilePath(path);
+}
+
+let openFileNetworkRecheckInFlight = false;
+
+// Called once the server is reachable again: re-check every open file whose last status check
+// failed on the network, so its "unable to load disk version" warning does not outlive the outage.
+async function recheckNetworkFailedOpenFiles() {
+  if (openFileNetworkRecheckInFlight) return false;
+  const paths = [...fileState.entries()].filter(([, state]) => state?.externalError?.network === true).map(([path]) => path);
+  if (!paths.length) return false;
+  openFileNetworkRecheckInFlight = true;
+  try {
+    await refreshOpenFilesIfChanged({paths, fresh: true});
+  } finally {
+    openFileNetworkRecheckInFlight = false;
+  }
+  return true;
 }
 
 // One in-flight disk reload per open file. Every reload funnels through
@@ -4009,7 +4029,7 @@ async function refreshOpenFileFromFetchedStatus(path, state, fetched, relocation
       }
       // verdict null (inconclusive/superseded) or {state} (file present) -> keep the loaded editor content.
     } else {
-      markOpenFileExternalError(path, fetched.error);
+      markOpenFileExternalError(path, fetched.error, {network: fetched.network === true});
     }
     return;
   }
@@ -4024,7 +4044,14 @@ async function refreshOpenFileFromFetchedStatus(path, state, fetched, relocation
   } else {
     refreshOpenFileWriteAccess(path, state, entry);
   }
-  if (state._shareActive) return;
+  if (state._shareActive) {
+    // Sharing owns the content, but a status that loaded proves the disk is readable again.
+    if (state.externalError) {
+      delete state.externalError;
+      renderOpenFilePath(path);
+    }
+    return;
+  }
   if (fileEditorSelfWriteAcknowledged(path, entry, state)) return;
   if (!fileEntryChanged(state, entry)) {
     if (state.externalChanged || state.externalMissing || state.externalError) {
